@@ -12,20 +12,25 @@ pipeline {
         skipDefaultCheckout(true)
         timestamps()
         timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
     }
 
     environment {
         ANDROID_KEYSTORE_CREDENTIAL_ID = 'hof-spammy-app-secretkey'
         ANDROID_KEYSTORE_PASSWORD_CREDENTIAL_ID = 'hof-spammy-app-secretkey-password'
         GOOGLE_SERVICES_CREDENTIAL_ID = 'hof-spammy-app-google-services'
-        SSH_CREDENTIAL_ID = 'hof-deploy-ssh'
+        SSH_CREDENTIAL_ID = '202-key'
         PUBLISH_TOKEN_CREDENTIAL_ID = 'hof-spammy-publish-token'
+        ZOT_CREDENTIAL_ID = 'zot-jenkins-credentials'
+        REGISTRY = 'registry.spammy.app'
+        ANDROID_OCI_REPO = 'registry.spammy.app/hof-app-android'
+        EXTENSION_OCI_REPO = 'registry.spammy.app/hof-chrome-extension'
+        ORAS_VERSION = '1.4.0'
         ANDROID_KEY_ALIAS = 'app.spammy.hof'
         EXPECTED_SIGNING_CERT_SHA256 = 'adac7cdc743c991d5d8517c8766ffb1af7c00d58232b6c1c947d0fd7072b4f7d'
         DEPLOY_TARGET = 'spammy@192.168.50.202'
         DEPLOY_HOST_IP = '192.168.50.202'
         SSH_KNOWN_HOSTS_FILE = "${WORKSPACE}/.jenkins/known_hosts"
-        RELEASE_HOST_DIR = '/home/spammy/hof/releases'
         BACKEND_RELEASE_PUBLISH_URL = 'http://192.168.50.202:8080/internal/app-releases/android'
         EXTENSION_DOWNLOAD_URL = 'https://api-hof.spammy.app/extension/lastest'
         NPM_CONFIG_CACHE = '/home/jenkins/workspace/.npm-cache'
@@ -75,9 +80,22 @@ pipeline {
                     command -v sha256sum
                     command -v install
                     command -v ssh
-                    command -v scp
                     command -v ssh-keygen
                     command -v curl
+                    command -v tar
+
+                    export PATH="$HOME/.local/bin:$PATH"
+                    if ! command -v oras >/dev/null 2>&1; then
+                        echo "Installing oras ${ORAS_VERSION} to $HOME/.local/bin"
+                        mkdir -p "$HOME/.local/bin"
+                        tmp_dir="$(mktemp -d)"
+                        trap 'rm -rf "$tmp_dir"' EXIT
+                        curl -fsSL "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz" \
+                            -o "${tmp_dir}/oras.tar.gz"
+                        tar -xzf "${tmp_dir}/oras.tar.gz" -C "${tmp_dir}" oras
+                        install -m 0755 "${tmp_dir}/oras" "$HOME/.local/bin/oras"
+                    fi
+                    oras version
 
                     node - <<'NODE'
 const [major, minor] = process.versions.node.split('.').map(Number);
@@ -113,7 +131,7 @@ NODE
                         ssh -i "$SSH_KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes \
                           -o UserKnownHostsFile="$SSH_KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
                           "$DEPLOY_TARGET" \
-                          'command -v bash >/dev/null && command -v sha256sum >/dev/null && command -v install >/dev/null'
+                          'command -v curl >/dev/null'
                     '''
                 }
             }
@@ -299,6 +317,11 @@ NODE
         stage('Publish APK') {
             steps {
                 withCredentials([
+                    usernamePassword(
+                        credentialsId: "${ZOT_CREDENTIAL_ID}",
+                        usernameVariable: 'ZOT_USER',
+                        passwordVariable: 'ZOT_PASS',
+                    ),
                     sshUserPrivateKey(
                         credentialsId: "${SSH_CREDENTIAL_ID}",
                         keyFileVariable: 'SSH_KEY_FILE',
@@ -310,51 +333,36 @@ NODE
                 ]) {
                     sh '''#!/usr/bin/env bash
                         set -Eeuo pipefail
+                        export PATH="$HOME/.local/bin:$PATH"
 
                         apk_path="$WORKSPACE/dist/$ARTIFACT_NAME"
                         test -s "$apk_path"
                         apk_size="$(stat -c '%s' "$apk_path")"
                         apk_sha256="$(sha256sum "$apk_path" | awk '{print $1}')"
-                        remote_temp="/tmp/${ARTIFACT_NAME}.part-${BUILD_NUMBER}"
-                        remote_final="$RELEASE_HOST_DIR/$ARTIFACT_NAME"
-                        remote_final_part="${remote_final}.part-${BUILD_NUMBER}"
 
-                        cleanup_remote() {
-                            ssh -i "$SSH_KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes \
-                              -o UserKnownHostsFile="$SSH_KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
-                              "$DEPLOY_TARGET" \
-                              "rm -f -- '$remote_temp' '$remote_final_part'" >/dev/null 2>&1 || true
-                        }
-                        trap cleanup_remote EXIT
+                        work_dir="$(mktemp -d)"
+                        docker_config="${work_dir}/docker-config"
+                        mkdir -p "$docker_config"
+                        chmod 700 "$docker_config"
+                        trap 'rm -rf "$work_dir"' EXIT
 
-                        scp -i "$SSH_KEY_FILE" -o IdentitiesOnly=yes \
-                          -o UserKnownHostsFile="$SSH_KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
-                          "$apk_path" "$DEPLOY_TARGET:$remote_temp"
+                        registry_config="${docker_config}/config.json"
+                        printf '%s' "$ZOT_PASS" | oras login "$REGISTRY" \
+                            -u "$ZOT_USER" \
+                            --password-stdin \
+                            --registry-config "$registry_config"
 
-                        ssh -i "$SSH_KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes \
-                          -o UserKnownHostsFile="$SSH_KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
-                          "$DEPLOY_TARGET" \
-                          "EXPECTED_SHA256='$apk_sha256' REMOTE_TEMP='$remote_temp' REMOTE_FINAL='$remote_final' REMOTE_FINAL_PART='$remote_final_part' RELEASE_HOST_DIR='$RELEASE_HOST_DIR' bash -s" <<'REMOTE_SCRIPT'
-                        set -Eeuo pipefail
-                        install -d -m 750 "$RELEASE_HOST_DIR"
-                        actual_sha256="$(sha256sum "$REMOTE_TEMP" | awk '{print $1}')"
-                        if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
-                            echo 'Transferred APK SHA-256 mismatch.' >&2
-                            exit 1
-                        fi
-                        if [ -e "$REMOTE_FINAL" ]; then
-                            existing_sha256="$(sha256sum "$REMOTE_FINAL" | awk '{print $1}')"
-                            if [ "$existing_sha256" != "$EXPECTED_SHA256" ]; then
-                                echo 'A different APK already exists with the release filename.' >&2
-                                exit 1
-                            fi
-                            rm -f -- "$REMOTE_TEMP"
-                        else
-                            install -m 640 "$REMOTE_TEMP" "$REMOTE_FINAL_PART"
-                            mv "$REMOTE_FINAL_PART" "$REMOTE_FINAL"
-                            rm -f -- "$REMOTE_TEMP"
-                        fi
-REMOTE_SCRIPT
+                        (
+                            cd "$WORKSPACE/dist"
+                            oras push "${ANDROID_OCI_REPO}:${VERSION_NAME}" \
+                                --registry-config "$registry_config" \
+                                --artifact-type application/vnd.android.package-archive \
+                                --annotation "org.opencontainers.image.revision=${GIT_REVISION}" \
+                                --annotation "app.jenkins.build=${BUILD_NUMBER}" \
+                                "${ARTIFACT_NAME}:application/vnd.android.package-archive"
+                        )
+                        oras tag "${ANDROID_OCI_REPO}:${VERSION_NAME}" latest \
+                            --registry-config "$registry_config"
 
                         payload="$(printf \
                           '{"versionCode":%s,"versionName":"%s","fileName":"%s","fileSize":%s,"sha256":"%s","gitRevision":"%s","jenkinsBuild":%s}' \
@@ -368,9 +376,10 @@ REMOTE_SCRIPT
         stage('Publish Chrome Extension') {
             steps {
                 withCredentials([
-                    sshUserPrivateKey(
-                        credentialsId: "${SSH_CREDENTIAL_ID}",
-                        keyFileVariable: 'SSH_KEY_FILE',
+                    usernamePassword(
+                        credentialsId: "${ZOT_CREDENTIAL_ID}",
+                        usernameVariable: 'ZOT_USER',
+                        passwordVariable: 'ZOT_PASS',
                     ),
                 ]) {
                     sh 'bash scripts/publish-chrome-extension.sh'
