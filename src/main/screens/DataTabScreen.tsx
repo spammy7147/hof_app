@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -27,6 +27,7 @@ import type {
   AdventureMapStatsPeriod,
   BattleLogOutcome,
   BattleLogHtmlResponse,
+  BattleLogPageResponse,
   BattleLogQuery,
   BattleLogResponse,
   BattleStatsResponse,
@@ -39,6 +40,7 @@ type DataTabScreenProps = {
 };
 
 type LogFilter = 'ALL' | BattleLogOutcome;
+type LogPagination = { filter: LogFilter; nextCursor: string | null; pending: boolean };
 
 const LOG_PAGE_SIZE = 40;
 const ADVENTURE_PERIODS: ReadonlyArray<{ id: AdventureMapStatsPeriod; label: string; description: string }> = [
@@ -285,8 +287,8 @@ function BattleLogScreen({
 }: {
   authenticated: boolean;
   onBack: () => void;
-  onLoadBattleLogs: (query?: BattleLogQuery) => Promise<BattleLogResponse[]>;
-  peek?: (query?: BattleLogQuery) => BattleLogResponse[] | null;
+  onLoadBattleLogs: (query?: BattleLogQuery) => Promise<BattleLogPageResponse>;
+  peek?: (query?: BattleLogQuery) => BattleLogPageResponse | null;
   onLoadBattleLogHtml?: (logId: number) => Promise<BattleLogHtmlResponse>;
 }) {
   const [filter, setFilter] = useState<LogFilter>('ALL');
@@ -294,64 +296,81 @@ function BattleLogScreen({
   const [detailNotice, setDetailNotice] = useState<string | undefined>();
   const [detailHtml, setDetailHtml] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [logs, setLogs] = useState<BattleLogResponse[]>(() => authenticated ? peek?.({ limit: LOG_PAGE_SIZE, offset: 0 }) ?? [] : []);
-  const [isLoading, setIsLoading] = useState(false);
+  const [page, setPage] = useState<BattleLogPageResponse>(() => ({
+    logs: authenticated ? peek?.({ limit: LOG_PAGE_SIZE })?.logs ?? [] : [],
+    nextCursor: null,
+  }));
+  const { logs, nextCursor } = page;
+  const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const requestIdRef = useRef(0);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const request = useRef<LogPagination | null>(null);
+  const list = useRef<FlatList<BattleLogResponse>>(null);
 
-  const queryFor = useCallback((offset: number): BattleLogQuery => ({
-    limit: LOG_PAGE_SIZE,
-    offset,
-    ...(filter === 'ALL' ? {} : { outcome: filter }),
-  }), [filter]);
-
-  const loadFirstPage = useCallback(async () => {
+  const loadFirstPage = useCallback(async (selectedFilter: LogFilter) => {
+    const current: LogPagination = { filter: selectedFilter, nextCursor: null, pending: true };
+    request.current = current;
+    setFilter(selectedFilter);
+    setIsLoadingMore(false);
+    setLoadMoreError(null);
+    list.current?.scrollToOffset({ offset: 0, animated: false });
     if (!authenticated) {
+      setPage({ logs: [], nextCursor: null });
+      setIsLoading(false);
       setErrorMessage('로그인 계정이 없습니다.');
       return;
     }
-    const requestId = ++requestIdRef.current;
+    const query = logPageQuery(selectedFilter);
     setIsLoading(true);
-    setLogs(peek?.(queryFor(0)) ?? []);
+    setPage({ logs: peek?.(query)?.logs ?? [], nextCursor: null });
     setErrorMessage(null);
     try {
-      const loaded = await onLoadBattleLogs(queryFor(0));
-      if (requestId !== requestIdRef.current) return;
-      setLogs(loaded);
-      setHasMore(loaded.length === LOG_PAGE_SIZE);
+      const loaded = await onLoadBattleLogs(query);
+      if (request.current !== current) return;
+      current.nextCursor = loaded.nextCursor;
+      setPage(loaded);
     } catch (error) {
-      if (requestId === requestIdRef.current) {
+      if (request.current === current) {
         setErrorMessage(error instanceof Error ? error.message : '전투 로그를 불러오지 못했습니다.');
       }
     } finally {
-      if (requestId === requestIdRef.current) setIsLoading(false);
+      if (request.current === current) {
+        current.pending = false;
+        setIsLoading(false);
+      }
     }
-  }, [authenticated, onLoadBattleLogs, queryFor]);
+  }, [authenticated, onLoadBattleLogs, peek]);
 
-  useEffect(() => { void loadFirstPage(); }, [loadFirstPage]);
+  useEffect(() => {
+    void loadFirstPage('ALL');
+    return () => { request.current = null; };
+  }, [loadFirstPage]);
 
   const loadMore = useCallback(async () => {
-    if (isLoading || isLoadingMore || !hasMore) return;
-    const requestId = requestIdRef.current;
+    const current = request.current;
+    if (!current || current.pending || current.nextCursor === null) return;
+    current.pending = true;
     setIsLoadingMore(true);
-    setErrorMessage(null);
+    setLoadMoreError(null);
     try {
-      const loaded = await onLoadBattleLogs(queryFor(logs.length));
-      if (requestId !== requestIdRef.current) return;
-      setLogs((current) => [...current, ...loaded]);
-      setHasMore(loaded.length === LOG_PAGE_SIZE);
+      const loaded = await onLoadBattleLogs(logPageQuery(current.filter, current.nextCursor));
+      if (request.current !== current) return;
+      current.nextCursor = loaded.nextCursor;
+      setPage((previous) => ({ logs: [...previous.logs, ...loaded.logs], nextCursor: loaded.nextCursor }));
     } catch (error) {
-      if (requestId === requestIdRef.current) {
-        setErrorMessage(error instanceof Error ? error.message : '추가 로그를 불러오지 못했습니다.');
+      if (request.current === current) {
+        setLoadMoreError(error instanceof Error ? error.message : '추가 로그를 불러오지 못했습니다.');
       }
     } finally {
-      setIsLoadingMore(false);
+      if (request.current === current) {
+        current.pending = false;
+        setIsLoadingMore(false);
+      }
     }
-  }, [hasMore, isLoading, isLoadingMore, logs.length, onLoadBattleLogs, queryFor]);
+  }, [onLoadBattleLogs]);
 
-  const header = useMemo(() => (
+  const header = (
     <View style={styles.logScreenHeaderStack}>
       <View style={styles.header}>
         <PrimaryButton label="돌아가기" variant="secondary" onPress={onBack} style={styles.compactButton} />
@@ -360,7 +379,7 @@ function BattleLogScreen({
           label="새로고침"
           variant="secondary"
           loading={isLoading}
-          onPress={loadFirstPage}
+          onPress={() => { void loadFirstPage(request.current?.filter ?? filter); }}
           style={styles.compactButton}
         />
       </View>
@@ -370,7 +389,7 @@ function BattleLogScreen({
             accessibilityRole="tab"
             accessibilityState={{ selected: filter === option.id }}
             key={option.id}
-            onPress={() => { setLogs(peek?.({ limit: LOG_PAGE_SIZE, offset: 0, ...(option.id === 'ALL' ? {} : { outcome: option.id }) }) ?? []); setFilter(option.id); }}
+            onPress={() => { if (request.current?.filter !== option.id) void loadFirstPage(option.id); }}
             style={[styles.filterButton, filter === option.id && styles.filterButtonActive]}
           >
             <Text style={[styles.filterLabel, filter === option.id && styles.filterLabelActive]}>{option.label}</Text>
@@ -379,7 +398,7 @@ function BattleLogScreen({
       </View>
       {errorMessage ? <StatePanel message={errorMessage} error /> : null}
     </View>
-  ), [errorMessage, filter, isLoading, loadFirstPage, onBack]);
+  );
 
   const detailUrl = safeHttpUrl(detailLog?.rawLogUrl ?? null);
   if (detailLog) {
@@ -398,16 +417,25 @@ function BattleLogScreen({
   return (
     <View style={styles.list}>
       <View style={styles.fixedHeader}>{header}</View>
-      {(isLoading || errorMessage) && logs.length > 0 ? <Text style={styles.description}>이전 로그 · 최신 확인 중...</Text> : null}
+      {isLoading && logs.length > 0 ? <Text style={styles.description}>이전 로그 · 최신 확인 중...</Text> : null}
       {loadingDetail ? <ActivityIndicator color={theme.colors.accentGreen} /> : null}
       <FlatList
+        ref={list}
+        key={filter}
         contentContainerStyle={styles.logListContainer}
         data={logs}
         ItemSeparatorComponent={LogSeparator}
         keyExtractor={(log) => String(log.id)}
-        ListEmptyComponent={!isLoading ? <StatePanel message="저장된 전투 기록이 없습니다." /> : null}
-        ListFooterComponent={isLoadingMore ? <ActivityIndicator color={theme.colors.accentGreen} /> : null}
-        onEndReached={() => { void loadMore(); }}
+        ListEmptyComponent={!isLoading && !errorMessage ? <StatePanel message="저장된 전투 기록이 없습니다." /> : null}
+        ListFooterComponent={nextCursor !== null ? (
+          <View style={styles.logFooter}>
+            {loadMoreError ? <StatePanel message={loadMoreError} error /> : null}
+            <PrimaryButton label={loadMoreError ? '다시 시도' : '더 보기'} variant="secondary" loading={isLoadingMore} onPress={loadMore} />
+          </View>
+        ) : !isLoading && !errorMessage && logs.length > 0 ? (
+          <Text style={styles.logEnd}>마지막 전투 기록입니다.</Text>
+        ) : null}
+        onEndReached={loadMoreError ? undefined : loadMore}
         onEndReachedThreshold={0.35}
         renderItem={({ item }) => <BattleLogCard log={item} onOpenDetail={() => {
           if (loadingDetail) return;
@@ -434,6 +462,10 @@ function BattleLogScreen({
       />
     </View>
   );
+}
+
+function logPageQuery(filter: LogFilter, cursor?: string): BattleLogQuery {
+  return { limit: LOG_PAGE_SIZE, cursor, outcome: filter === 'ALL' ? undefined : filter };
 }
 
 /** 전투 결과, 맵, 파티, Funds와 저장된 Show Detail URL을 표시한다. */
@@ -601,6 +633,8 @@ const styles = StyleSheet.create({
   logLaunchCopy: { gap: theme.spacing.xs },
   logScreenHeaderStack: { backgroundColor: theme.colors.background, gap: theme.spacing.md, marginBottom: theme.spacing.lg },
   logListContainer: { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.xl },
+  logFooter: { marginTop: theme.spacing.sm, gap: theme.spacing.sm },
+  logEnd: { marginTop: theme.spacing.sm, color: theme.colors.textMuted, fontSize: theme.fontSize.caption, textAlign: 'center' },
   filterRow: { flexDirection: 'row', gap: theme.spacing.xs },
   filterButton: {
     minHeight: theme.control.touch,

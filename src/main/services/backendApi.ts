@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { normalizeHofAssetUrl } from '../domain/hofAssets';
 import type {
   BattleCategoryResponse,
-  BattleLogResponse,
+  BattleLogPageResponse,
   BattleLogQuery,
   BattleMapResponse,
   BattleResultResponse,
@@ -427,13 +427,15 @@ export class BackendApiClient {
     return this.request(`/api/battle/logs/${logId}/html`);
   }
 
-  fetchBattleLogs(query: BattleLogQuery = {}): Promise<BattleLogResponse[]> {
-    const params = new URLSearchParams({
-      limit: String(query.limit ?? 20),
-      offset: String(query.offset ?? 0),
-    });
+  async fetchBattleLogs(query: BattleLogQuery = {}): Promise<BattleLogPageResponse> {
+    const params = new URLSearchParams({ limit: String(query.limit ?? 20) });
+    if (query.cursor) params.set('cursor', query.cursor);
     if (query.outcome) params.set('outcome', query.outcome);
-    return this.request(`/api/battle/logs?${params.toString()}`);
+    const page = await this.request<BattleLogPageResponse>(`/api/battle/logs/page?${params.toString()}`);
+    if (!Array.isArray(page?.logs) || (page.nextCursor !== null && typeof page.nextCursor !== 'string')) {
+      throw new Error('전투 로그 페이지를 읽을 수 없습니다.');
+    }
+    return page;
   }
 
   /**
