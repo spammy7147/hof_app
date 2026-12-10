@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { HofCharacter, TypedAutomationAggregateResponse } from '../../main/types/api';
-import { App, api, fileSystem, installer, refreshTokenStorage, ui } from './nativeApp';
+import { App, api, application, backHandler, DeviceFile, installer, refreshTokenStorage, ui } from './nativeApp';
 
 afterEach(async () => {
   await ui.cleanup();
@@ -48,28 +48,32 @@ it('저장된 세션으로 홈에 돌아와 자동화를 실행하고 일시정�
   ]);
 });
 
-it('필수 업데이트가 있으면 앱 진입을 막고 다운로드한 APK를 Android 설치 화면에 넘긴다', async (t) => {
-  const previousEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'production';
-  t.after(() => {
-    if (previousEnv === undefined) Reflect.deleteProperty(process.env, 'NODE_ENV');
-    else process.env.NODE_ENV = previousEnv;
-  });
-  const { writes } = serveBackend(t, 47);
-  const download = t.mock.method(fileSystem, 'downloadAsync');
+it('필수 APK를 Android 설치 화면에 넘기고 앱 재실행 시 설치된 버전을 확인한다', async (t) => {
+  const { writes, versionChecks } = serveRequiredUpdate(t);
+  const download = t.mock.method(DeviceFile, 'downloadFileAsync');
   const open = t.mock.method(installer, 'startActivityAsync');
+  const exit = t.mock.method(backHandler, 'exitApp');
   await ui.render(React.createElement(App));
   assert.ok(await ui.screen.findByText(/새 버전 1\.0\.47/));
   assert.equal(ui.screen.queryByRole('button', { name: '로그인' }), null);
   await ui.userEvent.setup().press(ui.screen.getByRole('button', { name: '업데이트' }));
-  await ui.waitFor(() => assert.equal(open.mock.callCount(), 1));
-  assert.deepEqual(download.mock.calls.map(call => call.arguments), [
+  await ui.waitFor(() => assert.equal(exit.mock.callCount(), 1));
+  assert.equal(open.mock.callCount(), 1);
+  assert.deepEqual(download.mock.calls.map(({ arguments: [url, apk] }) => [url, apk.uri]), [
     ['https://backend.test/api/app-releases/android/47/download', 'file:///cache/hof-update-47.apk'],
   ]);
   assert.deepEqual(open.mock.calls[0].arguments, [
     'android.intent.action.VIEW',
     { data: 'content://scenario/hof-update-47.apk', flags: 1, type: 'application/vnd.android.package-archive' },
   ]);
+
+  await ui.screen.unmount();
+  const previousVersion = application.nativeBuildVersion;
+  application.nativeBuildVersion = '47';
+  t.after(() => { application.nativeBuildVersion = previousVersion; });
+  await ui.render(React.createElement(App));
+  assert.ok(await ui.screen.findByRole('button', { name: '로그인' }));
+  assert.deepEqual(versionChecks, [46, 47]);
   assert.deepEqual(writes, []);
 });
 
@@ -115,12 +119,104 @@ it('파티 프리셋에 쓰인 새 ID는 안내를 표시하고 같은 입력으
   ]);
 });
 
+it('Android 설치 화면을 열지 못하면 필수 업데이트 화면에서 다시 시도할 수 있다', async (t) => {
+  serveRequiredUpdate(t);
+  const download = t.mock.method(DeviceFile, 'downloadFileAsync');
+  let shouldReject = true;
+  const open = t.mock.method(installer, 'startActivityAsync', async () => {
+    if (shouldReject) {
+      shouldReject = false;
+      throw new Error('Installer launch failed');
+    }
+    return { resultCode: 0 };
+  });
+  const exit = t.mock.method(backHandler, 'exitApp');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('button', { name: '업데이트' }));
+
+  assert.ok(await ui.screen.findByText('설치 화면을 열지 못했습니다.'));
+  assert.ok(ui.screen.getByText('필수 업데이트'));
+  assert.ok(ui.screen.getByText(/새 버전 1\.0\.47/));
+  assert.equal(exit.mock.callCount(), 0);
+  assert.equal(download.mock.calls[0].arguments[1].exists, false);
+  await user.press(ui.screen.getByRole('button', { name: '다시 시도', disabled: false }));
+
+  await ui.waitFor(() => assert.equal(exit.mock.callCount(), 1));
+  assert.equal(download.mock.callCount(), 2);
+  assert.equal(open.mock.callCount(), 2);
+});
+
+it('다운로드 중 남은 임시 APK를 정리하고 같은 화면에서 다시 내려받아 설치할 수 있다', async (t) => {
+  serveRequiredUpdate(t);
+  let shouldReject = true;
+  const download = t.mock.method(DeviceFile, 'downloadFileAsync', async (_url: string, apk: DeviceFile) => {
+    apk.create();
+    if (shouldReject) {
+      shouldReject = false;
+      throw new Error('APK transfer interrupted');
+    }
+    return apk;
+  });
+  const open = t.mock.method(installer, 'startActivityAsync');
+  const exit = t.mock.method(backHandler, 'exitApp');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('button', { name: '업데이트' }));
+
+  assert.ok(await ui.screen.findByText('업데이트 파일을 내려받지 못했습니다.'));
+  assert.equal(download.mock.calls[0].arguments[1].exists, false);
+  assert.equal(open.mock.callCount(), 0);
+  assert.equal(exit.mock.callCount(), 0);
+  await user.press(ui.screen.getByRole('button', { name: '다시 시도', disabled: false }));
+
+  await ui.waitFor(() => assert.equal(exit.mock.callCount(), 1));
+  assert.deepEqual(download.mock.calls.map(({ arguments: [url, apk] }) => [url, apk.uri]), [
+    ['https://backend.test/api/app-releases/android/47/download', 'file:///cache/hof-update-47.apk'],
+    ['https://backend.test/api/app-releases/android/47/download', 'file:///cache/hof-update-47.apk'],
+  ]);
+  assert.equal(open.mock.callCount(), 1);
+});
+
+it('필수 업데이트 버튼을 연달아 눌러도 APK 다운로드와 설치 화면 실행이 한 번만 시작된다', async (t) => {
+  serveRequiredUpdate(t);
+  const download = t.mock.method(DeviceFile, 'downloadFileAsync');
+  const installerReturn = Promise.withResolvers<{ resultCode: number }>();
+  const open = t.mock.method(installer, 'startActivityAsync', () => installerReturn.promise);
+  const exit = t.mock.method(backHandler, 'exitApp');
+  await ui.render(React.createElement(App));
+  const button = await ui.screen.findByRole('button', { name: '업데이트' });
+
+  // 두 터치가 같은 React 렌더링 단계에 도착하는 경우를 재현한다.
+  await ui.act(async () => {
+    await ui.fireEvent.press(button);
+    await ui.fireEvent.press(button);
+  });
+  assert.equal(download.mock.callCount(), 1);
+  assert.equal(open.mock.callCount(), 1);
+  assert.equal(exit.mock.callCount(), 0);
+
+  installerReturn.resolve({ resultCode: 0 });
+  await ui.waitFor(() => assert.equal(exit.mock.callCount(), 1));
+});
+
+function serveRequiredUpdate(t: TestContext) {
+  const previousEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  t.after(() => {
+    if (previousEnv === undefined) Reflect.deleteProperty(process.env, 'NODE_ENV');
+    else process.env.NODE_ENV = previousEnv;
+  });
+  return serveBackend(t, 47);
+}
+
 function serveBackend(
   t: TestContext,
   versionCode = 46,
   respond?: (method: string, path: string) => Response | undefined,
 ) {
   const writes: [string, unknown][] = [];
+  const versionChecks: number[] = [];
   const aggregate: TypedAutomationAggregateResponse = {
     entries: [],
     runtime: {
@@ -156,8 +252,9 @@ function serveBackend(
     }
     if (method === 'POST' && path === '/api/auth/logout') return new Response(null, { status: 204 });
     if (method === 'GET' && path === '/api/app-releases/android/latest') {
-      assert.equal(url.searchParams.get('currentVersionCode'), '46');
-      return Response.json({ updateAvailable: versionCode > 46, release: {
+      const currentVersionCode = Number(url.searchParams.get('currentVersionCode'));
+      versionChecks.push(currentVersionCode);
+      return Response.json({ updateAvailable: versionCode > currentVersionCode, release: {
         versionCode, versionName: `1.0.${versionCode}`, downloadUrl: `/api/app-releases/android/${versionCode}/download`,
         fileSize: 128, sha256: 'a'.repeat(64), gitRevision: 'b'.repeat(40), jenkinsBuild: versionCode, publishedAt: '2026-09-04T00:00:00Z',
       } });
@@ -174,5 +271,5 @@ function serveBackend(
     }
     return new Response(null, { status: 404 });
   });
-  return { writes };
+  return { writes, versionChecks };
 }

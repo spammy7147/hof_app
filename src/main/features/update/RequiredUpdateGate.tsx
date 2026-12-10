@@ -1,9 +1,9 @@
 import * as Application from 'expo-application';
-import * as FileSystem from 'expo-file-system/legacy';
+import { File, Paths } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { StatusBar } from 'expo-status-bar';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '../../components/PrimaryButton';
 import type { BackendApiClient } from '../../services/backendApi';
@@ -27,13 +27,10 @@ type GateState =
 /** 운영 Android APK가 최신 필수 버전인지 확인하기 전에는 앱 본문을 마운트하지 않는다. */
 export function RequiredUpdateGate({ api, children }: Props) {
   const [state, setState] = useState<GateState>({ kind: 'checking' });
-  const isOpeningInstallerRef = useRef(false);
+  const updateInProgressRef = useRef(false);
   const lastCheckedAtRef = useRef(0);
 
-  const checkForUpdate = useCallback(async (
-    message: string | null = null,
-    silent = false,
-  ) => {
+  const checkForUpdate = useCallback(async (silent = false) => {
     if (Platform.OS !== 'android' || process.env.NODE_ENV !== 'production') {
       setState({ kind: 'ready' });
       return;
@@ -44,11 +41,14 @@ export function RequiredUpdateGate({ api, children }: Props) {
     try {
       const currentVersionCode = parseAndroidVersionCode(Application.nativeBuildVersion);
       const latest = await api.fetchLatestAndroidRelease(currentVersionCode);
-      if (latest.release.versionCode > currentVersionCode) {
-        setState({ kind: 'required', release: latest.release, message });
-      } else {
-        setState({ kind: 'ready' });
-      }
+      setState((current) => {
+        if (current.kind === 'installing') return current;
+        if (latest.release.versionCode <= currentVersionCode) return { kind: 'ready' };
+        const message = current.kind === 'required' && current.release.versionCode === latest.release.versionCode
+          ? current.message
+          : null;
+        return { kind: 'required', release: latest.release, message };
+      });
     } catch {
       if (silent) return;
       setState({
@@ -67,10 +67,10 @@ export function RequiredUpdateGate({ api, children }: Props) {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (
         nextState === 'active'
-        && !isOpeningInstallerRef.current
+        && !updateInProgressRef.current
         && Date.now() - lastCheckedAtRef.current >= ACTIVE_RECHECK_INTERVAL_MS
       ) {
-        void checkForUpdate(null, true);
+        void checkForUpdate(true);
       }
     });
     return () => subscription.remove();
@@ -87,40 +87,37 @@ export function RequiredUpdateGate({ api, children }: Props) {
   }, [blocked]);
 
   const installUpdate = useCallback(async (release: AndroidReleaseResponse) => {
+    if (updateInProgressRef.current) return;
+    updateInProgressRef.current = true;
     setState({ kind: 'installing', release });
-    let downloadedApk: string | null = null;
+    let apk: File | undefined;
+    let failureMessage = '업데이트 파일을 내려받지 못했습니다.';
     try {
-      const cacheDirectory = FileSystem.cacheDirectory;
-      if (!cacheDirectory) throw new Error('APK cache directory is unavailable.');
-      const destination = `${cacheDirectory}hof-update-${release.versionCode}.apk`;
-      await FileSystem.deleteAsync(destination, { idempotent: true });
-      const download = await FileSystem.downloadAsync(release.downloadUrl, destination);
-      downloadedApk = download.uri;
-      if (download.status < 200 || download.status >= 300) {
-        throw new Error(`APK download failed with HTTP ${download.status}.`);
-      }
-      const contentUri = await FileSystem.getContentUriAsync(download.uri);
-      isOpeningInstallerRef.current = true;
+      apk = new File(Paths.cache, `hof-update-${release.versionCode}.apk`);
+      const download = await File.downloadFileAsync(release.downloadUrl, apk, { idempotent: true });
+      failureMessage = '설치 화면을 열지 못했습니다.';
       await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-        data: contentUri,
+        data: download.contentUri,
         flags: 1,
         type: APK_MEDIA_TYPE,
-      }).catch(() => undefined);
-      await FileSystem.deleteAsync(download.uri, { idempotent: true }).catch(() => undefined);
-      // 설치를 완료하거나 취소해 설치 화면에서 돌아오면 현재 프로세스를 종료한다.
-      // 사용자가 앱을 다시 실행했을 때 설치된 versionCode로 다시 검사한다.
-      BackHandler.exitApp();
+      });
     } catch {
-      if (downloadedApk) {
-        await FileSystem.deleteAsync(downloadedApk, { idempotent: true }).catch(() => undefined);
-      }
-      isOpeningInstallerRef.current = false;
+      updateInProgressRef.current = false;
       setState({
         kind: 'required',
         release,
-        message: '업데이트 파일을 내려받거나 설치 화면을 열지 못했습니다. 다시 시도해 주세요.',
+        message: failureMessage,
       });
+      return;
+    } finally {
+      try {
+        if (apk?.exists) apk.delete();
+      } catch (error) {
+        console.warn('Could not remove the temporary update APK.', error);
+      }
     }
+    // 설치 화면에서 돌아오면 종료하고, 다음 실행에서 설치된 versionCode를 검사한다.
+    BackHandler.exitApp();
   }, []);
 
   if (state.kind === 'ready') return children;
@@ -147,14 +144,14 @@ export function RequiredUpdateGate({ api, children }: Props) {
   }
 
   const release = state.release;
+  const errorMessage = state.kind === 'required' ? state.message : null;
   const installing = state.kind === 'installing';
   return (
     <UpdateScreen
-      description={state.kind === 'required' && state.message
-        ? state.message
-        : `새 버전 ${formatReleaseVersionName(release.versionName)}이 준비되었습니다. 업데이트 후 앱을 이용할 수 있습니다.`}
+      description={`새 버전 ${formatReleaseVersionName(release.versionName)}이 준비되었습니다. 업데이트 후 앱을 이용할 수 있습니다.`}
+      errorMessage={errorMessage}
       installing={installing}
-      primaryLabel="업데이트"
+      primaryLabel={errorMessage ? '다시 시도' : '업데이트'}
       onPrimary={() => { void installUpdate(release); }}
       onExit={BackHandler.exitApp}
       title="필수 업데이트"
@@ -165,6 +162,7 @@ export function RequiredUpdateGate({ api, children }: Props) {
 type UpdateScreenProps = {
   title: string;
   description: string;
+  errorMessage?: string | null;
   primaryLabel?: string;
   installing?: boolean;
   onPrimary?: () => void;
@@ -174,16 +172,22 @@ type UpdateScreenProps = {
 function UpdateScreen({
   title,
   description,
+  errorMessage,
   primaryLabel,
   installing = false,
   onPrimary,
   onExit,
 }: UpdateScreenProps) {
   return (
-    <View style={styles.screen}>
+    <ScrollView contentContainerStyle={styles.screenContent} style={styles.screen}>
       <View accessibilityViewIsModal style={styles.card}>
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         <Text style={styles.description}>{description}</Text>
+        {errorMessage ? (
+          <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={[styles.description, styles.error]}>
+            {errorMessage}
+          </Text>
+        ) : null}
         {primaryLabel && onPrimary ? (
           <PrimaryButton
             label={installing ? '업데이트 준비 중' : primaryLabel}
@@ -203,7 +207,7 @@ function UpdateScreen({
         ) : null}
       </View>
       <StatusBar style="light" />
-    </View>
+    </ScrollView>
   );
 }
 
@@ -228,9 +232,12 @@ const ACTIVE_RECHECK_INTERVAL_MS = 60_000;
 
 const styles = StyleSheet.create({
   screen: {
-    alignItems: 'center',
     backgroundColor: theme.colors.background,
     flex: 1,
+  },
+  screenContent: {
+    alignItems: 'center',
+    flexGrow: 1,
     justifyContent: 'center',
     padding: theme.spacing.xl,
   },
@@ -256,6 +263,9 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.section,
     marginBottom: theme.spacing.xl,
     textAlign: 'center',
+  },
+  error: {
+    color: theme.colors.danger,
   },
   button: {
     marginTop: theme.spacing.sm,
