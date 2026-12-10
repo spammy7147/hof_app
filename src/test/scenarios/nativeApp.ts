@@ -29,18 +29,33 @@ function flatList<T>({ data, keyExtractor, renderItem, ListHeaderComponent, List
     ListFooterComponent);
 }
 
-export const fileSystem = {
-  cacheDirectory: 'file:///cache/',
-  deleteAsync: async (_uri: string) => {},
-  downloadAsync: async (_url: string, uri: string) => ({ uri, status: 200 }),
-  getContentUriAsync: async (uri: string) => `content://scenario/${uri.split('/').at(-1)}`,
-};
+export class DeviceFile {
+  static async downloadFileAsync(_url: string, destination: DeviceFile) {
+    destination.create();
+    return destination;
+  }
+
+  exists = false;
+  readonly uri: string;
+  readonly contentUri: string;
+
+  constructor(directory: string, name: string) {
+    this.uri = `${directory}${name}`;
+    this.contentUri = `content://scenario/${name}`;
+  }
+
+  create() { this.exists = true; }
+  delete() { this.exists = false; }
+}
 export const installer = { startActivityAsync: async (_action: string, _options: object) => ({ resultCode: 0 }) };
+export const backHandler = { addEventListener: subscription, exitApp() {} };
+export const application = { nativeBuildVersion: '46' };
 
 // Node에서 기기 API를 대체하고 화면과 HTTP 클라이언트는 앱 진입점에서 불러온다.
 const nativeModules: Record<string, unknown> = {
   'react-native': {
     View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: scrollView, Pressable: pressable,
+    Keyboard: { dismiss() {} },
     ActivityIndicator: 'ActivityIndicator', KeyboardAvoidingView: 'KeyboardAvoidingView', Switch: 'Switch',
     FlatList: flatList, findNodeHandle: () => null,
     Modal: (props: { visible?: boolean; children?: React.ReactNode }) =>
@@ -51,7 +66,7 @@ const nativeModules: Record<string, unknown> = {
       flatten: (style: unknown) => Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style,
     },
     AppState: { currentState: 'active', addEventListener: subscription },
-    BackHandler: { addEventListener: subscription, exitApp() {} },
+    BackHandler: backHandler,
   },
   'react-native-safe-area-context': {
     SafeAreaProvider: 'View', SafeAreaView: 'View', useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
@@ -63,8 +78,8 @@ const nativeModules: Record<string, unknown> = {
   'expo-image': { Image: 'Image' },
   'expo-clipboard': {},
   'expo-status-bar': { StatusBar: 'StatusBar' },
-  'expo-application': { nativeBuildVersion: '46' },
-  'expo-file-system/legacy': fileSystem,
+  'expo-application': application,
+  'expo-file-system': { File: DeviceFile, Paths: { cache: 'file:///cache/' } },
   'expo-intent-launcher': installer,
   'expo-secure-store': {
     isAvailableAsync: async () => true,
