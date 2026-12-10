@@ -4,18 +4,30 @@ import type { AlertButton } from 'react-native';
 
 const storage = new Map<string, string>();
 const subscription = () => ({ remove() {} });
-const pressable = (props: Record<string, unknown> & { children?: React.ReactNode }) =>
-  React.createElement('Pressable', { ...props, accessible: props.accessible ?? true }, props.children);
+const pressable = (props: Record<string, unknown> & { children?: React.ReactNode; disabled?: boolean; accessibilityState?: object }) =>
+  React.createElement('Pressable', {
+    ...props,
+    accessible: props.accessible ?? true,
+    accessibilityState: { disabled: props.disabled, ...props.accessibilityState },
+  }, props.children);
 
-function flatList<T>({ data, keyExtractor, renderItem, ListEmptyComponent }: {
+function scrollView({ ref, children, ...props }: Record<string, unknown> & { ref?: React.Ref<{ scrollTo: () => void }>; children?: React.ReactNode }) {
+  React.useImperativeHandle(ref, () => ({ scrollTo() {} }), []);
+  return React.createElement('ScrollView', props, children);
+}
+
+function flatList<T>({ data, keyExtractor, renderItem, ListHeaderComponent, ListFooterComponent, ListEmptyComponent }: {
   data: T[];
-  keyExtractor: (item: T) => string;
+  keyExtractor: (item: T, index: number) => string;
   renderItem: (info: { item: T; index: number }) => React.ReactNode;
+  ListHeaderComponent?: React.ReactNode;
+  ListFooterComponent?: React.ReactNode;
   ListEmptyComponent?: React.ReactNode;
 }) {
-  if (data.length === 0) return ListEmptyComponent ?? null;
-  return data.map((item, index) =>
-    React.createElement(React.Fragment, { key: keyExtractor(item) }, renderItem({ item, index })));
+  return React.createElement('ScrollView', null, ListHeaderComponent,
+    data.length === 0 ? ListEmptyComponent : data.map((item, index) =>
+      React.createElement(React.Fragment, { key: keyExtractor(item, index) }, renderItem({ item, index }))),
+    ListFooterComponent);
 }
 
 export class DeviceFile {
@@ -44,11 +56,11 @@ export const deviceAlert = { alert(_title: string, _message?: string, _buttons?:
 // Node에서 기기 API를 대체하고 화면과 HTTP 클라이언트는 앱 진입점에서 불러온다.
 const nativeModules: Record<string, unknown> = {
   'react-native': {
-    View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: pressable,
+    View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: scrollView, Pressable: pressable,
     Alert: deviceAlert,
-    FlatList: flatList,
     Keyboard: { dismiss() {} },
     ActivityIndicator: 'ActivityIndicator', KeyboardAvoidingView: 'KeyboardAvoidingView', Switch: 'Switch',
+    FlatList: flatList, findNodeHandle: () => null,
     Modal: (props: { visible?: boolean; children?: React.ReactNode }) =>
       props.visible === false ? null : React.createElement('Modal', props, props.children),
     Platform: { OS: 'android', select: (values: { android?: unknown; default?: unknown }) => values.android ?? values.default },

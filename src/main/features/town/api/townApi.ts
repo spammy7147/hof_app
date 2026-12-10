@@ -1,4 +1,5 @@
-import type { BackendApiClient } from '../../../services/backendApi';
+import { ManualResultUnconfirmedError, type BackendApiClient } from '../../../services/backendApi';
+import type { TownMenuId } from '../../../domain/townMenus';
 import type {
   ShopResponse,
   QuestSnapshot,
@@ -39,6 +40,9 @@ export function createTownApi(backend: TownBackendTransport) {
   const retryAt = new Map<string, number>();
   let active = true;
   const mutationListeners = new Set<() => void>();
+  const unconfirmedActions = new Map<TownMenuId, 'unconfirmed' | 'checking' | 'error'>();
+  const recoveryListeners = new Set<() => void>();
+  const notifyRecovery = () => { for (const listener of recoveryListeners) listener(); };
   const invalidate = () => {
     for (const [path, flight] of flights) {
       flight.controller.abort();
@@ -133,7 +137,35 @@ export function createTownApi(backend: TownBackendTransport) {
     rememberShop,
     activate() { active = true; },
     subscribeMutations(listener: () => void) { mutationListeners.add(listener); return () => { mutationListeners.delete(listener); }; },
-    dispose() { active = false; invalidate(); shops.clear(); previews.clear(); readStates.clear(); retryAt.clear(); mutationListeners.clear(); readListeners.clear(); },
+    dispose() { active = false; invalidate(); shops.clear(); previews.clear(); readStates.clear(); retryAt.clear(); mutationListeners.clear(); readListeners.clear(); unconfirmedActions.clear(); recoveryListeners.clear(); },
+    getUnconfirmedAction(facility: TownMenuId) { return unconfirmedActions.get(facility) ?? null; },
+    subscribeRecovery(listener: () => void) { recoveryListeners.add(listener); return () => { recoveryListeners.delete(listener); }; },
+    async runFacilityAction<T>(facility: TownMenuId, operation: () => Promise<T>): Promise<T> {
+      if (unconfirmedActions.has(facility)) throw new Error('최신 시설 상태를 확인한 뒤 실행해 주세요.');
+      try {
+        return await operation();
+      } catch (error) {
+        if (active && error instanceof ManualResultUnconfirmedError) {
+          unconfirmedActions.set(facility, 'unconfirmed');
+          notifyRecovery();
+        }
+        throw error;
+      }
+    },
+    async confirmFacilityState(facility: TownMenuId, observe: () => Promise<unknown>) {
+      const state = unconfirmedActions.get(facility);
+      if (!state || state === 'checking') return;
+      unconfirmedActions.set(facility, 'checking');
+      notifyRecovery();
+      try {
+        const current = await observe();
+        if (current == null) throw new Error('최신 시설 응답을 확인할 수 없습니다.');
+        unconfirmedActions.delete(facility);
+      } catch {
+        if (active) unconfirmedActions.set(facility, 'error');
+      }
+      notifyRecovery();
+    },
     load<TResponse>(path: TownApiPath): Promise<TResponse> { return read<TResponse>(path); },
     submit<TRequest, TResponse>(path: TownApiPath, request: TRequest): Promise<TResponse> {
       return mutate(() => backend.submitTownAction<TRequest, TResponse>(path, request));

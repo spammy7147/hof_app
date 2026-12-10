@@ -41,6 +41,7 @@ import type {
   HofCharacter,
 } from '../types/api';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { ManualResultUnconfirmedError } from '../services/backendApi';
 
 type BattleTabScreenProps = {
   authenticated: boolean;
@@ -71,7 +72,7 @@ type BattleTreeRow =
     type: 'state';
     key: string;
     category: BattleCategoryResponse;
-    state: 'loading' | 'error' | 'empty';
+    state: 'loading' | 'error' | 'empty' | 'unconfirmed';
     errorMessage: string | null;
   }
   | {
@@ -102,6 +103,7 @@ export function BattleTabScreen({
   const {
     categories, loading: isLoading, errorMessage,
     loadCategories: onLoadCategories, loadMaps: onLoadMaps, loadMapCatalog: onLoadMapCatalog, run: onRunBattle,
+    categoriesToConfirm, confirmBattleAvailability,
   } = battle;
 
   const [expandedCategoryId, setExpandedCategoryId] = useState<string | null>(null);
@@ -112,8 +114,15 @@ export function BattleTabScreen({
   const [expandedGroupKeys, setExpandedGroupKeys] = useState<string[]>([]);
   const [expandedMapKey, setExpandedMapKey] = useState<string | null>(null);
   const [runningMapKey, setRunningMapKey] = useState<string | null>(null);
+  const runPending = useRef(false);
+  const screenActive = useRef(false);
   const [runErrorsByMapKey, setRunErrorsByMapKey] = useState<Record<string, string>>({});
   const [resultsByMapKey, setResultsByMapKey] = useState<Record<string, BattleResultResponse>>({});
+
+  useEffect(() => {
+    screenActive.current = true;
+    return () => { screenActive.current = false; };
+  }, []);
 
   useEffect(() => {
     if (categories.length > 0 || isLoading || errorMessage) return;
@@ -142,7 +151,7 @@ export function BattleTabScreen({
   /**
    * 저장된 목록을 유지한 채 카테고리를 열 때마다 최신 전투 가능 상태를 확인한다.
    */
-  const loadMaps = useCallback(async (category: BattleCategoryResponse) => {
+  const loadMaps = useCallback(async (category: BattleCategoryResponse, forRecovery = false) => {
     if (!authenticated) {
       setMapErrorsByCategory((current) => ({
         ...current,
@@ -161,7 +170,7 @@ export function BattleTabScreen({
     });
 
     try {
-      const loadedMaps = await onLoadMaps(category.id);
+      const loadedMaps = await (forRecovery ? confirmBattleAvailability : onLoadMaps)(category.id);
       if (mapRequestIds.current[category.id] !== requestId) return null;
       setMapsByCategory((current) => ({
         ...current,
@@ -180,10 +189,10 @@ export function BattleTabScreen({
         setLoadingCategories((current) => ({ ...current, [category.id]: false }));
       }
     }
-  }, [authenticated, onLoadMaps]);
+  }, [authenticated, confirmBattleAvailability, onLoadMaps]);
 
   useVisibleRefresh(() => {
-    if (!expandedCategoryId || mapErrorsByCategory[expandedCategoryId] || runningMapKey) return;
+    if (!expandedCategoryId || categoriesToConfirm.has(expandedCategoryId) || mapErrorsByCategory[expandedCategoryId] || runningMapKey) return;
     const category = categories.find((item) => item.id === expandedCategoryId);
     if (category) void loadMaps(category);
   });
@@ -194,6 +203,10 @@ export function BattleTabScreen({
     if (!category) return;
     let cancelled = false;
     setExpandedCategoryId(category.id);
+    if (categoriesToConfirm.has(category.id)) {
+      onInitialTargetConsumed?.();
+      return;
+    }
     void loadMaps(category).then((maps) => {
       if (cancelled || !maps) return;
       const targetMap = maps.find((map) => map.mapCode === initialTarget.mapCode);
@@ -204,7 +217,7 @@ export function BattleTabScreen({
       onInitialTargetConsumed?.();
     });
     return () => { cancelled = true; };
-  }, [authenticated, categories, initialTarget?.categoryId, initialTarget?.mapCode, onInitialTargetConsumed, loadMaps]);
+  }, [authenticated, categories, categoriesToConfirm, initialTarget?.categoryId, initialTarget?.mapCode, onInitialTargetConsumed, loadMaps]);
 
   /**
    * 카테고리 카드를 열고 닫는다.
@@ -221,8 +234,8 @@ export function BattleTabScreen({
     setExpandedCategoryId(category.id);
     setExpandedGroupKeys([]);
     setExpandedMapKey(null);
-    void loadMaps(category);
-  }, [expandedCategoryId, loadMaps]);
+    if (!categoriesToConfirm.has(category.id)) void loadMaps(category);
+  }, [categoriesToConfirm, expandedCategoryId, loadMaps]);
 
   /**
    * 카테고리 안의 맵 그룹을 열고 닫는다.
@@ -243,12 +256,12 @@ export function BattleTabScreen({
    * 맵이 열리면 파티 선택기와 전투 실행 버튼이 함께 표시된다.
    */
   const toggleMap = useCallback((map: BattleMapResponse) => {
-    if (loadingCategories[map.categoryId] || mapErrorsByCategory[map.categoryId] || !map.enabled || !map.resolved || map.mapCode == null) return;
+    if (categoriesToConfirm.has(map.categoryId) || loadingCategories[map.categoryId] || mapErrorsByCategory[map.categoryId] || !map.enabled || !map.resolved || map.mapCode == null) return;
     const mapKey = buildBattleMapStateKey(map);
     const willExpand = expandedMapKey !== mapKey;
     setExpandedMapKey(willExpand ? mapKey : null);
 
-  }, [expandedMapKey, loadingCategories, mapErrorsByCategory]);
+  }, [categoriesToConfirm, expandedMapKey, loadingCategories, mapErrorsByCategory]);
 
   /**
    * 전투 성공 직후 키/도전/승리 제한을 먼저 화면에서 줄이고, 서버 재조회로 실제 HOF 상태를 다시 맞춘다.
@@ -300,7 +313,7 @@ export function BattleTabScreen({
     battleCount: 1 | 3,
   ) => {
     const mapKey = buildBattleMapStateKey(map);
-    if (loadingCategories[map.categoryId] || mapErrorsByCategory[map.categoryId] || !map.enabled) return;
+    if (runPending.current || categoriesToConfirm.has(map.categoryId) || loadingCategories[map.categoryId] || mapErrorsByCategory[map.categoryId] || !map.enabled) return;
     if (map.mapCode == null || !map.resolved) {
       setRunErrorsByMapKey((current) => ({
         ...current,
@@ -317,6 +330,7 @@ export function BattleTabScreen({
       return;
     }
 
+    runPending.current = true;
     setRunningMapKey(mapKey);
     setRunErrorsByMapKey((current) => {
       const next = { ...current };
@@ -335,20 +349,32 @@ export function BattleTabScreen({
       const result = await onRunBattle({
         ...request,
       });
+      if (!screenActive.current) return;
       setResultsByMapKey((current) => ({
         ...current,
         [mapKey]: result,
       }));
       refreshMapsAfterBattle(map, battleCount, result);
     } catch (error) {
+      if (!screenActive.current) return;
+      if (error instanceof ManualResultUnconfirmedError) {
+        setExpandedMapKey((current) => current === mapKey ? null : current);
+        setResultsByMapKey((current) => {
+          const next = { ...current };
+          delete next[mapKey];
+          return next;
+        });
+        return;
+      }
       setRunErrorsByMapKey((current) => ({
         ...current,
         [mapKey]: error instanceof Error ? error.message : '전투를 진행하지 못했습니다.',
       }));
     } finally {
-      setRunningMapKey((current) => (current === mapKey ? null : current));
+      runPending.current = false;
+      if (screenActive.current) setRunningMapKey((current) => (current === mapKey ? null : current));
     }
-  }, [authenticated, characters, loadingCategories, mapErrorsByCategory, onRunBattle, refreshMapsAfterBattle]);
+  }, [authenticated, categoriesToConfirm, characters, loadingCategories, mapErrorsByCategory, onRunBattle, refreshMapsAfterBattle]);
 
   /**
    * FlatList가 바로 그릴 수 있도록 카테고리/상태/그룹/맵을 하나의 row 배열로 평탄화한다.
@@ -374,6 +400,10 @@ export function BattleTabScreen({
       if (!categoryExpanded) continue;
 
       const errorMessage = mapErrorsByCategory[category.id] ?? null;
+      if (categoriesToConfirm.has(category.id)) {
+        rows.push({ type: 'state', key: `state:${category.id}:unconfirmed`, category, state: 'unconfirmed', errorMessage });
+        continue;
+      }
       if (loadingCategories[category.id]) {
         rows.push({
           type: 'state',
@@ -430,6 +460,7 @@ export function BattleTabScreen({
 
     return rows;
   }, [
+    categoriesToConfirm,
     expandedCategoryId,
     expandedGroupKeys,
     loadingCategories,
@@ -482,7 +513,12 @@ export function BattleTabScreen({
               category={item.category}
               errorMessage={item.errorMessage}
               state={item.state}
-              onRetry={() => { void loadMaps(item.category); }}
+              recovering={loadingCategories[item.category.id] === true}
+              onRetry={() => {
+                const recover = item.state === 'unconfirmed';
+                if (recover) { setExpandedGroupKeys([]); setExpandedMapKey(null); }
+                void loadMaps(item.category, recover);
+              }}
             />
           </View>
         );
@@ -597,7 +633,8 @@ type BattleCategoryStatePanelProps = {
   category: BattleCategoryResponse;
   errorMessage: string | null;
   onRetry: () => void;
-  state: 'loading' | 'error' | 'empty';
+  recovering: boolean;
+  state: 'loading' | 'error' | 'empty' | 'unconfirmed';
 };
 
 /**
@@ -609,8 +646,20 @@ function BattleCategoryStatePanel({
   category,
   errorMessage,
   onRetry,
+  recovering,
   state,
 }: BattleCategoryStatePanelProps) {
+  if (state === 'unconfirmed') {
+    return (
+      <View style={styles.treeStatePanel}>
+        <Text accessibilityRole="alert" style={styles.errorText}>결과 미확인. 전투 가능 상태를 확인한 뒤 새로 선택해 주세요.</Text>
+        <Text style={styles.stateText}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
+        {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
+        <PrimaryButton label="전투 가능 상태 다시 확인" variant="secondary" loading={recovering} onPress={onRetry} />
+      </View>
+    );
+  }
+
   if (state === 'loading') {
     return (
       <View style={styles.treeStatePanel}>

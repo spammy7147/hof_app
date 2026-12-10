@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import {
   BackHandler,
   Pressable,
@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import { getAccessibilityFocusTarget, focusAccessibilityTarget } from '../platform/accessibilityFocus';
+import { PrimaryButton } from '../components/PrimaryButton';
 
 import {
   DEFAULT_TOWN_CATEGORY_ID,
@@ -35,9 +36,11 @@ import { ColosseumPanel } from '../features/town/panels/ColosseumPanel';
 import { RaidPanel } from '../features/town/panels/RaidPanel';
 import { PantheonPanel } from '../features/town/panels/PantheonPanel';
 import type { TownApi } from '../features/town/api/townApi';
+import { executeWithCaptchaRetry } from '../features/town/hooks/useTownFeature';
 import { TOWN_PANEL_REGISTRY } from '../features/town/townPanelRegistry';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
-import type { BattleResultResponse, FishingBattleTarget, HofCharacter, RunBattleRequest } from '../types/api';
+import type { FishingBattleTarget, HofCharacter } from '../types/api';
+import type { ManualBattleResource } from '../features/battle/useBattleResource';
 import { theme } from '../styles/theme';
 
 export type TownTabScreenProps = {
@@ -48,7 +51,7 @@ export type TownTabScreenProps = {
   onOpenFishingBattle?: (target: FishingBattleTarget) => void;
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
-  onRunBattle?: (request: RunBattleRequest) => Promise<BattleResultResponse>;
+  battle?: ManualBattleResource;
   controlledMenuId?: TownMenuId | null;
   controlledDetailOpen?: boolean;
   onDetailStateChange?: (menuId: TownMenuId | null, open: boolean) => void;
@@ -57,6 +60,7 @@ export type TownTabScreenProps = {
 
 const townApiIdentities = new WeakMap<object, number>();
 let nextTownApiIdentity = 1;
+const subscribeToNothing = () => () => undefined;
 
 function getTownApiIdentity(api: TownApi | undefined): string {
   if (api == null) return 'missing';
@@ -72,7 +76,7 @@ function assertNever(value: never): never {
 }
 
 /** 승인된 모든 마을 기능을 한 화면에서 검색하고 상세로 여는 단일 shell이다. */
-export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, onRunBattle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
+export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
   const [categoryId, setCategoryId] = useState<TownCategoryFilterId>(DEFAULT_TOWN_CATEGORY_ID);
   const [query, setQuery] = useState('');
   const [internalMenuId, setInternalMenuId] = useState<TownMenuId | null>(null);
@@ -84,7 +88,20 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
 
   const visibleMenus = useMemo(() => searchTownMenus(query, categoryId), [categoryId, query]);
   const selectedMenu = menuId == null ? null : getTownMenuById(menuId) ?? null;
-  const townApiIdentity = getTownApiIdentity(townApi);
+  const townApiIdentity = getTownApiIdentity(sessionTownApi);
+  const townApi = useMemo<TownApi | undefined>(() => {
+    if (!sessionTownApi || menuId == null) return sessionTownApi;
+    return {
+      ...sessionTownApi,
+      submit: (path, request) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.submit(path, request)),
+      acceptQuest: (actionNo) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.acceptQuest(actionNo)),
+      claimQuest: (actionNo) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.claimQuest(actionNo)),
+    };
+  }, [menuId, sessionTownApi]);
+  const recovery = useSyncExternalStore(
+    sessionTownApi?.subscribeRecovery ?? subscribeToNothing,
+    () => (menuId == null ? null : sessionTownApi?.getUnconfirmedAction(menuId) ?? null),
+  );
 
   const closeDetail = useCallback(() => {
     pendingFocusRestore.current = menuId;
@@ -131,7 +148,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         mode={route.mode}
         characters={characters}
         partyPresetCatalog={partyPresetCatalog}
-        onRunBattle={onRunBattle}
+        battle={battle}
         onNavigateMode={(nextMode) => changeDetail(nextMode === 'fishing' ? 'fishing' : 'fishingExchange', true)}
         resolveCaptcha={resolveCaptcha}
       />
@@ -169,7 +186,18 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
     );
     const panelKey = `${selectedMenu.id}:${townApiIdentity}`;
     const previewPath = route.panel === 'pantheon' ? '/api/town/pantheon?view=catalog' : route.apiPath;
-    const content = townApi != null && !(route.panel === 'shop' && ['general', 'sundries', 'dark'].includes(route.mode))
+    const isPurchaseShop = route.panel === 'shop' && ['general', 'sundries', 'dark'].includes(route.mode);
+    const content = recovery && townApi != null ? (
+      <View style={styles.recovery}>
+        <Text accessibilityRole="alert" style={styles.hint}>결과 미확인. 최신 상태를 확인한 뒤 새로 선택해 주세요.</Text>
+        {recovery === 'error' ? <Text accessibilityRole="alert" style={styles.hint}>최신 시설 상태를 확인하지 못했습니다.</Text> : null}
+        <PrimaryButton label="시설 상태 다시 확인" variant="secondary" loading={recovery === 'checking'}
+          onPress={() => {
+            const observe = () => previewPath === '/api/quests' ? townApi.loadQuests() : townApi.load(previewPath);
+            void townApi.confirmFacilityState(selectedMenu.id, () => executeWithCaptchaRetry(observe, isPurchaseShop ? undefined : resolveCaptcha));
+          }} />
+      </View>
+    ) : townApi != null && !isPurchaseShop
       ? <TownReadPreview api={townApi} path={previewPath} virtualized={route.virtualized}>{panel}</TownReadPreview>
       : panel;
     return (
@@ -242,6 +270,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
 }
 
 const styles = StyleSheet.create({
+  recovery: { padding: theme.spacing.sm, gap: theme.spacing.sm },
   container: {
     gap: theme.spacing.md,
   },
