@@ -179,8 +179,13 @@ export type BattleLogOutcome = 'VICTORY' | 'DEFEAT' | 'DRAW';
 
 export type BattleLogQuery = {
   limit?: number;
-  offset?: number;
+  cursor?: string;
   outcome?: BattleLogOutcome;
+};
+
+export type BattleLogPageResponse = {
+  logs: BattleLogResponse[];
+  nextCursor: string | null;
 };
 
 export type AdventureMapOutcomeStatsResponse = {

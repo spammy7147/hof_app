@@ -3,7 +3,7 @@ import { mergeBattleMapAvailability } from '../../domain/battleMaps';
 import type { BackendApiClient } from "../../services/backendApi";
 import { isCaptchaRequiredError } from "../../domain/captchaGate";
 import type {
-  BattleCategoryResponse, BattleLogResponse, BattleLogQuery, BattleMapResponse,
+  BattleCategoryResponse, BattleLogPageResponse, BattleLogQuery, BattleMapResponse,
   BattleResultResponse, BattleStatsResponse, AdventureMapStatsPeriod, RunBattleRequest,
 } from "../../types/api";
 
@@ -31,11 +31,11 @@ export function useBattleResource({
     const age = saved ? Date.now() - saved.at : Infinity;
     return saved && age >= 0 && age <= 5 * 60_000 ? saved.value as T : null;
   }, [assertActiveGeneration]);
-  const readDisplay = useCallback(<T,>(key: string, operation: () => Promise<T>): Promise<T> => {
+  const readDisplay = useCallback(<T,>(key: string, operation: () => Promise<T>, options?: { replaceInFlight: boolean }): Promise<T> => {
     assertActiveGeneration();
     if (Date.now() < (retryAt.current.get(key) ?? 0)) return Promise.reject(new Error('잠시 후 다시 확인해 주세요.'));
     const existing = displayFlights.current.get(key);
-    if (existing) return existing as Promise<T>;
+    if (existing && !options?.replaceInFlight) return existing as Promise<T>;
     const epoch = displayEpoch.current;
     const flight = operation().then(value => {
       assertActiveGeneration();
@@ -174,9 +174,13 @@ export function useBattleResource({
   );
 
   const loadBattleLogs = useCallback(
-    (query?: BattleLogQuery): Promise<BattleLogResponse[]> =>
-      readDisplay(logDisplayKey(query), () => api.fetchBattleLogs(query)),
+    (query?: BattleLogQuery): Promise<BattleLogPageResponse> =>
+      readDisplay(logDisplayKey(query), () => api.fetchBattleLogs(query), { replaceInFlight: true }),
     [api, readDisplay],
+  );
+  const peekBattleLogs = useCallback(
+    (query?: BattleLogQuery) => peekDisplay<BattleLogPageResponse>(logDisplayKey(query)),
+    [peekDisplay],
   );
 
   const loadBattleStats = useCallback(
@@ -195,7 +199,7 @@ export function useBattleResource({
     loadMaps: loadBattleMaps,
     loadMapCatalog: loadBattleMapCatalog,
     run: runBattle,
-    peekLogs: (query?: BattleLogQuery) => peekDisplay<BattleLogResponse[]>(logDisplayKey(query)),
+    peekLogs: peekBattleLogs,
     peekStats: (period?: AdventureMapStatsPeriod, date?: string) => peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date)),
     loadLogs: loadBattleLogs,
     loadLogHtml: (logId: number) => api.fetchBattleLogHtml(logId),
@@ -204,7 +208,7 @@ export function useBattleResource({
 }
 
 function logDisplayKey(query?: BattleLogQuery): string {
-  return `logs:${JSON.stringify([query?.outcome ?? null, query?.offset ?? 0, query?.limit ?? 40])}`;
+  return `logs:${JSON.stringify([query?.outcome ?? null, query?.cursor ?? null, query?.limit ?? 20])}`;
 }
 function statsDisplayKey(period?: AdventureMapStatsPeriod, date?: string): string {
   return `stats:${period ?? 'default'}:${period === 'DAY' ? date ?? '' : ''}`;

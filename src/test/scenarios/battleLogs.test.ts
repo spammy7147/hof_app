@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { afterEach, it, type TestContext } from 'node:test';
+import React from 'react';
+import type { BattleLogResponse, BattleSideResponse } from '../../main/types/api';
+import { App, api, refreshTokenStorage, ui } from './nativeApp';
+
+afterEach(async () => {
+  await ui.cleanup();
+  await api.clearLocalSession();
+});
+
+it('전투 로그의 마지막 행을 기준으로 이전 기록을 이어서 표시한다', async (t) => {
+  const requests = serveBattleLogs(t, (cursor) => cursor === null
+    ? page([log(2, '첫 페이지 전투')], '이전-기록')
+    : page([log(1, '이전 전투')], null));
+  const user = await openBattleLogs();
+
+  assert.ok(await ui.screen.findByText('첫 페이지 전투'));
+  await user.press(ui.screen.getByRole('button', { name: '더 보기' }));
+
+  assert.ok(await ui.screen.findByText('이전 전투'));
+  assert.ok(ui.screen.getByText('첫 페이지 전투'));
+  assert.ok(ui.screen.getByText('마지막 전투 기록입니다.'));
+  assert.equal(ui.screen.queryByRole('button', { name: '더 보기' }), null);
+  assert.deepEqual(requests, [[null, null], ['이전-기록', null]]);
+});
+
+it('전투 로그의 추가 조회가 실패하면 같은 위치에서 다시 시도한다', async (t) => {
+  let failed = false;
+  const requests = serveBattleLogs(t, (cursor) => {
+    if (cursor === null) return page([log(5, '이미 확인한 전투')], '다음-위치');
+    if (!failed) {
+      failed = true;
+      return Response.json({ message: '이전 기록을 읽을 수 없습니다.' }, { status: 503 });
+    }
+    return page([log(4, '다시 불러온 전투')], null);
+  });
+  const user = await openBattleLogs();
+  await user.press(await ui.screen.findByRole('button', { name: '더 보기' }));
+
+  assert.ok(await ui.screen.findByText('이전 기록을 읽을 수 없습니다.'));
+  assert.ok(ui.screen.getByText('이미 확인한 전투'));
+  await user.press(ui.screen.getByRole('button', { name: '다시 시도' }));
+
+  assert.ok(await ui.screen.findByText('다시 불러온 전투'));
+  assert.ok(ui.screen.getByText('이미 확인한 전투'));
+  assert.equal(ui.screen.queryByText('이전 기록을 읽을 수 없습니다.'), null);
+  assert.deepEqual(requests, [[null, null], ['다음-위치', null], ['다음-위치', null]]);
+});
+
+it('새로고침 직후 같은 커서로 이어 볼 때에도 새 조회의 응답을 사용한다', async (t) => {
+  const oldNextPage = Promise.withResolvers<Response>();
+  const newNextPage = Promise.withResolvers<Response>();
+  let firstPages = 0;
+  let nextPages = 0;
+  const requests = serveBattleLogs(t, (cursor) => {
+    if (cursor === null) {
+      return ++firstPages === 1
+        ? page([log(3, '기존 첫 페이지')], '같은-위치')
+        : page([log(4, '새 첫 페이지'), log(3, '기존 첫 페이지')], '같은-위치');
+    }
+    return ++nextPages === 1 ? oldNextPage.promise : newNextPage.promise;
+  });
+  const user = await openBattleLogs();
+  await user.press(await ui.screen.findByRole('button', { name: '더 보기' }));
+  await user.press(ui.screen.getByRole('button', { name: '새로고침' }));
+  assert.ok(await ui.screen.findByText('새 첫 페이지'));
+  await user.press(ui.screen.getByRole('button', { name: '더 보기' }));
+
+  await ui.act(async () => { oldNextPage.resolve(page([log(2, '새로고침 전의 추가 기록')], null)); });
+  assert.equal(ui.screen.queryByText('새로고침 전의 추가 기록'), null);
+  assert.equal(ui.screen.queryByRole('button', { name: '더 보기' }), null);
+
+  newNextPage.resolve(page([log(1, '새로고침 후의 추가 기록')], null));
+  assert.ok(await ui.screen.findByText('새로고침 후의 추가 기록'));
+  assert.deepEqual(requests, [[null, null], ['같은-위치', null], [null, null], ['같은-위치', null]]);
+});
+
+it('결과 필터를 변경하면 이전 목록의 늦은 응답을 버리고 새 필터로 이어서 조회한다', async (t) => {
+  const oldNextPage = Promise.withResolvers<Response>();
+  const requests = serveBattleLogs(t, (cursor, outcome) => {
+    if (outcome === 'DEFEAT') return cursor === null
+      ? page([log(4, '최근 패배 전투', 'DEFEAT')], '패배-위치')
+      : page([log(1, '이전 패배 전투', 'DEFEAT')], null);
+    return cursor === null ? page([log(3, '전체 목록의 첫 전투')], '전체-위치') : oldNextPage.promise;
+  });
+  const user = await openBattleLogs();
+  await user.press(await ui.screen.findByRole('button', { name: '더 보기' }));
+  await user.press(ui.screen.getByRole('tab', { name: '패배' }));
+  assert.ok(await ui.screen.findByText('최근 패배 전투'));
+
+  await ui.act(async () => { oldNextPage.resolve(page([log(2, '전체 목록의 이전 전투')], null)); });
+  assert.equal(ui.screen.queryByText('전체 목록의 첫 전투'), null);
+  assert.equal(ui.screen.queryByText('전체 목록의 이전 전투'), null);
+  await user.press(ui.screen.getByRole('button', { name: '더 보기' }));
+
+  assert.ok(await ui.screen.findByText('이전 패배 전투'));
+  assert.deepEqual(requests, [[null, null], ['전체-위치', null], [null, 'DEFEAT'], ['패배-위치', 'DEFEAT']]);
+});
+
+async function openBattleLogs() {
+  await refreshTokenStorage.save('battle-logs-refresh');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '데이터' }));
+  await user.press(await ui.screen.findByRole('button', { name: '로그 보기' }));
+  return user;
+}
+
+function serveBattleLogs(t: TestContext, respond: (cursor: string | null, outcome: string | null) => Response | Promise<Response>) {
+  const requests: [string | null, string | null][] = [];
+  const reads: Record<string, unknown> = {
+    '/api/status': {
+      accountId: 1, playerName: '전투 계정', funds: 1000, timeCurrent: 80, timeMax: 100, work: '', auction: '',
+      totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt: '2026-12-11T00:00:00Z',
+    },
+    '/api/automation/unified': {
+      entries: [],
+      runtime: {
+        lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
+        currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
+      },
+    },
+    '/api/characters': [],
+    '/api/characters/sync-jobs/current': null,
+    '/api/characters/operation-jobs/current': { job: null },
+    '/api/party-presets/catalog': { folders: [], presets: [] },
+    '/api/captcha/pass-maintenance': { enabled: false, lifecycleState: 'DISABLED', passState: 'UNKNOWN', userActionRequired: false },
+    '/api/battle/stats': {
+      accountId: 1, dailyFunds: 0, weeklyFunds: 0, monthlyFunds: 0,
+      dailyBattles: 0, weeklyBattles: 0, monthlyBattles: 0, adventureMapOutcomes: [],
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const path = url.pathname;
+    if (path === '/api/auth/refresh') {
+      return Response.json({
+        accessToken: 'battle-logs-access', tokenType: 'Bearer', refreshToken: 'battle-logs-refresh',
+        accessTokenExpiresAt: '2060-01-01T00:00:00Z', refreshTokenExpiresAt: '2060-02-01T00:00:00Z',
+      });
+    }
+    if (path === '/api/app-releases/android/latest') return Response.json({ updateAvailable: false, release: null });
+    if (path === '/api/battle/logs/page') {
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer battle-logs-access');
+      const request: (typeof requests)[number] = [url.searchParams.get('cursor'), url.searchParams.get('outcome')];
+      requests.push(request);
+      return respond(...request);
+    }
+    if (Object.hasOwn(reads, path)) return Response.json(reads[path]);
+    return new Response(null, { status: 404 });
+  });
+  return requests;
+}
+
+function page(logs: BattleLogResponse[], nextCursor: string | null): Response {
+  return Response.json({ logs, nextCursor });
+}
+
+function log(id: number, mapName: string, outcome = 'VICTORY'): BattleLogResponse {
+  const side: BattleSideResponse = {
+    hpCurrent: null, hpMax: null, survivorsAlive: null, survivorsMax: null,
+    totalDamage: null, turnCurrent: null, turnMax: null,
+  };
+  return {
+    id, accountId: 1, categoryId: 'battle', mapCode: '0001', mapName, characterIds: [], characterNames: [],
+    outcome, title: mapName, turns: 1, funds: 1, experience: 0, loots: [], quest: null, enemy: side, ally: side,
+    rawLogUrl: null, createdAt: '2026-12-11T00:00:00Z',
+  };
+}

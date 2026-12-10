@@ -6,15 +6,16 @@ const subscription = () => ({ remove() {} });
 const pressable = (props: Record<string, unknown> & { children?: React.ReactNode }) =>
   React.createElement('Pressable', { ...props, accessible: props.accessible ?? true }, props.children);
 
-function flatList<T>({ data, keyExtractor, renderItem, ListEmptyComponent }: {
+function flatList<T>({ data, keyExtractor, renderItem, ListEmptyComponent, ListFooterComponent }: {
   data: T[];
   keyExtractor: (item: T) => string;
   renderItem: (info: { item: T; index: number }) => React.ReactNode;
   ListEmptyComponent?: React.ReactNode;
+  ListFooterComponent?: React.ReactNode;
 }) {
-  if (data.length === 0) return ListEmptyComponent ?? null;
-  return data.map((item, index) =>
+  const rows = data.length === 0 ? ListEmptyComponent : data.map((item, index) =>
     React.createElement(React.Fragment, { key: keyExtractor(item) }, renderItem({ item, index })));
+  return React.createElement(React.Fragment, null, rows, ListFooterComponent);
 }
 
 export class DeviceFile {
