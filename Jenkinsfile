@@ -201,7 +201,7 @@ NODE
             }
         }
 
-        stage('Test') {
+        stage('Scenario tests') {
             steps {
                 sh 'npm test'
                 sh 'npm run typecheck'
