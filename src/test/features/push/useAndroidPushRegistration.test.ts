@@ -48,7 +48,7 @@ const originalLoad = loader._load;
 let nativePush: NativePush;
 loader._load = (request, parent, isMain) => {
   if (request === 'expo-modules-core') return { Platform: { OS: 'android' }, UnavailabilityError: Error };
-  if (parent?.filename.endsWith('/expo-notifications/build/getDevicePushTokenAsync.js')) {
+  if (parent?.filename.replaceAll('\\', '/').endsWith('/expo-notifications/build/getDevicePushTokenAsync.js')) {
     if (request === './PushTokenManager') return nativeTokenManager;
     if (request === './warnOfExpoGoPushUsage') return { warnOfExpoGoPushUsage: () => undefined };
   }
