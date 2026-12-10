@@ -144,19 +144,27 @@ export function useBattleResource({
 
   const battlePending = useRef(false);
   const unconfirmedMaps = useRef(new Map<string, Set<string>>());
-  const recoveredAvailability = useRef(new Map<string, BattleMapResponse[]>());
+  const unavailableAfterRecovery = useRef(new Map<string, Set<string>>());
   const [categoriesToConfirm, setCategoriesToConfirm] = useState<ReadonlySet<string>>(() => new Set());
   const hasUnconfirmedBattle = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) =>
     unconfirmedMaps.current.get(categoryId)?.has(mapCode) ?? false, []);
-  const isBattleUnavailable = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) => {
-    const maps = recoveredAvailability.current.get(categoryId);
-    return maps != null && !maps.some((map) => map.categoryId === categoryId && map.mapCode === mapCode && map.resolved && map.enabled);
-  }, []);
+  const isBattleUnavailable = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) =>
+    unavailableAfterRecovery.current.get(categoryId)?.has(mapCode) ?? false, []);
   const confirmBattleAvailability = useCallback(async (categoryId: string, canApply: () => boolean) => {
     const maps = await loadBattleMaps(categoryId);
     assertActiveGeneration();
     if (!canApply()) return maps;
-    recoveredAvailability.current.set(categoryId, maps);
+    const unavailable = new Set([
+      ...(unconfirmedMaps.current.get(categoryId) ?? []),
+      ...(unavailableAfterRecovery.current.get(categoryId) ?? []),
+    ]);
+    for (const map of maps) {
+      if (map.categoryId === categoryId && map.mapCode != null && map.resolved && map.enabled) {
+        unavailable.delete(map.mapCode);
+      }
+    }
+    if (unavailable.size > 0) unavailableAfterRecovery.current.set(categoryId, unavailable);
+    else unavailableAfterRecovery.current.delete(categoryId);
     unconfirmedMaps.current.delete(categoryId);
     setCategoriesToConfirm(new Set(unconfirmedMaps.current.keys()));
     return maps;

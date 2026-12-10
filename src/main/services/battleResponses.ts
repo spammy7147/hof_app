@@ -8,7 +8,7 @@ export function isConfirmedBattleResult(value: unknown): value is BattleResultRe
 
 export function isBattleLogPage(value: unknown): value is BattleLogPageResponse {
   return isRecord(value) && Array.isArray(value.logs) && value.logs.every(isBattleLog)
-    && (value.nextCursor === null || typeof value.nextCursor === 'string');
+    && (value.nextCursor === null || (typeof value.nextCursor === 'string' && value.nextCursor.length > 0));
 }
 
 function isBattleLog(value: unknown): value is BattleLogResponse {

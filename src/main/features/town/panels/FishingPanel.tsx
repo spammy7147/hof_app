@@ -77,7 +77,11 @@ function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog,
           characters={characters}
           partyPresetCatalog={partyPresetCatalog}
           target={state.battleTarget}
-          onRefresh={async () => { setActionState(null); await town.reload(); }}
+          onRefresh={async () => {
+            const latest = await town.reload();
+            setActionState(null);
+            return latest;
+          }}
           battle={battle}
         />
       ) : primary ? (
@@ -107,7 +111,7 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
   target: FishingBattleTarget | null;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<FishingResponse>;
   battle?: ManualBattleResource;
 }) {
   const [running, setRunning] = useState(false);
@@ -151,8 +155,9 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
     setChecking(true);
     setCheckFailed(false);
     try {
-      await onRefresh();
-      if (!mounted.current) return;
+      const latest = await onRefresh();
+      if (!mounted.current || !latest.blockedByBattle
+        || latest.battleTarget?.mapCode !== target.mapCode || latest.battleTarget.categoryId !== target.categoryId) return;
       await battle.confirmBattleAvailability(target.categoryId, () => mounted.current);
       if (!mounted.current) return;
       setError(null);

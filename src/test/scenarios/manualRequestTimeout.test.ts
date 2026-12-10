@@ -221,38 +221,20 @@ for (const failure of ['응답 유실', 'UNKNOWN 응답']) {
 }
 
 it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 수 없고 늦은 응답은 다음 전투를 바꾸지 않는다', async (t) => {
-  const map = {
-    categoryId: 'battle_map', mapCode: '71', name: '시나리오 전장', groupName: '연습 지역', groupOrder: 0, mapOrder: 0,
-    enabled: true, resolved: true, recommendedLevel: null, availableCount: null, attemptCount: null, winCount: null,
-    cooldownRemainingText: null, cooldownRemainingSeconds: null, keyMode: 'NOT_REQUIRED', keyCount: null,
-    requiredTime: null, supportsThreeBattles: true, iconUrl: null, rawHref: '/battle/71',
-  } satisfies BattleMapResponse;
-  const characters: HofCharacter[] = Array.from({ length: 5 }, (_, index) => ({
-    id: index + 1, hofCharacterId: String(index + 1), name: `모험가 ${index + 1}`, job: '전사', level: 30,
-    patternSlotCount: 1, revision: '1',
-  }));
-  const presets: PartyPresetCatalogResponse = {
-    folders: [], presets: [{ id: 1, accountId: 1, name: '연습 파티', displayOrder: 0, isPrimary: true, folderId: null,
-      members: characters.map((character, slotIndex) => ({ characterId: character.hofCharacterId, slotIndex, patternSlot: 0 })),
-      createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }],
-  };
+  const { map, characters, presets, fishing } = battleFixtures();
   const requests = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
-  const fishing = {
-    notice: null, remainingCasts: 2, waterStatus: null, baitCount: null, shiningBaitCount: null, combo: null,
-    escapeSeconds: null, locationName: '시나리오 낚시터', primaryAction: 'NONE', availableActions: [], lastOutcome: null,
-    blockedByBattle: true, battleTarget: { categoryId: map.categoryId, mapCode: map.mapCode, name: map.name }, catches: [], result: null,
-  } satisfies FishingResponse;
   let writes = 0;
   let cannotRead = false;
   let nextAvailability: Promise<Response> | null = null;
   let fishingAvailability: BattleMapResponse[] = [map];
+  let currentFishing = fishing;
   serveBackend(t, (path) => {
     if (path === '/api/battle/categories') return Response.json([{ id: 'battle_map', label: '전투맵', description: '', order: 1, enabled: true }]);
     if (path.endsWith('/maps/catalog')) return Response.json([map]);
     if (path.endsWith('/maps/availability')) return nextAvailability
       ?? (cannotRead ? new Response(null, { status: 503 }) : Response.json(fishingAvailability));
     if (path === '/api/characters') return Response.json(characters);
-    if (path === '/api/town/fishing') return Response.json(fishing);
+    if (path === '/api/town/fishing') return Response.json(currentFishing);
     if (path === '/api/party-presets/catalog') return Response.json(presets);
     if (path === '/api/battles/run') {
       const request = requests[writes++];
@@ -328,6 +310,15 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.ok(await ui.screen.findByText('현재 이 낚시 전투를 실행할 수 없습니다.'));
   assert.equal(writes, 1);
 
+  currentFishing = { ...fishing, battleTarget: { categoryId: map.categoryId, mapCode: '72', name: '새로 출현한 전장' } };
+  await user.press(ui.screen.getByRole('button', { name: '낚시 전투 상태 다시 확인' }));
+  assert.ok(await ui.screen.findByText('새로 출현한 전장'));
+  assert.ok(ui.screen.getByRole('button', { name: '전투 파티 프리셋 선택' }));
+  assert.equal(ui.screen.queryByRole('button', { name: '낚시 전투 상태 다시 확인' }), null);
+  currentFishing = fishing;
+  await user.press(ui.screen.getByRole('button', { name: '낚시 상태 새로고침' }));
+  assert.ok(await ui.screen.findByText('현재 이 낚시 전투를 실행할 수 없습니다.'));
+
   fishingAvailability = [map];
   await user.press(ui.screen.getByRole('button', { name: '낚시 전투 상태 다시 확인' }));
   assert.ok(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
@@ -346,6 +337,82 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.ok(ui.screen.queryByText('요청 처리 중') == null);
   assert.equal(writes, 2);
 });
+
+it('낚시 행동이 출현시킨 전투는 시설 조회 실패 후에도 같은 전투 상태를 다시 확인할 수 있다', async (t) => {
+  const { map, characters, presets, fishing } = battleFixtures();
+  const beforeBattle: FishingResponse = {
+    ...fishing, primaryAction: 'START', availableActions: ['START'], blockedByBattle: false, battleTarget: null,
+  };
+  let fishingActions = 0;
+  let battleRequests = 0;
+  let availabilityReads = 0;
+  let failFishingRead = false;
+  serveBackend(t, (path) => {
+    if (path === '/api/characters') return Response.json(characters);
+    if (path === '/api/party-presets/catalog') return Response.json(presets);
+    if (path === '/api/town/fishing') {
+      if (failFishingRead) return new Response(null, { status: 503 });
+      return Response.json(fishingActions === 0 ? beforeBattle : fishing);
+    }
+    if (path === '/api/town/fishing/actions/START') {
+      fishingActions += 1;
+      return Response.json(fishing);
+    }
+    if (path === '/api/battles/run') {
+      battleRequests += 1;
+      return new Response(null, { status: 503 });
+    }
+    if (path.endsWith('/maps/availability')) {
+      availabilityReads += 1;
+      return Response.json([map]);
+    }
+  });
+
+  const user = ui.userEvent.setup();
+  await openAuthenticatedApp();
+  await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '낚시터 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: '낚시를 시작한다' }));
+  await user.press(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
+  await user.press(await ui.screen.findByRole('radio', { name: '연습 파티 프리셋 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
+  const retry = await ui.screen.findByRole('button', { name: '낚시 전투 상태 다시 확인' });
+
+  failFishingRead = true;
+  await user.press(retry);
+  assert.ok(await ui.screen.findByText('최신 낚시 전투 상태를 확인하지 못했습니다.'));
+  assert.equal(availabilityReads, 0);
+  failFishingRead = false;
+  await user.press(ui.screen.getByRole('button', { name: '낚시 전투 상태 다시 확인' }));
+  assert.ok(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
+  assert.equal(availabilityReads, 1);
+  assert.equal(fishingActions, 1);
+  assert.equal(battleRequests, 1);
+});
+
+function battleFixtures() {
+  const map = {
+    categoryId: 'battle_map', mapCode: '71', name: '시나리오 전장', groupName: '연습 지역', groupOrder: 0, mapOrder: 0,
+    enabled: true, resolved: true, recommendedLevel: null, availableCount: null, attemptCount: null, winCount: null,
+    cooldownRemainingText: null, cooldownRemainingSeconds: null, keyMode: 'NOT_REQUIRED', keyCount: null,
+    requiredTime: null, supportsThreeBattles: true, iconUrl: null, rawHref: '/battle/71',
+  } satisfies BattleMapResponse;
+  const characters: HofCharacter[] = Array.from({ length: 5 }, (_, index) => ({
+    id: index + 1, hofCharacterId: String(index + 1), name: `모험가 ${index + 1}`, job: '전사', level: 30,
+    patternSlotCount: 1, revision: '1',
+  }));
+  const presets: PartyPresetCatalogResponse = {
+    folders: [], presets: [{ id: 1, accountId: 1, name: '연습 파티', displayOrder: 0, isPrimary: true, folderId: null,
+      members: characters.map((character, slotIndex) => ({ characterId: character.hofCharacterId, slotIndex, patternSlot: 0 })),
+      createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }],
+  };
+  const fishing: FishingResponse = {
+    notice: null, remainingCasts: 2, waterStatus: null, baitCount: null, shiningBaitCount: null, combo: null,
+    escapeSeconds: null, locationName: '시나리오 낚시터', primaryAction: 'NONE', availableActions: [], lastOutcome: null,
+    blockedByBattle: true, battleTarget: { categoryId: map.categoryId, mapCode: map.mapCode, name: map.name }, catches: [], result: null,
+  };
+  return { map, characters, presets, fishing };
+}
 
 const battleSide = { hpCurrent: null, hpMax: null, survivorsAlive: null, survivorsMax: null, totalDamage: null, turnCurrent: null, turnMax: null };
 const battleVictory = {
