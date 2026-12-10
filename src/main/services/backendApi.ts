@@ -101,6 +101,16 @@ export class ManualActionBusyError extends Error {
   }
 }
 
+export class ManualResultUnconfirmedError extends Error {
+  constructor(cause: unknown) {
+    super('결과 미확인. 최신 상태를 확인해 주세요.', { cause });
+    this.name = 'ManualResultUnconfirmedError';
+  }
+}
+
+// HOF의 단건 HTTP 제한 90초에 서버 준비와 응답 처리 여유를 둔다.
+const MANUAL_MUTATION_TIMEOUT_MS = 120_000;
+
 export class SessionRecoveryMutationBlockedError extends Error {
   constructor() {
     super('로그인 상태를 복구한 뒤 다시 시도해 주세요.');
@@ -154,6 +164,7 @@ export class BackendApiClient {
   private readonly sessionChannel: BroadcastChannel | null;
   private tokenMutationPromise: Promise<void> = Promise.resolve();
   private authEpoch = 0;
+  private cancelManualMutation: (() => void) | undefined;
   private disposed = false;
   private acceptsSessionTokenBroadcasts = true;
   private readonly tokenBroadcastListeners = new Set<(token: string | null) => void>();
@@ -283,7 +294,7 @@ export class BackendApiClient {
     if (this.disposed) return;
     this.disposed = true;
     this.acceptsPushRegistrations = false;
-    this.authEpoch += 1;
+    this.beginAuthMutation();
     if (this.sessionChannel) {
       this.sessionChannel.onmessage = null;
       this.sessionChannel.close();
@@ -377,10 +388,7 @@ export class BackendApiClient {
     path: TownApiPath,
     request: TRequest,
   ): Promise<TResponse> {
-    return this.runManualAction(() => this.request(path, {
-      method: 'POST',
-      body: JSON.stringify(request),
-    }));
+    return this.requestManualMutation(path, JSON.stringify(request));
   }
 
   /**
@@ -409,10 +417,7 @@ export class BackendApiClient {
    * 선택한 맵, 파티, 패턴 로드 정보로 전투를 실행한다.
    */
   runBattle(request: RunBattleRequest): Promise<BattleResultResponse> {
-    return this.runManualAction(() => this.request('/api/battles/run', {
-      method: 'POST',
-      body: JSON.stringify(request),
-    }));
+    return this.requestManualMutation('/api/battles/run', JSON.stringify(request));
   }
 
   /**
@@ -649,16 +654,16 @@ export class BackendApiClient {
   }
 
   async acceptQuest(actionNo: string): Promise<QuestSnapshot[]> {
-    const snapshots = await this.runManualAction(() => this.request<Array<Omit<QuestSnapshot, 'rewards'> & { rewards?: unknown }>>(
-      `/api/quests/${encodeURIComponent(actionNo)}/accept`, { method: 'POST' },
-    ));
+    const snapshots = await this.requestManualMutation<Array<Omit<QuestSnapshot, 'rewards'> & { rewards?: unknown }>>(
+      `/api/quests/${encodeURIComponent(actionNo)}/accept`,
+    );
     return snapshots.map(normalizeQuestSnapshot);
   }
 
   async claimQuest(actionNo: string): Promise<QuestSnapshot[]> {
-    const snapshots = await this.runManualAction(() => this.request<Array<Omit<QuestSnapshot, 'rewards'> & { rewards?: unknown }>>(
-      `/api/quests/${encodeURIComponent(actionNo)}/claim`, { method: 'POST' },
-    ));
+    const snapshots = await this.requestManualMutation<Array<Omit<QuestSnapshot, 'rewards'> & { rewards?: unknown }>>(
+      `/api/quests/${encodeURIComponent(actionNo)}/claim`,
+    );
     return snapshots.map(normalizeQuestSnapshot);
   }
 
@@ -1016,6 +1021,64 @@ export class BackendApiClient {
     return result;
   }
 
+  private requestManualMutation<T>(path: string, body?: string): Promise<T> {
+    const epoch = this.authEpoch;
+    return this.runManualAction(async () => {
+      const controller = new AbortController();
+      const { signal } = controller;
+      this.displayDeadlines.set(signal, Date.now() + MANUAL_MUTATION_TIMEOUT_MS);
+      let awaitingAuth = false;
+      const send = async (retry: boolean): Promise<T> => {
+        this.assertCurrentAuthEpoch(epoch);
+        this.assertRequestNotAborted(signal);
+        if (this.sessionMutationsBlocked) throw new SessionRecoveryMutationBlockedError();
+        let response: Response;
+        try {
+          response = await this.fetchResponse(path, { method: 'POST', body, signal }, this.accessToken);
+          this.assertRequestNotAborted(signal);
+        } catch (cause) {
+          this.assertCurrentAuthEpoch(epoch);
+          throw new ManualResultUnconfirmedError(cause);
+        }
+        this.assertCurrentAuthEpoch(epoch);
+        if (response.status === 401 && retry) {
+          awaitingAuth = true;
+          await this.refreshAccessToken(epoch);
+          awaitingAuth = false;
+          return send(false);
+        }
+        try {
+          const result = await this.readResponse<T>(response, epoch, signal);
+          this.assertCurrentAuthEpoch(epoch);
+          if (result == null) throw new Error('서버 응답이 비어 있거나 읽을 수 없습니다.');
+          return result;
+        } catch (cause) {
+          this.assertCurrentAuthEpoch(epoch);
+          if (cause instanceof BackendApiError && cause.statusCode < 500) throw cause;
+          throw new ManualResultUnconfirmedError(cause);
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const interruption = new Promise<never>((_, reject) => {
+        this.cancelManualMutation = () => {
+          controller.abort();
+          reject(new Error('로그인 세션이 변경되어 요청을 중단했습니다.'));
+        };
+        timer = setTimeout(() => {
+          controller.abort();
+          const cause = new Error(awaitingAuth ? '로그인 복구 시간이 지났습니다.' : '수동 요청 대기 시간이 지났습니다.');
+          reject(awaitingAuth ? cause : new ManualResultUnconfirmedError(cause));
+        }, MANUAL_MUTATION_TIMEOUT_MS);
+      });
+      try {
+        return await Promise.race([send(true), interruption]);
+      } finally {
+        clearTimeout(timer);
+        this.cancelManualMutation = undefined;
+      }
+    });
+  }
+
   /** 캐릭터 작업 확인은 통신·인증 갱신 대기도 유한하게 끝내고 늦은 관측을 폐기한다. */
   private async requestCharacterOperation<T>(path: string, init: RequestInit = {}, epoch = this.authEpoch): Promise<T> {
     const controller = new AbortController();
@@ -1276,6 +1339,7 @@ export class BackendApiClient {
 
   private beginAuthMutation(): number {
     this.authEpoch += 1;
+    this.cancelManualMutation?.();
     return this.authEpoch;
   }
 

@@ -6,18 +6,19 @@ import { scrollFocusedInputIntoView } from '../components/keyboardAwareScroll';
 import { TownTabScreen } from './TownTabScreen';
 import type { TownApi } from '../features/town/api/townApi';
 import type { FishingBattleTarget } from '../types/api';
-import type { BattleResultResponse, HofCharacter, RunBattleRequest } from '../types/api';
+import type { HofCharacter } from '../types/api';
+import type { ManualBattleResource } from '../features/battle/useBattleResource';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import type { TownMenuId } from '../domain/townMenus';
 
 /** 마을 목록의 외부 ScrollView 위치를 상세 전환 동안 보존한다. */
-export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, onRunBattle, onDetailOpenChange }: {
+export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, onDetailOpenChange }: {
   townApi?: TownApi;
   resolveCaptcha?: () => Promise<void>;
   onOpenFishingBattle?: (target: FishingBattleTarget) => void;
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
-  onRunBattle?: (request: RunBattleRequest) => Promise<BattleResultResponse>;
+  battle?: ManualBattleResource;
   onDetailOpenChange?: (open: boolean) => void;
 } = {}) {
   const scrollRef = useRef<ScrollView>(null);
@@ -39,7 +40,7 @@ export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingB
         onOpenFishingBattle={onOpenFishingBattle}
         characters={characters}
         partyPresetCatalog={partyPresetCatalog}
-        onRunBattle={onRunBattle}
+        battle={battle}
         controlledMenuId={menuId}
         controlledDetailOpen={detailOpen}
         onDetailStateChange={(nextMenuId, open) => {

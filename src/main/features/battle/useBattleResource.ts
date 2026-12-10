@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeBattleMapAvailability } from '../../domain/battleMaps';
-import type { BackendApiClient } from "../../services/backendApi";
+import { ManualActionBusyError, ManualResultUnconfirmedError, type BackendApiClient } from "../../services/backendApi";
 import { isCaptchaRequiredError } from "../../domain/captchaGate";
+import { getBattleResultRounds } from "../../domain/battleResults";
 import type {
   BattleCategoryResponse, BattleLogPageResponse, BattleLogQuery, BattleMapResponse,
   BattleResultResponse, BattleStatsResponse, AdventureMapStatsPeriod, RunBattleRequest,
@@ -15,6 +16,7 @@ type Options = {
 };
 
 export type BattleResource = ReturnType<typeof useBattleResource>;
+export type ManualBattleResource = Pick<BattleResource, 'run' | 'hasUnconfirmedBattle' | 'confirmBattleAvailability'>;
 
 /** 로그인 세대 동안 전투 카탈로그를 유지하고 캡차 해결 후 같은 전투를 한 번만 재시도한다. */
 export function useBattleResource({
@@ -140,37 +142,62 @@ export function useBattleResource({
     [readMaps],
   );
 
+  const battlePending = useRef(false);
+  const unconfirmedMaps = useRef(new Map<string, Set<string>>());
+  const [categoriesToConfirm, setCategoriesToConfirm] = useState<ReadonlySet<string>>(() => new Set());
+  const hasUnconfirmedBattle = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) =>
+    unconfirmedMaps.current.get(categoryId)?.has(mapCode) ?? false, []);
+  const confirmBattleAvailability = useCallback(async (categoryId: string) => {
+    const maps = await loadBattleMaps(categoryId);
+    assertActiveGeneration();
+    unconfirmedMaps.current.delete(categoryId);
+    setCategoriesToConfirm(new Set(unconfirmedMaps.current.keys()));
+    return maps;
+  }, [assertActiveGeneration, loadBattleMaps]);
+
   /**
    * 전투 실행 API를 호출하고, 캡차가 필요하면 모달 인증 후 같은 요청을 한 번 재시도한다.
    */
   const runBattle = useCallback(
     async (request: RunBattleRequest): Promise<BattleResultResponse> => {
       assertActiveGeneration();
+      if (battlePending.current) throw new ManualActionBusyError();
+      if (hasUnconfirmedBattle(request)) {
+        throw new ManualResultUnconfirmedError(new Error('최신 전투 가능 상태를 확인한 뒤 실행해 주세요.'));
+      }
+      battlePending.current = true;
       invalidateAvailability(); invalidateDisplays();
       try {
-        const result = await api.runBattle(request);
+        let result: BattleResultResponse;
+        try {
+          result = await api.runBattle(request);
+        } catch (error) {
+          assertActiveGeneration();
+          if (!isCaptchaRequiredError(error)) throw error;
+          await waitForCaptchaResolution();
+          assertActiveGeneration();
+          result = await api.runBattle(request);
+        }
         assertActiveGeneration();
+        if (getBattleResultRounds(result).some((round) => !round.outcome || round.outcome === 'UNKNOWN')) {
+          throw new ManualResultUnconfirmedError(new Error('전투 결과 응답에서 승패를 확인하지 못했습니다.'));
+        }
         return result;
       } catch (error) {
         assertActiveGeneration();
-        if (!isCaptchaRequiredError(error)) {
-          throw error;
+        if (error instanceof ManualResultUnconfirmedError) {
+          const unresolved = unconfirmedMaps.current.get(request.categoryId) ?? new Set<string>();
+          unresolved.add(request.mapCode);
+          unconfirmedMaps.current.set(request.categoryId, unresolved);
+          setCategoriesToConfirm(new Set(unconfirmedMaps.current.keys()));
         }
-
-        const resumePromise = waitForCaptchaResolution().catch(
-          (resumeError: unknown) => {
-            throw resumeError;
-          },
-        );
-        await resumePromise;
-
-        assertActiveGeneration();
-        const result = await api.runBattle(request);
-        assertActiveGeneration();
-        return result;
-      } finally { invalidateAvailability(); invalidateDisplays(); }
+        throw error;
+      } finally {
+        battlePending.current = false;
+        invalidateAvailability(); invalidateDisplays();
+      }
     },
-    [api, assertActiveGeneration, waitForCaptchaResolution, invalidateAvailability, invalidateDisplays],
+    [api, assertActiveGeneration, hasUnconfirmedBattle, waitForCaptchaResolution, invalidateAvailability, invalidateDisplays],
   );
 
   const loadBattleLogs = useCallback(
@@ -198,6 +225,9 @@ export function useBattleResource({
     loadCategories: loadBattleCategories,
     loadMaps: loadBattleMaps,
     loadMapCatalog: loadBattleMapCatalog,
+    categoriesToConfirm,
+    hasUnconfirmedBattle,
+    confirmBattleAvailability,
     run: runBattle,
     peekLogs: peekBattleLogs,
     peekStats: (period?: AdventureMapStatsPeriod, date?: string) => peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date)),

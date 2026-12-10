@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { theme } from '../../../styles/theme';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import { toRunBattleRequest, type BattlePartyMember } from '../../../domain/battleParty';
 import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import { BattleRunPanel } from '../../battle/components/BattleRunPanel';
+import type { ManualBattleResource } from '../../battle/useBattleResource';
 import type {
   BattleResultResponse,
   FishingAction,
@@ -13,7 +15,6 @@ import type {
   FishingExchangeResponse,
   FishingResponse,
   HofCharacter,
-  RunBattleRequest,
   TownActionResultResponse,
 } from '../../../types/api';
 import { normalizeTownRow, type TownApi } from '../api/townApi';
@@ -27,17 +28,17 @@ type FishingPanelProps = {
   resolveCaptcha?: () => Promise<void>;
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
-  onRunBattle?: (request: RunBattleRequest) => Promise<BattleResultResponse>;
+  battle?: ManualBattleResource;
   onNavigateMode?: (mode: 'fishing' | 'exchange') => void;
 };
 
-export function FishingPanel({ api, mode = 'fishing', resolveCaptcha, characters, partyPresetCatalog, onRunBattle, onNavigateMode }: FishingPanelProps) {
+export function FishingPanel({ api, mode = 'fishing', resolveCaptcha, characters, partyPresetCatalog, battle, onNavigateMode }: FishingPanelProps) {
   return mode === 'exchange'
     ? <FishingExchangePanel api={api} onNavigateMode={onNavigateMode} resolveCaptcha={resolveCaptcha} />
-    : <FishingLoopPanel api={api} characters={characters} partyPresetCatalog={partyPresetCatalog} onNavigateMode={onNavigateMode} onRunBattle={onRunBattle} resolveCaptcha={resolveCaptcha} />;
+    : <FishingLoopPanel api={api} characters={characters} partyPresetCatalog={partyPresetCatalog} onNavigateMode={onNavigateMode} battle={battle} resolveCaptcha={resolveCaptcha} />;
 }
 
-function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog, onRunBattle, onNavigateMode }: Omit<FishingPanelProps, 'mode'>) {
+function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog, battle, onNavigateMode }: Omit<FishingPanelProps, 'mode'>) {
   const [actionState, setActionState] = useState<FishingResponse | null>(null);
   const load = useCallback(() => api.load<FishingResponse>('/api/town/fishing'), [api]);
   const submitAction = useCallback(async (action: FishingAction): Promise<TownActionResultResponse> => {
@@ -72,11 +73,12 @@ function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog,
 
       {state.blockedByBattle ? (
         <FishingBattlePanel
+          key={JSON.stringify([state.battleTarget?.categoryId, state.battleTarget?.mapCode])}
           characters={characters}
           partyPresetCatalog={partyPresetCatalog}
           target={state.battleTarget}
-          onRefresh={() => { setActionState(null); void town.reload(); }}
-          onRunBattle={onRunBattle}
+          onRefresh={async () => { setActionState(null); await town.reload(); }}
+          battle={battle}
         />
       ) : primary ? (
         <Pressable
@@ -101,28 +103,26 @@ function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog,
   );
 }
 
-function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh, onRunBattle }: {
+function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh, battle }: {
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
   target: FishingBattleTarget | null;
-  onRefresh: () => void;
-  onRunBattle?: (request: RunBattleRequest) => Promise<BattleResultResponse>;
+  onRefresh: () => Promise<void>;
+  battle?: ManualBattleResource;
 }) {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<BattleResultResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setResult(null);
-    setError(null);
-  }, [target?.categoryId, target?.mapCode]);
+  const [checking, setChecking] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const unconfirmed = target != null && battle?.hasUnconfirmedBattle(target);
 
   const run = useCallback(async (party: BattlePartyMember[], battleCount: 1 | 3) => {
-    if (!target || !characters || !onRunBattle) return;
+    if (!target || !characters || !battle || unconfirmed) return;
     setRunning(true);
     setError(null);
     try {
-      setResult(await onRunBattle(toRunBattleRequest({
+      setResult(await battle.run(toRunBattleRequest({
         categoryId: target.categoryId,
         mapCode: target.mapCode,
         party,
@@ -134,13 +134,36 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
     } finally {
       setRunning(false);
     }
-  }, [characters, onRunBattle, target]);
+  }, [battle, characters, target, unconfirmed]);
+
+  const confirm = async () => {
+    if (!target || !battle || checking) return;
+    setChecking(true);
+    setCheckFailed(false);
+    try {
+      await onRefresh();
+      await battle.confirmBattleAvailability(target.categoryId);
+      setError(null);
+      setResult(null);
+    } catch {
+      setCheckFailed(true);
+    } finally {
+      setChecking(false);
+    }
+  };
 
   return (
     <View style={styles.battleCard}>
       <Text style={styles.warning}>낚시터에 나타난 몬스터를 처치해야 낚시를 계속할 수 있습니다.</Text>
       {target ? <Text style={styles.battleMapName}>{target.name ?? '낚시 전투'}</Text> : null}
-      {target && characters && partyPresetCatalog && onRunBattle ? (
+      {unconfirmed ? (
+        <View style={styles.battleCard}>
+          <Text accessibilityRole="alert" style={styles.error}>결과 미확인. 낚시 전투 상태를 확인한 뒤 새로 선택해 주세요.</Text>
+          <Text style={styles.muted}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
+          {checkFailed ? <Text accessibilityRole="alert" style={styles.error}>최신 낚시 전투 상태를 확인하지 못했습니다.</Text> : null}
+          <PrimaryButton label="낚시 전투 상태 다시 확인" variant="secondary" loading={checking} onPress={() => { void confirm(); }} />
+        </View>
+      ) : target && characters && partyPresetCatalog && battle ? (
         <BattleRunPanel
           allowedBattleCounts={[1]}
           characters={characters}
@@ -153,9 +176,9 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
       ) : (
         <Text style={styles.muted}>현재 출현한 낚시 전투 맵을 확인하는 중입니다.</Text>
       )}
-      <Pressable accessibilityLabel="낚시 상태 새로고침" accessibilityRole="button" onPress={onRefresh} style={styles.battleButton}>
+      {!unconfirmed ? <Pressable accessibilityLabel="낚시 상태 새로고침" accessibilityRole="button" onPress={() => { void onRefresh().catch(() => undefined); }} style={styles.battleButton}>
         <Text style={styles.buttonText}>낚시 상태 새로고침</Text>
-      </Pressable>
+      </Pressable> : null}
     </View>
   );
 }
