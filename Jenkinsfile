@@ -16,6 +16,8 @@ pipeline {
     }
 
     environment {
+        JAVA_HOME = '/opt/java/openjdk'
+        PATH = "/opt/java/openjdk/bin:${env.PATH}"
         ANDROID_KEYSTORE_CREDENTIAL_ID = 'hof-spammy-app-secretkey'
         ANDROID_KEYSTORE_PASSWORD_CREDENTIAL_ID = 'hof-spammy-app-secretkey-password'
         GOOGLE_SERVICES_CREDENTIAL_ID = 'hof-spammy-app-google-services'
