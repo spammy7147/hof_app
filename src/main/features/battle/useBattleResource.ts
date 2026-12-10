@@ -16,6 +16,7 @@ type Options = {
 };
 
 export type BattleResource = ReturnType<typeof useBattleResource>;
+export type ManualBattleResource = Pick<BattleResource, 'run' | 'hasUnconfirmedBattle' | 'confirmBattleAvailability'>;
 
 /** 로그인 세대 동안 전투 카탈로그를 유지하고 캡차 해결 후 같은 전투를 한 번만 재시도한다. */
 export function useBattleResource({
@@ -142,13 +143,15 @@ export function useBattleResource({
   );
 
   const battlePending = useRef(false);
-  const unconfirmedCategories = useRef(new Set<string>());
+  const unconfirmedMaps = useRef(new Map<string, Set<string>>());
   const [categoriesToConfirm, setCategoriesToConfirm] = useState<ReadonlySet<string>>(() => new Set());
+  const hasUnconfirmedBattle = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) =>
+    unconfirmedMaps.current.get(categoryId)?.has(mapCode) ?? false, []);
   const confirmBattleAvailability = useCallback(async (categoryId: string) => {
     const maps = await loadBattleMaps(categoryId);
     assertActiveGeneration();
-    unconfirmedCategories.current.delete(categoryId);
-    setCategoriesToConfirm(new Set(unconfirmedCategories.current));
+    unconfirmedMaps.current.delete(categoryId);
+    setCategoriesToConfirm(new Set(unconfirmedMaps.current.keys()));
     return maps;
   }, [assertActiveGeneration, loadBattleMaps]);
 
@@ -156,11 +159,11 @@ export function useBattleResource({
    * 전투 실행 API를 호출하고, 캡차가 필요하면 모달 인증 후 같은 요청을 한 번 재시도한다.
    */
   const runBattle = useCallback(
-    async (request: RunBattleRequest, recoverySurface: 'battle' | 'town' = 'battle'): Promise<BattleResultResponse> => {
+    async (request: RunBattleRequest): Promise<BattleResultResponse> => {
       assertActiveGeneration();
       if (battlePending.current) throw new ManualActionBusyError();
-      if (recoverySurface === 'battle' && unconfirmedCategories.current.has(request.categoryId)) {
-        throw new Error('최신 전투 가능 상태를 확인한 뒤 실행해 주세요.');
+      if (hasUnconfirmedBattle(request)) {
+        throw new ManualResultUnconfirmedError(new Error('최신 전투 가능 상태를 확인한 뒤 실행해 주세요.'));
       }
       battlePending.current = true;
       invalidateAvailability(); invalidateDisplays();
@@ -182,9 +185,11 @@ export function useBattleResource({
         return result;
       } catch (error) {
         assertActiveGeneration();
-        if (recoverySurface === 'battle' && error instanceof ManualResultUnconfirmedError) {
-          unconfirmedCategories.current.add(request.categoryId);
-          setCategoriesToConfirm(new Set(unconfirmedCategories.current));
+        if (error instanceof ManualResultUnconfirmedError) {
+          const unresolved = unconfirmedMaps.current.get(request.categoryId) ?? new Set<string>();
+          unresolved.add(request.mapCode);
+          unconfirmedMaps.current.set(request.categoryId, unresolved);
+          setCategoriesToConfirm(new Set(unconfirmedMaps.current.keys()));
         }
         throw error;
       } finally {
@@ -192,7 +197,7 @@ export function useBattleResource({
         invalidateAvailability(); invalidateDisplays();
       }
     },
-    [api, assertActiveGeneration, waitForCaptchaResolution, invalidateAvailability, invalidateDisplays],
+    [api, assertActiveGeneration, hasUnconfirmedBattle, waitForCaptchaResolution, invalidateAvailability, invalidateDisplays],
   );
 
   const loadBattleLogs = useCallback(
@@ -217,6 +222,7 @@ export function useBattleResource({
     loadMaps: loadBattleMaps,
     loadMapCatalog: loadBattleMapCatalog,
     categoriesToConfirm,
+    hasUnconfirmedBattle,
     confirmBattleAvailability,
     run: runBattle,
     peekLogs: (query?: BattleLogQuery) => peekDisplay<BattleLogResponse[]>(logDisplayKey(query)),

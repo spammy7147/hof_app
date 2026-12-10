@@ -383,7 +383,7 @@ function renderActiveTab({
     case "town":
       return (
         <TownTabScrollContainer
-          onRunBattle={(request) => battle.run(request, 'town')}
+          battle={battle}
           townApi={townApi}
           resolveCaptcha={resolveCaptcha}
           onOpenFishingBattle={onOpenFishingBattle}

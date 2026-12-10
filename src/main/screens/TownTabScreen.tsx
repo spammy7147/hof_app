@@ -39,7 +39,8 @@ import type { TownApi } from '../features/town/api/townApi';
 import { executeWithCaptchaRetry } from '../features/town/hooks/useTownFeature';
 import { TOWN_PANEL_REGISTRY } from '../features/town/townPanelRegistry';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
-import type { BattleResultResponse, FishingBattleTarget, HofCharacter, RunBattleRequest } from '../types/api';
+import type { FishingBattleTarget, HofCharacter } from '../types/api';
+import type { ManualBattleResource } from '../features/battle/useBattleResource';
 import { theme } from '../styles/theme';
 
 export type TownTabScreenProps = {
@@ -50,7 +51,7 @@ export type TownTabScreenProps = {
   onOpenFishingBattle?: (target: FishingBattleTarget) => void;
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
-  onRunBattle?: (request: RunBattleRequest) => Promise<BattleResultResponse>;
+  battle?: ManualBattleResource;
   controlledMenuId?: TownMenuId | null;
   controlledDetailOpen?: boolean;
   onDetailStateChange?: (menuId: TownMenuId | null, open: boolean) => void;
@@ -75,7 +76,7 @@ function assertNever(value: never): never {
 }
 
 /** 승인된 모든 마을 기능을 한 화면에서 검색하고 상세로 여는 단일 shell이다. */
-export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, onRunBattle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
+export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
   const [categoryId, setCategoryId] = useState<TownCategoryFilterId>(DEFAULT_TOWN_CATEGORY_ID);
   const [query, setQuery] = useState('');
   const [internalMenuId, setInternalMenuId] = useState<TownMenuId | null>(null);
@@ -147,7 +148,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         mode={route.mode}
         characters={characters}
         partyPresetCatalog={partyPresetCatalog}
-        onRunBattle={onRunBattle && ((request) => townApi.runFacilityAction(selectedMenu.id, () => onRunBattle(request)))}
+        battle={battle}
         onNavigateMode={(nextMode) => changeDetail(nextMode === 'fishing' ? 'fishing' : 'fishingExchange', true)}
         resolveCaptcha={resolveCaptcha}
       />

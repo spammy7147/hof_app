@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
-import type { BattleMapResponse, BattleResultResponse, HofCharacter, PartyPresetCatalogResponse, ShopResponse } from '../../main/types/api';
+import type { BattleMapResponse, BattleResultResponse, FishingResponse, HofCharacter, PartyPresetCatalogResponse, ShopResponse } from '../../main/types/api';
 import { App, api, refreshTokenStorage, ui } from './nativeApp';
 
 afterEach(async () => {
@@ -147,6 +147,11 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
       createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }],
   };
   const requests = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+  const fishing = {
+    notice: null, remainingCasts: 2, waterStatus: null, baitCount: null, shiningBaitCount: null, combo: null,
+    escapeSeconds: null, locationName: '시나리오 낚시터', primaryAction: 'NONE', availableActions: [], lastOutcome: null,
+    blockedByBattle: true, battleTarget: { categoryId: map.categoryId, mapCode: map.mapCode, name: map.name }, catches: [], result: null,
+  } satisfies FishingResponse;
   let writes = 0;
   let cannotRead = false;
   serveBackend(t, (path) => {
@@ -154,6 +159,7 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
     if (path.endsWith('/maps/catalog')) return Response.json([map]);
     if (path.endsWith('/maps/availability')) return cannotRead ? new Response(null, { status: 503 }) : Response.json([map]);
     if (path === '/api/characters') return Response.json(characters);
+    if (path === '/api/town/fishing') return Response.json(fishing);
     if (path === '/api/party-presets/catalog') return Response.json(presets);
     if (path === '/api/battles/run') {
       const request = requests[writes++];
@@ -188,12 +194,20 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.ok(ui.screen.getByText(/결과 미확인/));
   assert.ok(ui.screen.queryByText('요청 처리 중') == null);
   assert.ok(ui.screen.queryByRole('button', { name: '1회 전투', disabled: false }) == null);
-  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '낚시터 열기' }));
+  assert.ok(await ui.screen.findByText(/결과 미확인/));
+  assert.ok(ui.screen.queryByRole('button', { name: '전투 파티 프리셋 선택' }) == null);
+  cannotRead = true;
+  await user.press(ui.screen.getByRole('button', { name: '낚시 전투 상태 다시 확인' }));
+  assert.ok(await ui.screen.findByText('최신 낚시 전투 상태를 확인하지 못했습니다.'));
+  assert.ok(ui.screen.queryByRole('button', { name: '전투 파티 프리셋 선택' }) == null);
+  assert.equal(writes, 1);
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
   await user.press(ui.screen.getByRole('tab', { name: '전투' }));
   await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
   assert.ok(ui.screen.getByText(/결과 미확인/));
 
-  cannotRead = true;
   await user.press(ui.screen.getByRole('button', { name: '전투 가능 상태 다시 확인' }));
   assert.ok(ui.screen.getByText(/결과 미확인/));
   assert.ok(ui.screen.queryByRole('button', { name: '1회 전투', disabled: false }) == null);
