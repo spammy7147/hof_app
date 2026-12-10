@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
-import type { TypedAutomationAggregateResponse } from '../../main/types/api';
+import type { HofCharacter, TypedAutomationAggregateResponse } from '../../main/types/api';
 import { App, api, fileSystem, installer, refreshTokenStorage, ui } from './nativeApp';
 
 afterEach(async () => {
@@ -73,7 +73,53 @@ it('필수 업데이트가 있으면 앱 진입을 막고 다운로드한 APK를
   assert.deepEqual(writes, []);
 });
 
-function serveBackend(t: TestContext, versionCode = 46) {
+it('파티 프리셋에 쓰인 새 ID는 안내를 표시하고 같은 입력으로 연결을 다시 시도할 수 있다', async (t) => {
+  const oldCharacter: HofCharacter = {
+    id: 17, hofCharacterId: '101', name: '기존 캐릭터', job: '전사',
+    level: 10, patternSlotCount: 1, lifecycle: 'MISSING', revision: 'old',
+  };
+  const linkedCharacter: HofCharacter = { ...oldCharacter, hofCharacterId: '202', lifecycle: 'ACTIVE', revision: 'new' };
+  const detail = '새 캐릭터를 사용하는 파티 프리셋을 수정한 뒤 다시 시도해 주세요. 원정 파티';
+  let referenced = true;
+  const { writes } = serveBackend(t, 46, (method, path) => {
+    if (method === 'GET' && path === '/api/characters') {
+      return Response.json(referenced ? [oldCharacter] : [linkedCharacter]);
+    }
+    if (method === 'POST' && path === '/api/characters/identity/link') {
+      return referenced
+        ? Response.json({
+          code: 'CHARACTER_LINK_PRESET_CONFLICT', message: detail,
+          details: { affectedPresets: [{ id: 5, name: '원정 파티' }] },
+        }, { status: 409 })
+        : Response.json([linkedCharacter]);
+    }
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '캐릭' }));
+  await user.press(await ui.screen.findByRole('button', { name: '사라짐' }));
+  await user.press(await ui.screen.findByRole('button', { name: '새 ID 연결' }));
+  await user.type(ui.screen.getByLabelText('새 HOF 캐릭터 ID'), '202');
+  await user.press(ui.screen.getByRole('button', { name: '연결' }));
+
+  assert.ok(await ui.screen.findByText(detail));
+  assert.ok(ui.screen.getByDisplayValue('202'));
+  referenced = false;
+  await user.press(ui.screen.getByRole('button', { name: '연결' }));
+
+  await ui.waitFor(() => assert.equal(ui.screen.queryByText('새 HOF ID 연결'), null));
+  assert.deepEqual(writes.filter(([path]) => path === '/api/characters/identity/link'), [
+    ['/api/characters/identity/link', { characterId: 17, newHofCharacterId: '202' }],
+    ['/api/characters/identity/link', { characterId: 17, newHofCharacterId: '202' }],
+  ]);
+});
+
+function serveBackend(
+  t: TestContext,
+  versionCode = 46,
+  respond?: (method: string, path: string) => Response | undefined,
+) {
   const writes: [string, unknown][] = [];
   const aggregate: TypedAutomationAggregateResponse = {
     entries: [],
@@ -117,6 +163,8 @@ function serveBackend(t: TestContext, versionCode = 46) {
       } });
     }
     assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer scenario-access');
+    const scenarioResponse = respond?.(method, path);
+    if (scenarioResponse) return scenarioResponse;
     if (method === 'GET' && Object.hasOwn(homeData, path)) return Response.json(homeData[path]);
     const next = states.get(path);
     if (method === 'POST' && next) {

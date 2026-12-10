@@ -6,6 +6,17 @@ const subscription = () => ({ remove() {} });
 const pressable = (props: Record<string, unknown> & { children?: React.ReactNode }) =>
   React.createElement('Pressable', { ...props, accessible: props.accessible ?? true }, props.children);
 
+function flatList<T>({ data, keyExtractor, renderItem, ListEmptyComponent }: {
+  data: T[];
+  keyExtractor: (item: T) => string;
+  renderItem: (info: { item: T; index: number }) => React.ReactNode;
+  ListEmptyComponent?: React.ReactNode;
+}) {
+  if (data.length === 0) return ListEmptyComponent ?? null;
+  return data.map((item, index) =>
+    React.createElement(React.Fragment, { key: keyExtractor(item) }, renderItem({ item, index })));
+}
+
 export const fileSystem = {
   cacheDirectory: 'file:///cache/',
   deleteAsync: async (_uri: string) => {},
@@ -18,6 +29,8 @@ export const installer = { startActivityAsync: async (_action: string, _options:
 const nativeModules: Record<string, unknown> = {
   'react-native': {
     View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: pressable,
+    FlatList: flatList,
+    Keyboard: { dismiss() {} },
     ActivityIndicator: 'ActivityIndicator', KeyboardAvoidingView: 'KeyboardAvoidingView', Switch: 'Switch',
     Modal: (props: { visible?: boolean; children?: React.ReactNode }) =>
       props.visible === false ? null : React.createElement('Modal', props, props.children),

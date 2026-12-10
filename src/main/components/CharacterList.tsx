@@ -5,6 +5,7 @@ import {
   Keyboard,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +20,7 @@ import {
   sortCharactersByRosterOrder,
 } from "../domain/characters";
 import { normalizeHofAssetUrl } from "../domain/hofAssets";
+import { toUserFacingErrorMessage } from "../domain/userFacingErrors";
 import { theme } from "../styles/theme";
 import type { HofCharacter } from "../types/api";
 import type { CharacterManagementHubResource } from "../domain/characterManagementHubModule";
@@ -62,6 +64,8 @@ export function CharacterList({
   const [copySource, setCopySource] = useState<HofCharacter | null>(null);
   const [copyQuery, setCopyQuery] = useState("");
   const [newHofCharacterId, setNewHofCharacterId] = useState("");
+  const [linkPending, setLinkPending] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [restoringCharacterId, setRestoringCharacterId] = useState<number | null>(
     null,
   );
@@ -147,6 +151,25 @@ export function CharacterList({
     },
     [characterHub.actions, restoringCharacterId],
   );
+  const linkAction = characterHub.actions.linkRosterCharacter;
+  const canSubmitLink = linkAction != null && !linkPending && newHofCharacterId.trim().length > 0;
+  const closeLink = () => {
+    if (!linkPending) setLinkTarget(null);
+  };
+  const submitLink = async () => {
+    if (!linkAction || !linkTarget || !canSubmitLink) return;
+    Keyboard.dismiss();
+    setLinkError(null);
+    setLinkPending(true);
+    try {
+      await linkAction(linkTarget.id, newHofCharacterId.trim());
+      setLinkTarget(null);
+    } catch (error) {
+      setLinkError(toUserFacingErrorMessage(error));
+    } finally {
+      setLinkPending(false);
+    }
+  };
   /**
    * SectionList의 캐릭터 한 명 row를 렌더링한다.
    */
@@ -182,6 +205,7 @@ export function CharacterList({
         onLink={() => {
           setLinkTarget(item);
           setNewHofCharacterId("");
+          setLinkError(null);
         }}
         onCopy={() => {
           setCopyQuery("");
@@ -281,10 +305,10 @@ export function CharacterList({
         transparent
         animationType="fade"
         visible={linkTarget != null}
-        onRequestClose={() => setLinkTarget(null)}
+        onRequestClose={closeLink}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, styles.linkCard]}>
             <Text style={styles.modalTitle}>새 HOF ID 연결</Text>
             <Text style={styles.modalText}>
               {linkTarget?.name}과 같은 캐릭터인지 확인한 뒤 연결해 주세요.
@@ -292,37 +316,44 @@ export function CharacterList({
             <TextInput
               accessibilityLabel="새 HOF 캐릭터 ID"
               autoCapitalize="none"
+              editable={!linkPending}
               value={newHofCharacterId}
-              onChangeText={setNewHofCharacterId}
+              onChangeText={(value) => {
+                setNewHofCharacterId(value);
+                setLinkError(null);
+              }}
               placeholder="새 HOF 캐릭터 ID"
               placeholderTextColor={theme.colors.textMuted}
               style={styles.search}
             />
+            {linkError && (
+              <ScrollView style={styles.linkErrorScroll} keyboardShouldPersistTaps="handled">
+                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.modalText, styles.dangerText]}>
+                  {linkError}
+                </Text>
+              </ScrollView>
+            )}
             <View style={styles.modalActions}>
               <Pressable
-                onPress={() => setLinkTarget(null)}
-                style={styles.actionButton}
+                accessibilityRole="button"
+                disabled={linkPending}
+                onPress={closeLink}
+                style={[styles.actionButton, linkPending && styles.disabled]}
               >
                 <Text style={styles.actionText}>취소</Text>
               </Pressable>
               <Pressable
-                disabled={!newHofCharacterId.trim()}
-                onPress={() => {
-                  const target = linkTarget;
-                  setLinkTarget(null);
-                  if (target)
-                    void characterHub.actions.linkRosterCharacter?.(
-                      target.id,
-                      newHofCharacterId.trim(),
-                    );
-                }}
+                accessibilityRole="button"
+                accessibilityState={{ busy: linkPending }}
+                disabled={!canSubmitLink}
+                onPress={() => void submitLink()}
                 style={[
                   styles.actionButton,
                   styles.primaryButton,
-                  !newHofCharacterId.trim() && styles.disabled,
+                  !canSubmitLink && styles.disabled,
                 ]}
               >
-                <Text style={styles.primaryText}>연결</Text>
+                <Text style={styles.primaryText}>{linkPending ? "연결 중…" : "연결"}</Text>
               </Pressable>
             </View>
           </View>
@@ -610,6 +641,8 @@ const styles = StyleSheet.create({
   },
   modalTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
   modalText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body },
+  linkCard: { maxHeight: "100%" },
+  linkErrorScroll: { flexGrow: 0, flexShrink: 1 },
   modalActions: { flexDirection: "row", gap: theme.spacing.xs },
   targetList: { maxHeight: 360 },
   targetRow: {

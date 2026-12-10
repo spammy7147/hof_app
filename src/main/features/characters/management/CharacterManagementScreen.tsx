@@ -49,6 +49,7 @@ export function CharacterManagementScreen({
   const identityResolution = characterHub.identityResolution;
   const [showAllIdentityCandidates, setShowAllIdentityCandidates] =
     useState(false);
+  const [identityLinkPending, setIdentityLinkPending] = useState(false);
   const canTransfer = characterHub.actions.previewTransfer != null
     && characterHub.actions.executeTransfer != null;
   const classOptions = (detail.patternOptions ?? []).filter(
@@ -61,6 +62,17 @@ export function CharacterManagementScreen({
       ) ?? false,
     );
   }, [identityResolution]);
+  const linkCandidate = async (hofCharacterId: string) => {
+    if (!actions.linkCharacter || identityLinkPending) return;
+    setIdentityLinkPending(true);
+    try {
+      await actions.linkCharacter(hofCharacterId);
+    } catch (error) {
+      Alert.alert("새 HOF ID 연결 실패", toUserFacingErrorMessage(error));
+    } finally {
+      setIdentityLinkPending(false);
+    }
+  };
   const run = (action: () => Promise<void>, confirm?: string) =>
     confirm
       ? Alert.alert("확인", confirm, [
@@ -267,12 +279,9 @@ export function CharacterManagementScreen({
               <Pressable
                 key={candidate.hofCharacterId}
                 accessibilityRole="button"
-                onPress={() => {
-                  void characterHub.actions.linkCharacter?.(
-                    candidate.hofCharacterId,
-                  );
-                }}
-                style={styles.classChoice}
+                disabled={!actions.linkCharacter || identityLinkPending}
+                onPress={() => void linkCandidate(candidate.hofCharacterId)}
+                style={[styles.classChoice, identityLinkPending && styles.disabled]}
               >
                 <Text style={styles.label}>{candidate.name}</Text>
                 <Text style={styles.description}>
