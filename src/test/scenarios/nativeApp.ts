@@ -1,5 +1,6 @@
 import Module from 'node:module';
 import React from 'react';
+import type { AlertButton } from 'react-native';
 
 const storage = new Map<string, string>();
 const subscription = () => ({ remove() {} });
@@ -38,11 +39,13 @@ export class DeviceFile {
 export const installer = { startActivityAsync: async (_action: string, _options: object) => ({ resultCode: 0 }) };
 export const backHandler = { addEventListener: subscription, exitApp() {} };
 export const application = { nativeBuildVersion: '46' };
+export const deviceAlert = { alert(_title: string, _message?: string, _buttons?: AlertButton[]) {} };
 
 // Node에서 기기 API를 대체하고 화면과 HTTP 클라이언트는 앱 진입점에서 불러온다.
 const nativeModules: Record<string, unknown> = {
   'react-native': {
     View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: pressable,
+    Alert: deviceAlert,
     FlatList: flatList,
     Keyboard: { dismiss() {} },
     ActivityIndicator: 'ActivityIndicator', KeyboardAvoidingView: 'KeyboardAvoidingView', Switch: 'Switch',

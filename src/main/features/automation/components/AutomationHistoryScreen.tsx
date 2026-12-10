@@ -29,9 +29,8 @@ export function AutomationHistoryScreen({
   allowFreshDecision,
   allowLocalFreshDecision,
 }: AutomationHistoryScreenProps) {
-  const [cycles, setCycles] = useState<AutomationHistoryCycle[]>([]);
-  const [cursor, setCursor] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [history, setHistory] = useState<AutomationHistoryPage>({ cycles: [], nextCursor: null });
+  const [loadingPage, setLoadingPage] = useState<'first' | 'more' | null>('first');
   const [error, setError] = useState<string | null>(null);
   const [convergence, setConvergence] = useState<AutomationConvergenceStatus | null>(null);
   const [convergenceLoading, setConvergenceLoading] = useState(false);
@@ -56,20 +55,22 @@ export function AutomationHistoryScreen({
   }, []);
   // 부모의 loader 콜백 교체는 이 화면이 누적한 페이지의 수명주기를 바꾸지 않는다.
   const fetchPage = useCallback(async (next?: number) => {
-    if (!mounted.current || pageBusy.current) return;
+    if (!mounted.current || (next != null && pageBusy.current)) return;
     pageBusy.current = true;
     const request = ++pageRequest.current;
     const isCurrent = () => mounted.current && request === pageRequest.current;
-    setLoading(true); setError(null);
+    setLoadingPage(next == null ? 'first' : 'more');
+    setError(null);
     try {
       const page = await loaders.current.load(next);
       if (!isCurrent()) return;
-      setCycles((current) => next == null ? page.cycles : [...current, ...page.cycles]);
-      setCursor(page.nextCursor);
+      setHistory((current) => next == null ? page : {
+        cycles: [...current.cycles, ...page.cycles], nextCursor: page.nextCursor,
+      });
     } catch (reason) {
       if (isCurrent()) setError(reason instanceof Error ? reason.message : '자동화 기록을 불러오지 못했습니다.');
     } finally {
-      if (isCurrent()) { pageBusy.current = false; setLoading(false); }
+      if (isCurrent()) { pageBusy.current = false; setLoadingPage(null); }
     }
   }, []);
   useEffect(() => { void fetchPage(); }, [fetchPage]);
@@ -90,6 +91,11 @@ export function AutomationHistoryScreen({
   }, []);
   const hasConvergence = loadConvergence != null;
   useEffect(() => { void refreshConvergence(); }, [refreshConvergence, hasConvergence]);
+  const refresh = () => {
+    if (releaseBusy.current) return;
+    void fetchPage();
+    void refreshConvergence();
+  };
   const release = useCallback(async (id: number, kind: 'remote' | 'local' = 'remote') => {
     const allow = kind === 'local' ? loaders.current.allowLocalFreshDecision : loaders.current.allowFreshDecision;
     if (!mounted.current || !allow || releaseBusy.current) return;
@@ -114,12 +120,38 @@ export function AutomationHistoryScreen({
       { text: '새 판단 허용', onPress: () => { void release(id, kind); } },
     ]);
   };
+  const { cycles, nextCursor } = history;
+  const loading = loadingPage != null;
   const latestEvent = cycles[0]?.events.at(-1);
   return <View style={styles.scroller}>
-    <View style={styles.header}><Pressable accessibilityLabel="통합 자동화로" accessibilityRole="button" onPress={onBack} style={styles.back}><ArrowLeft color={theme.colors.text} size={20} /></Pressable><View style={{ flex: 1 }}><Text style={styles.title}>자동화 기록</Text><Text style={styles.subtitle}>실제 판단 순서와 실행·스킵 결과를 시간순으로 확인합니다.</Text></View></View>
+    <View style={styles.header}>
+      <Pressable accessibilityLabel="통합 자동화로" accessibilityRole="button" onPress={onBack} style={styles.back}>
+        <ArrowLeft color={theme.colors.text} size={20} />
+      </Pressable>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.title}>자동화 기록</Text>
+        <Text style={styles.subtitle}>실제 판단 순서와 실행·스킵 결과를 시간순으로 확인합니다.</Text>
+      </View>
+      <Pressable
+        accessibilityLabel="자동화 기록 새로고침"
+        accessibilityRole="button"
+        accessibilityState={{ busy: loadingPage === 'first' || convergenceLoading }}
+        disabled={releasingKey != null}
+        onPress={refresh}
+        style={styles.refreshButton}
+      >
+        <Text style={styles.refreshText}>새로고침</Text>
+      </Pressable>
+    </View>
     <NestableScrollContainer contentContainerStyle={styles.container} style={styles.scroller}>
     {loadConvergence ? <View accessibilityLabel="자동화 결과 확인 상태" style={styles.convergenceSection}>
-      <View style={styles.convergenceHeader}><View><Text style={styles.convergenceEyebrow}>현재 결과 확인</Text><Text style={styles.convergenceHeading}>중복 실행 방지 상태</Text></View><Pressable accessibilityLabel="수렴 상태 새로고침" accessibilityRole="button" disabled={convergenceLoading || releasingKey != null} onPress={() => { void refreshConvergence(); }} style={styles.refreshButton}><Text style={styles.refreshText}>{convergenceLoading ? '확인 중' : '새로고침'}</Text></Pressable></View>
+      <View style={styles.convergenceHeader}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.convergenceEyebrow}>현재 결과 확인</Text>
+          <Text style={styles.convergenceHeading}>중복 실행 방지 상태</Text>
+        </View>
+        {convergenceLoading ? <ActivityIndicator accessibilityLabel="결과 확인 상태 불러오는 중" color={theme.colors.accentGreen} /> : null}
+      </View>
       {convergenceError ? <Text accessibilityRole="alert" style={styles.error}>{convergenceError}</Text> : null}
       {convergence?.battleGate ? <View style={styles.gateCard}>
         <Text style={styles.gateTitle}>전투 캡차 대기</Text>
@@ -200,7 +232,7 @@ export function AutomationHistoryScreen({
       </View>;
     })}
     {loading ? <ActivityIndicator accessibilityLabel="자동화 기록 불러오는 중" color={theme.colors.accentGreen} /> : null}
-    {cursor != null && !loading ? <Pressable accessibilityLabel="자동화 기록 더 보기" accessibilityRole="button" onPress={() => { void fetchPage(cursor); }} style={styles.more}><Text style={styles.moreText}>더 보기</Text></Pressable> : null}
+    {nextCursor != null && !loading ? <Pressable accessibilityLabel="자동화 기록 더 보기" accessibilityRole="button" onPress={() => { void fetchPage(nextCursor); }} style={styles.more}><Text style={styles.moreText}>더 보기</Text></Pressable> : null}
   </NestableScrollContainer></View>;
 }
 function HistoryEventContent({ event }: { event: AutomationHistoryEvent }) {
