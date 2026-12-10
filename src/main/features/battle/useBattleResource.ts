@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeBattleMapAvailability } from '../../domain/battleMaps';
-import type { BackendApiClient } from "../../services/backendApi";
+import { ManualActionBusyError, ManualResultUnconfirmedError, type BackendApiClient } from "../../services/backendApi";
 import { isCaptchaRequiredError } from "../../domain/captchaGate";
+import { getBattleResultRounds } from "../../domain/battleResults";
 import type {
   BattleCategoryResponse, BattleLogResponse, BattleLogQuery, BattleMapResponse,
   BattleResultResponse, BattleStatsResponse, AdventureMapStatsPeriod, RunBattleRequest,
@@ -140,35 +141,56 @@ export function useBattleResource({
     [readMaps],
   );
 
+  const battlePending = useRef(false);
+  const unconfirmedCategories = useRef(new Set<string>());
+  const [categoriesToConfirm, setCategoriesToConfirm] = useState<ReadonlySet<string>>(() => new Set());
+  const confirmBattleAvailability = useCallback(async (categoryId: string) => {
+    const maps = await loadBattleMaps(categoryId);
+    assertActiveGeneration();
+    unconfirmedCategories.current.delete(categoryId);
+    setCategoriesToConfirm(new Set(unconfirmedCategories.current));
+    return maps;
+  }, [assertActiveGeneration, loadBattleMaps]);
+
   /**
    * 전투 실행 API를 호출하고, 캡차가 필요하면 모달 인증 후 같은 요청을 한 번 재시도한다.
    */
   const runBattle = useCallback(
-    async (request: RunBattleRequest): Promise<BattleResultResponse> => {
+    async (request: RunBattleRequest, recoverySurface: 'battle' | 'town' = 'battle'): Promise<BattleResultResponse> => {
       assertActiveGeneration();
+      if (battlePending.current) throw new ManualActionBusyError();
+      if (recoverySurface === 'battle' && unconfirmedCategories.current.has(request.categoryId)) {
+        throw new Error('최신 전투 가능 상태를 확인한 뒤 실행해 주세요.');
+      }
+      battlePending.current = true;
       invalidateAvailability(); invalidateDisplays();
       try {
-        const result = await api.runBattle(request);
+        let result: BattleResultResponse;
+        try {
+          result = await api.runBattle(request);
+        } catch (error) {
+          assertActiveGeneration();
+          if (!isCaptchaRequiredError(error)) throw error;
+          await waitForCaptchaResolution();
+          assertActiveGeneration();
+          result = await api.runBattle(request);
+        }
         assertActiveGeneration();
+        if (getBattleResultRounds(result).some((round) => !round.outcome || round.outcome === 'UNKNOWN')) {
+          throw new ManualResultUnconfirmedError(new Error('전투 결과 응답에서 승패를 확인하지 못했습니다.'));
+        }
         return result;
       } catch (error) {
         assertActiveGeneration();
-        if (!isCaptchaRequiredError(error)) {
-          throw error;
+        if (recoverySurface === 'battle' && error instanceof ManualResultUnconfirmedError) {
+          unconfirmedCategories.current.add(request.categoryId);
+          setCategoriesToConfirm(new Set(unconfirmedCategories.current));
         }
-
-        const resumePromise = waitForCaptchaResolution().catch(
-          (resumeError: unknown) => {
-            throw resumeError;
-          },
-        );
-        await resumePromise;
-
-        assertActiveGeneration();
-        const result = await api.runBattle(request);
-        assertActiveGeneration();
-        return result;
-      } finally { invalidateAvailability(); invalidateDisplays(); }
+        throw error;
+      } finally {
+        battlePending.current = false;
+        invalidateAvailability(); invalidateDisplays();
+      }
     },
     [api, assertActiveGeneration, waitForCaptchaResolution, invalidateAvailability, invalidateDisplays],
   );
@@ -194,6 +216,8 @@ export function useBattleResource({
     loadCategories: loadBattleCategories,
     loadMaps: loadBattleMaps,
     loadMapCatalog: loadBattleMapCatalog,
+    categoriesToConfirm,
+    confirmBattleAvailability,
     run: runBattle,
     peekLogs: (query?: BattleLogQuery) => peekDisplay<BattleLogResponse[]>(logDisplayKey(query)),
     peekStats: (period?: AdventureMapStatsPeriod, date?: string) => peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date)),
