@@ -60,7 +60,7 @@ it('새 로그인 세대로 전환하면 끝나지 않은 요청을 취소하고
   assert.deepEqual(await api.submitTownAction('/api/town/fishing/actions/START', undefined), { primaryAction: 'CATCH' });
   oldResponse.resolve(Response.json({ code: 'AUTH_TOKEN_INVALID' }, { status: 401 }));
   await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(paths, ['/api/battles/run', '/api/town/fishing/actions/START']);
+  assert.deepEqual(paths, ['/api/battles/run', '/api/auth/login', '/api/town/fishing/actions/START']);
 });
 
 it('인증 실패가 확인된 요청은 갱신 후 한 번 재시도하고 확인된 CAPTCHA 오류를 전달한다', async (t) => {
@@ -80,55 +80,145 @@ it('인증 실패가 확인된 요청은 갱신 후 한 번 재시도하고 확�
   assert.equal(writes, 2);
 });
 
-it('구매 응답이 유실되면 가게를 다시 열어도 최신 목록을 확인하고 품목을 다시 골라야 구매할 수 있다', async (t) => {
-  const shop = {
-    shopId: 'general', stale: false, lastVerifiedAt: null, result: null,
-    items: [{ id: 'potion', label: '회복 포션', selectable: true, price: 50, quantity: 2, type: null, detail: null, imageUrl: null }],
-  } satisfies ShopResponse;
-  let failShopRead = false;
-  const writes: unknown[] = [];
+it('수동 전투가 먼저 끝나도 인증 갱신은 유한하게 끝나고 새로 시도할 수 있다', async (t) => {
+  await refreshTokenStorage.save('stored-manual-session');
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const initialBattle = Promise.withResolvers<Response>();
+  const staleRefresh = Promise.withResolvers<Response>();
+  let battleRequests = 0;
+  let refreshRequests = 0;
+  let staleSignal: AbortSignal | null | undefined;
+  const token = { accessToken: 'fresh-access', refreshToken: 'fresh-refresh' };
   serveBackend(t, (path, init) => {
-    if (path === '/api/town/shops/general') {
-      return failShopRead ? new Response(null, { status: 503 }) : Response.json(shop);
+    if (path === '/api/battles/run') {
+      battleRequests += 1;
+      if (battleRequests === 1) return initialBattle.promise;
+      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer fresh-access');
+      return Response.json(battleVictory);
     }
-    if (path === '/api/town/shops/general/purchase') {
-      writes.push(JSON.parse(String(init?.body)));
-      if (writes.length === 1) throw new TypeError('Network request failed');
-      return Response.json({ ...shop, result: { status: 'SUCCESS', messages: ['회복 포션 구매 완료'], items: [], refreshRequired: false } });
+    if (path === '/api/auth/refresh') {
+      refreshRequests += 1;
+      if (refreshRequests === 1) {
+        staleSignal = init?.signal;
+        return staleRefresh.promise;
+      }
+      return Response.json(token);
     }
   });
-  const user = ui.userEvent.setup();
-  await openAuthenticatedApp();
-  await user.press(ui.screen.getByRole('tab', { name: '마을' }));
-  await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
-  await user.press(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
-  await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
 
-  assert.ok(await ui.screen.findByText(/결과 미확인/));
-  assert.equal(ui.screen.queryByText('요청 처리 중'), null);
-  assert.equal(ui.screen.queryByRole('button', { name: '장바구니 구매', disabled: false }), null);
-  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
-  await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
-  assert.ok(ui.screen.getByText(/결과 미확인/));
+  const input = { categoryId: 'battle_map', mapCode: '1', characterIds: ['1'] };
+  const expiredBattle = assert.rejects(api.runBattle(input), /로그인 복구 시간이 지났습니다/);
+  t.mock.timers.tick(115_000);
+  initialBattle.resolve(Response.json({ code: 'AUTH_TOKEN_INVALID' }, { status: 401 }));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const recoveries = [api.restoreSession(), api.restoreSession()];
+  let settled = 0;
+  const failures = Promise.all(recoveries.map((recovery) =>
+    assert.rejects(recovery, /로그인 복구 시간이 지났습니다/).then(() => { settled += 1; })));
+  t.mock.timers.tick(5_000);
+  await expiredBattle;
+  assert.equal(refreshRequests, 1);
+  assert.equal(battleRequests, 1);
 
-  failShopRead = true;
-  await user.press(ui.screen.getByRole('button', { name: '시설 상태 다시 확인' }));
-  assert.ok(await ui.screen.findByText('최신 시설 상태를 확인하지 못했습니다.'));
-  assert.equal(ui.screen.queryByRole('button', { name: '장바구니 구매', disabled: false }), null);
-  assert.equal(writes.length, 1);
-
-  failShopRead = false;
-  await user.press(ui.screen.getByRole('button', { name: '시설 상태 다시 확인' }));
-  const candidate = await ui.screen.findByRole('checkbox', { name: '회복 포션 선택', checked: false });
-  assert.ok(ui.screen.getByRole('button', { name: '장바구니 구매', disabled: true }));
-  await user.press(candidate);
-  await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
-  assert.ok(await ui.screen.findByText('회복 포션 구매 완료'));
-  assert.deepEqual(writes, [
-    { items: [{ itemId: 'potion', quantity: 1 }] },
-    { items: [{ itemId: 'potion', quantity: 1 }] },
-  ]);
+  t.mock.timers.tick(10_000);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(staleSignal?.aborted, true);
+  assert.equal(settled, recoveries.length);
+  await failures;
+  await api.restoreSession();
+  staleRefresh.resolve(Response.json({ accessToken: 'late-access', refreshToken: 'late-refresh' }));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(await refreshTokenStorage.load(), 'fresh-refresh');
+  assert.equal((await api.runBattle(input)).outcome, 'VICTORY');
+  assert.equal(refreshRequests, 2);
+  assert.equal(battleRequests, 2);
 });
+
+it('전투 요청 전에 확인한 패턴 오류를 일반적인 503과 구분한다', async (t) => {
+  let writes = 0;
+  serveBackend(t, (path) => {
+    if (path !== '/api/battles/run') return;
+    const code = ++writes === 1 ? 'BATTLE_PATTERN_PRELOAD_FAILED' : 'HOF_TEMPORARILY_UNAVAILABLE';
+    return Response.json({ code, message: '일시적 전투 요청 오류' }, { status: 503 });
+  });
+  const input = { categoryId: 'battle_map', mapCode: '1', characterIds: ['1'] };
+  await assert.rejects(api.runBattle(input), { name: 'BackendApiError', code: 'BATTLE_PATTERN_PRELOAD_FAILED' });
+  await assert.rejects(api.runBattle(input), { name: 'ManualResultUnconfirmedError' });
+  assert.equal(writes, 2);
+});
+
+it('회차가 잘못된 전투 응답을 결과 미확인으로 처리한다', async (t) => {
+  const responses = [
+    { ...battleVictory, rounds: [null] },
+    { ...battleVictory, rounds: 'malformed' },
+    { ...battleVictory, rounds: [{ ...battleVictory, ally: null }] },
+    { ...battleVictory, rounds: [{ ...battleVictory, outcome: 'UNRECOGNIZED' }] },
+    { ...battleVictory, outcome: 'UNKNOWN' },
+  ];
+  serveBackend(t, (path) => {
+    if (path === '/api/battles/run') return Response.json(responses.shift() ?? battleVictory);
+  });
+  const input = { categoryId: 'battle_map', mapCode: '1', characterIds: ['1'] };
+  while (responses.length > 0) {
+    await assert.rejects(api.runBattle(input), { name: 'ManualResultUnconfirmedError' });
+  }
+  assert.equal((await api.runBattle(input)).outcome, 'VICTORY');
+});
+
+for (const failure of ['응답 유실', 'UNKNOWN 응답']) {
+  it(`구매 ${failure} 후 가게를 다시 열어도 최신 목록을 확인하고 품목을 다시 골라야 구매할 수 있다`, async (t) => {
+    const shop = {
+      shopId: 'general', stale: false, lastVerifiedAt: null, result: null,
+      items: [{ id: 'potion', label: '회복 포션', selectable: true, price: 50, quantity: 2, type: null, detail: null, imageUrl: null }],
+    } satisfies ShopResponse;
+    let failShopRead = false;
+    const writes: unknown[] = [];
+    serveBackend(t, (path, init) => {
+      if (path === '/api/town/shops/general') {
+        return failShopRead ? new Response(null, { status: 503 }) : Response.json(shop);
+      }
+      if (path === '/api/town/shops/general/purchase') {
+        writes.push(JSON.parse(String(init?.body)));
+        if (writes.length === 1) {
+          if (failure === '응답 유실') throw new TypeError('Network request failed');
+          return Response.json({ ...shop, result: { status: 'UNKNOWN', messages: [], items: [], refreshRequired: true } });
+        }
+        return Response.json({ ...shop, result: { status: 'SUCCESS', messages: ['회복 포션 구매 완료'], items: [], refreshRequired: false } });
+      }
+    });
+    const user = ui.userEvent.setup();
+    await openAuthenticatedApp();
+    await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+    await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+    await user.press(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
+    await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
+
+    assert.ok(await ui.screen.findByText(/결과 미확인/));
+    assert.equal(ui.screen.queryByText('요청 처리 중'), null);
+    assert.equal(ui.screen.queryByRole('button', { name: '장바구니 구매', disabled: false }), null);
+    await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+    await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+    assert.ok(ui.screen.getByText(/결과 미확인/));
+
+    failShopRead = true;
+    await user.press(ui.screen.getByRole('button', { name: '시설 상태 다시 확인' }));
+    assert.ok(await ui.screen.findByText('최신 시설 상태를 확인하지 못했습니다.'));
+    assert.equal(ui.screen.queryByRole('button', { name: '장바구니 구매', disabled: false }), null);
+    assert.equal(writes.length, 1);
+
+    failShopRead = false;
+    await user.press(ui.screen.getByRole('button', { name: '시설 상태 다시 확인' }));
+    const candidate = await ui.screen.findByRole('checkbox', { name: '회복 포션 선택', checked: false });
+    assert.ok(ui.screen.getByRole('button', { name: '장바구니 구매', disabled: true }));
+    await user.press(candidate);
+    await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
+    assert.ok(await ui.screen.findByText('회복 포션 구매 완료'));
+    assert.deepEqual(writes, [
+      { items: [{ itemId: 'potion', quantity: 1 }] },
+      { items: [{ itemId: 'potion', quantity: 1 }] },
+    ]);
+  });
+}
 
 it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 수 없고 늦은 응답은 다음 전투를 바꾸지 않는다', async (t) => {
   const map = {
@@ -154,10 +244,13 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   } satisfies FishingResponse;
   let writes = 0;
   let cannotRead = false;
+  let nextAvailability: Promise<Response> | null = null;
+  let fishingAvailability: BattleMapResponse[] = [map];
   serveBackend(t, (path) => {
     if (path === '/api/battle/categories') return Response.json([{ id: 'battle_map', label: '전투맵', description: '', order: 1, enabled: true }]);
     if (path.endsWith('/maps/catalog')) return Response.json([map]);
-    if (path.endsWith('/maps/availability')) return cannotRead ? new Response(null, { status: 503 }) : Response.json([map]);
+    if (path.endsWith('/maps/availability')) return nextAvailability
+      ?? (cannotRead ? new Response(null, { status: 503 }) : Response.json(fishingAvailability));
     if (path === '/api/characters') return Response.json(characters);
     if (path === '/api/town/fishing') return Response.json(fishing);
     if (path === '/api/party-presets/catalog') return Response.json(presets);
@@ -214,11 +307,37 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.equal(writes, 1);
 
   cannotRead = false;
+  const departedCheck = Promise.withResolvers<Response>();
+  nextAvailability = departedCheck.promise;
   await user.press(ui.screen.getByRole('button', { name: '전투 가능 상태 다시 확인' }));
+  await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+  nextAvailability = null;
+  await ui.act(async () => { departedCheck.resolve(Response.json([map])); });
+  await user.press(ui.screen.getByRole('button', { name: '낚시터 열기' }));
+  assert.ok(await ui.screen.findByText(/결과 미확인/));
+
+  const unavailable = [[{ ...map, enabled: false }], [], [{ ...map, resolved: false }]];
+  for (const current of unavailable) {
+    fishingAvailability = current;
+    await user.press(ui.screen.getByRole('button', { name: '낚시 전투 상태 다시 확인' }));
+    assert.ok(await ui.screen.findByText('현재 이 낚시 전투를 실행할 수 없습니다.'));
+    assert.equal(ui.screen.queryByRole('button', { name: '전투 파티 프리셋 선택' }), null);
+  }
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+  await user.press(ui.screen.getByRole('button', { name: '낚시터 열기' }));
+  assert.ok(await ui.screen.findByText('현재 이 낚시 전투를 실행할 수 없습니다.'));
+  assert.equal(writes, 1);
+
+  fishingAvailability = [map];
+  await user.press(ui.screen.getByRole('button', { name: '낚시 전투 상태 다시 확인' }));
+  assert.ok(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
+  assert.equal(ui.screen.queryByRole('button', { name: '1회 전투', disabled: false }), null);
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+  await user.press(ui.screen.getByRole('tab', { name: '전투' }));
+  await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
   await selectBattle();
   await user.press(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
-  const side = { hpCurrent: null, hpMax: null, survivorsAlive: null, survivorsMax: null, totalDamage: null, turnCurrent: null, turnMax: null };
-  const result = { outcome: 'VICTORY', title: '전투 승리', turns: 1, funds: 100, experience: null, loots: [], quest: null, enemy: side, ally: side, rawLogUrl: null } satisfies BattleResultResponse;
+  const result = battleVictory;
   await ui.act(() => { requests[0].resolve(Response.json({ ...result, funds: 999 })); });
   assert.ok(ui.screen.getByText('요청 처리 중'));
   assert.ok(ui.screen.queryByText(/Funds 999/) == null);
@@ -227,6 +346,12 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.ok(ui.screen.queryByText('요청 처리 중') == null);
   assert.equal(writes, 2);
 });
+
+const battleSide = { hpCurrent: null, hpMax: null, survivorsAlive: null, survivorsMax: null, totalDamage: null, turnCurrent: null, turnMax: null };
+const battleVictory = {
+  outcome: 'VICTORY', title: '전투 승리', turns: 1, funds: 100, experience: null, loots: [], quest: null,
+  enemy: battleSide, ally: battleSide, rawLogUrl: null,
+} satisfies BattleResultResponse;
 
 async function openAuthenticatedApp() {
   await refreshTokenStorage.save('stored-manual-session');
@@ -244,12 +369,14 @@ function serveBackend(t: TestContext, respond: (path: string, init?: RequestInit
   };
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
+    const response = await respond(path, init);
+    if (response) return response;
     if (path === '/api/auth/refresh' || path === '/api/auth/login') return Response.json({
       accessToken: 'manual-access', tokenType: 'Bearer', refreshToken: 'manual-refresh',
       accessTokenExpiresAt: '2060-01-01T00:00:00Z', refreshTokenExpiresAt: '2060-02-01T00:00:00Z',
     });
-    return await respond(path, init) ?? (Object.hasOwn(reads, path)
+    return Object.hasOwn(reads, path)
       ? Response.json(reads[path])
-      : new Response(null, { status: 404 }));
+      : new Response(null, { status: 404 });
   });
 }

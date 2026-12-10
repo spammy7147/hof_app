@@ -72,6 +72,7 @@ import { refreshTokenStorage, type RefreshTokenStorage } from '../platform/token
 import { isChromeExtensionRuntime } from '../platform/chromeExtension';
 import { loadAndroidPushInstallationId } from '../platform/pushNotifications';
 import { createSseConnection, type SseSubscription } from './sseClient';
+import { isBattleLogPage, isConfirmedBattleResult } from './battleResponses';
 
 /** 캐릭터 sync hook이 SSE 연결 상태와 event를 받는 callback 계약이다. */
 export type CharacterSyncEventHandlers = {
@@ -110,6 +111,8 @@ export class ManualResultUnconfirmedError extends Error {
 
 // HOF의 단건 HTTP 제한 90초에 서버 준비와 응답 처리 여유를 둔다.
 const MANUAL_MUTATION_TIMEOUT_MS = 120_000;
+const DISPLAY_TIMEOUT_MS = 15_000;
+const AUTH_REFRESH_TIMEOUT_MS = 15_000;
 
 export class SessionRecoveryMutationBlockedError extends Error {
   constructor() {
@@ -159,8 +162,8 @@ export type ManualSequenceApi = Pick<BackendApiClient, 'runManualSequence'>;
 export class BackendApiClient {
   readonly baseUrl: string;
   private accessToken: string | null = null;
-  private refreshPromise: Promise<void> | null = null;
-  private readonly displayDeadlines = new WeakMap<AbortSignal, number>();
+  private refreshFlight: { epoch: number; promise: Promise<void> } | null = null;
+  private readonly requestDeadlines = new WeakMap<AbortSignal, number>();
   private readonly sessionChannel: BroadcastChannel | null;
   private tokenMutationPromise: Promise<void> = Promise.resolve();
   private authEpoch = 0;
@@ -416,8 +419,12 @@ export class BackendApiClient {
   /**
    * 선택한 맵, 파티, 패턴 로드 정보로 전투를 실행한다.
    */
-  runBattle(request: RunBattleRequest): Promise<BattleResultResponse> {
-    return this.requestManualMutation('/api/battles/run', JSON.stringify(request));
+  async runBattle(request: RunBattleRequest): Promise<BattleResultResponse> {
+    const result = await this.requestManualMutation<unknown>('/api/battles/run', JSON.stringify(request));
+    if (!isConfirmedBattleResult(result)) {
+      throw new ManualResultUnconfirmedError(new Error('전투 결과 응답에서 승패를 확인하지 못했습니다.'));
+    }
+    return result;
   }
 
   /**
@@ -431,8 +438,8 @@ export class BackendApiClient {
     const params = new URLSearchParams({ limit: String(query.limit ?? 20) });
     if (query.cursor) params.set('cursor', query.cursor);
     if (query.outcome) params.set('outcome', query.outcome);
-    const page = await this.request<BattleLogPageResponse>(`/api/battle/logs/page?${params.toString()}`);
-    if (!Array.isArray(page?.logs) || (page.nextCursor !== null && typeof page.nextCursor !== 'string')) {
+    const page = await this.request<unknown>(`/api/battle/logs/page?${params.toString()}`);
+    if (!isBattleLogPage(page)) {
       throw new Error('전투 로그 페이지를 읽을 수 없습니다.');
     }
     return page;
@@ -1000,7 +1007,7 @@ export class BackendApiClient {
   ): Promise<T> {
     this.assertCurrentAuthEpoch(epoch);
     this.assertRequestNotAborted(init.signal);
-    if ((init.method ?? 'GET').toUpperCase() === 'GET' && (!init.signal || !this.displayDeadlines.has(init.signal))) {
+    if ((init.method ?? 'GET').toUpperCase() === 'GET' && (!init.signal || !this.requestDeadlines.has(init.signal))) {
       return this.withDisplayDeadline(
         (signal) => this.request<T>(path, { ...init, signal }, retry, epoch, allowLateResponseForLogout),
         init.signal ?? undefined,
@@ -1026,7 +1033,7 @@ export class BackendApiClient {
     return this.runManualAction(async () => {
       const controller = new AbortController();
       const { signal } = controller;
-      this.displayDeadlines.set(signal, Date.now() + MANUAL_MUTATION_TIMEOUT_MS);
+      this.requestDeadlines.set(signal, Date.now() + MANUAL_MUTATION_TIMEOUT_MS);
       let awaitingAuth = false;
       const send = async (retry: boolean): Promise<T> => {
         this.assertCurrentAuthEpoch(epoch);
@@ -1054,7 +1061,9 @@ export class BackendApiClient {
           return result;
         } catch (cause) {
           this.assertCurrentAuthEpoch(epoch);
-          if (cause instanceof BackendApiError && cause.statusCode < 500) throw cause;
+          if (cause instanceof BackendApiError && (
+            cause.statusCode < 500 || (path === '/api/battles/run' && cause.code === 'BATTLE_PATTERN_PRELOAD_FAILED')
+          )) throw cause;
           throw new ManualResultUnconfirmedError(cause);
         }
       };
@@ -1080,33 +1089,28 @@ export class BackendApiClient {
   }
 
   /** 캐릭터 작업 확인은 통신·인증 갱신 대기도 유한하게 끝내고 늦은 관측을 폐기한다. */
-  private async requestCharacterOperation<T>(path: string, init: RequestInit = {}, epoch = this.authEpoch): Promise<T> {
-    const controller = new AbortController();
+  private requestCharacterOperation<T>(path: string, init: RequestInit = {}, epoch = this.authEpoch): Promise<T> {
     // 작업 확인은 기존 30초 예산을 유지하며 표시 GET의 15초 예산과 중첩하지 않는다.
-    this.displayDeadlines.set(controller.signal, Date.now() + 30_000);
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        this.request<T>(path, { ...init, signal: controller.signal }, true, epoch),
-        new Promise<never>((_resolve, reject) => {
-          timeout = setTimeout(() => {
-            controller.abort();
-            reject(new Error('요청 확인 시간이 지났습니다. 작업 상태를 다시 확인해 주세요.'));
-          }, 30_000);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timeout);
-    }
+    return this.withRequestDeadline(
+      (signal) => this.request<T>(path, { ...init, signal }, true, epoch),
+      30_000,
+      '요청 확인 시간이 지났습니다. 작업 상태를 다시 확인해 주세요.',
+    );
   }
 
   private async requestDisplay<T>(path: string, signal?: AbortSignal): Promise<T> {
     return this.withDisplayDeadline((ownedSignal) => this.request<T>(path, { signal: ownedSignal }), signal);
   }
 
-  private async withDisplayDeadline<T>(read: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  private withDisplayDeadline<T>(read: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.withRequestDeadline(read, DISPLAY_TIMEOUT_MS, '조회 시간이 지났습니다. 다시 확인해 주세요.', signal);
+  }
+
+  private async withRequestDeadline<T>(
+    read: (signal: AbortSignal) => Promise<T>, timeoutMs: number, timeoutMessage: string, signal?: AbortSignal,
+  ): Promise<T> {
     const controller = new AbortController();
-    this.displayDeadlines.set(controller.signal, Date.now() + 15_000);
+    this.requestDeadlines.set(controller.signal, Date.now() + timeoutMs);
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
@@ -1117,8 +1121,8 @@ export class BackendApiClient {
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             controller.abort();
-            reject(new Error('조회 시간이 지났습니다. 다시 확인해 주세요.'));
-          }, 15_000);
+            reject(new Error(timeoutMessage));
+          }, timeoutMs);
         }),
       ]);
     } finally {
@@ -1128,7 +1132,7 @@ export class BackendApiClient {
   }
 
   private assertRequestNotAborted(signal?: AbortSignal | null): void {
-    if (signal && (signal.aborted || Date.now() >= (this.displayDeadlines.get(signal) ?? Infinity))) {
+    if (signal && (signal.aborted || Date.now() >= (this.requestDeadlines.get(signal) ?? Infinity))) {
       throw new Error('요청 확인 시간이 지났습니다. 작업 상태를 다시 확인해 주세요.');
     }
   }
@@ -1206,21 +1210,25 @@ export class BackendApiClient {
 
   /** 동시에 들어온 401 요청들이 하나의 refresh 요청을 공유하도록 single-flight를 적용한다. */
   private async refreshAccessToken(epoch = this.authEpoch): Promise<void> {
-    if (this.refreshPromise == null) {
-      const operation = this.performRefresh(epoch);
-      void operation.then(
-        () => {
-          if (this.isCurrentAuthEpoch(epoch)) this.publishSessionRefreshEvent({ type: 'refresh-succeeded' });
-        },
-        (error: unknown) => {
-          if (this.isCurrentAuthEpoch(epoch)) this.publishSessionRefreshEvent({ type: 'refresh-failed', error });
-        },
-      );
-      this.refreshPromise = operation.finally(() => {
-        this.refreshPromise = null;
-      });
-    }
-    return this.refreshPromise;
+    this.assertCurrentAuthEpoch(epoch);
+    const existing = this.refreshFlight;
+    if (existing?.epoch === epoch) return existing.promise;
+    const flight = {
+      epoch,
+      promise: this.performRefresh(epoch).finally(() => {
+        if (this.refreshFlight === flight) this.refreshFlight = null;
+      }),
+    };
+    this.refreshFlight = flight;
+    void flight.promise.then(
+      () => {
+        if (this.isCurrentAuthEpoch(epoch)) this.publishSessionRefreshEvent({ type: 'refresh-succeeded' });
+      },
+      (error: unknown) => {
+        if (this.isCurrentAuthEpoch(epoch)) this.publishSessionRefreshEvent({ type: 'refresh-failed', error });
+      },
+    );
+    return flight.promise;
   }
 
   private async performRefresh(epoch: number): Promise<void> {
@@ -1231,10 +1239,13 @@ export class BackendApiClient {
     }
     const accessTokenBeforeRefresh = this.accessToken;
     try {
-      const response = await this.requestWithoutRefresh<TokenResponse>('/api/auth/refresh', {
-        method: 'POST',
-        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
-      });
+      const response = await this.withRequestDeadline(
+        (signal) => this.requestWithoutRefresh<TokenResponse>('/api/auth/refresh', {
+          method: 'POST', body: JSON.stringify(refreshToken ? { refreshToken } : {}), signal,
+        }),
+        AUTH_REFRESH_TIMEOUT_MS,
+        '로그인 복구 시간이 지났습니다. 다시 시도해 주세요.',
+      );
       await this.acceptTokenResponse(response, epoch);
     } catch (error) {
       if (

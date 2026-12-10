@@ -162,6 +162,7 @@ export function BattleTabScreen({
 
     const requestId = (mapRequestIds.current[category.id] ?? 0) + 1;
     mapRequestIds.current[category.id] = requestId;
+    const isCurrent = () => screenActive.current && mapRequestIds.current[category.id] === requestId;
     setLoadingCategories((current) => ({ ...current, [category.id]: true }));
     setMapErrorsByCategory((current) => {
       const next = { ...current };
@@ -170,22 +171,24 @@ export function BattleTabScreen({
     });
 
     try {
-      const loadedMaps = await (forRecovery ? confirmBattleAvailability : onLoadMaps)(category.id);
-      if (mapRequestIds.current[category.id] !== requestId) return null;
+      const loadedMaps = await (forRecovery
+        ? confirmBattleAvailability(category.id, isCurrent)
+        : onLoadMaps(category.id));
+      if (!isCurrent()) return null;
       setMapsByCategory((current) => ({
         ...current,
         [category.id]: mergeBattleMapAvailability(current[category.id] ?? [], loadedMaps),
       }));
       return loadedMaps;
     } catch (error) {
-      if (mapRequestIds.current[category.id] !== requestId) return null;
+      if (!isCurrent()) return null;
       setMapErrorsByCategory((current) => ({
         ...current,
         [category.id]: error instanceof Error ? error.message : '맵 목록을 불러오지 못했습니다.',
       }));
       return null;
     } finally {
-      if (mapRequestIds.current[category.id] === requestId) {
+      if (isCurrent()) {
         setLoadingCategories((current) => ({ ...current, [category.id]: false }));
       }
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { theme } from '../../../styles/theme';
@@ -114,11 +114,20 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
   const [result, setResult] = useState<BattleResultResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const mounted = useRef(false);
+  const checkPending = useRef(false);
   const [checkFailed, setCheckFailed] = useState(false);
   const unconfirmed = target != null && battle?.hasUnconfirmedBattle(target);
+  const unavailable = target != null && battle?.isBattleUnavailable(target);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const run = useCallback(async (party: BattlePartyMember[], battleCount: 1 | 3) => {
-    if (!target || !characters || !battle || unconfirmed) return;
+    if (!target || !characters || !battle || checkPending.current
+      || battle.hasUnconfirmedBattle(target) || battle.isBattleUnavailable(target)) return;
     setRunning(true);
     setError(null);
     try {
@@ -134,21 +143,25 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
     } finally {
       setRunning(false);
     }
-  }, [battle, characters, target, unconfirmed]);
+  }, [battle, characters, target]);
 
   const confirm = async () => {
-    if (!target || !battle || checking) return;
+    if (!target || !battle || checkPending.current) return;
+    checkPending.current = true;
     setChecking(true);
     setCheckFailed(false);
     try {
       await onRefresh();
-      await battle.confirmBattleAvailability(target.categoryId);
+      if (!mounted.current) return;
+      await battle.confirmBattleAvailability(target.categoryId, () => mounted.current);
+      if (!mounted.current) return;
       setError(null);
       setResult(null);
     } catch {
-      setCheckFailed(true);
+      if (mounted.current) setCheckFailed(true);
     } finally {
-      setChecking(false);
+      checkPending.current = false;
+      if (mounted.current) setChecking(false);
     }
   };
 
@@ -156,9 +169,11 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
     <View style={styles.battleCard}>
       <Text style={styles.warning}>낚시터에 나타난 몬스터를 처치해야 낚시를 계속할 수 있습니다.</Text>
       {target ? <Text style={styles.battleMapName}>{target.name ?? '낚시 전투'}</Text> : null}
-      {unconfirmed ? (
+      {unconfirmed || unavailable || checking ? (
         <View style={styles.battleCard}>
-          <Text accessibilityRole="alert" style={styles.error}>결과 미확인. 낚시 전투 상태를 확인한 뒤 새로 선택해 주세요.</Text>
+          <Text accessibilityRole="alert" style={styles.error}>{unconfirmed
+            ? '결과 미확인. 낚시 전투 상태를 확인한 뒤 새로 선택해 주세요.'
+            : '현재 이 낚시 전투를 실행할 수 없습니다.'}</Text>
           <Text style={styles.muted}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
           {checkFailed ? <Text accessibilityRole="alert" style={styles.error}>최신 낚시 전투 상태를 확인하지 못했습니다.</Text> : null}
           <PrimaryButton label="낚시 전투 상태 다시 확인" variant="secondary" loading={checking} onPress={() => { void confirm(); }} />
@@ -176,7 +191,7 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
       ) : (
         <Text style={styles.muted}>현재 출현한 낚시 전투 맵을 확인하는 중입니다.</Text>
       )}
-      {!unconfirmed ? <Pressable accessibilityLabel="낚시 상태 새로고침" accessibilityRole="button" onPress={() => { void onRefresh().catch(() => undefined); }} style={styles.battleButton}>
+      {!unconfirmed && !unavailable && !checking ? <Pressable accessibilityLabel="낚시 상태 새로고침" accessibilityRole="button" onPress={() => { void onRefresh().catch(() => undefined); }} style={styles.battleButton}>
         <Text style={styles.buttonText}>낚시 상태 새로고침</Text>
       </Pressable> : null}
     </View>

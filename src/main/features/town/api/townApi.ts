@@ -168,7 +168,13 @@ export function createTownApi(backend: TownBackendTransport) {
     },
     load<TResponse>(path: TownApiPath): Promise<TResponse> { return read<TResponse>(path); },
     submit<TRequest, TResponse>(path: TownApiPath, request: TRequest): Promise<TResponse> {
-      return mutate(() => backend.submitTownAction<TRequest, TResponse>(path, request));
+      return mutate(async () => {
+        const response = await backend.submitTownAction<TRequest, TResponse>(path, request);
+        if (isRecord(response) && isRecord(response.result) && response.result.status === 'UNKNOWN') {
+          throw new ManualResultUnconfirmedError(new Error('마을 작업의 적용 여부를 확인할 수 없습니다.'));
+        }
+        return response;
+      });
     },
     loadQuests() {
       return read<QuestSnapshot[]>('/api/quests');

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mergeBattleMapAvailability } from '../../domain/battleMaps';
 import { ManualActionBusyError, ManualResultUnconfirmedError, type BackendApiClient } from "../../services/backendApi";
 import { isCaptchaRequiredError } from "../../domain/captchaGate";
-import { getBattleResultRounds } from "../../domain/battleResults";
 import type {
   BattleCategoryResponse, BattleLogPageResponse, BattleLogQuery, BattleMapResponse,
   BattleResultResponse, BattleStatsResponse, AdventureMapStatsPeriod, RunBattleRequest,
@@ -16,7 +15,8 @@ type Options = {
 };
 
 export type BattleResource = ReturnType<typeof useBattleResource>;
-export type ManualBattleResource = Pick<BattleResource, 'run' | 'hasUnconfirmedBattle' | 'confirmBattleAvailability'>;
+export type ManualBattleResource = Pick<BattleResource,
+  'run' | 'hasUnconfirmedBattle' | 'isBattleUnavailable' | 'confirmBattleAvailability'>;
 
 /** 로그인 세대 동안 전투 카탈로그를 유지하고 캡차 해결 후 같은 전투를 한 번만 재시도한다. */
 export function useBattleResource({
@@ -144,12 +144,19 @@ export function useBattleResource({
 
   const battlePending = useRef(false);
   const unconfirmedMaps = useRef(new Map<string, Set<string>>());
+  const recoveredAvailability = useRef(new Map<string, BattleMapResponse[]>());
   const [categoriesToConfirm, setCategoriesToConfirm] = useState<ReadonlySet<string>>(() => new Set());
   const hasUnconfirmedBattle = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) =>
     unconfirmedMaps.current.get(categoryId)?.has(mapCode) ?? false, []);
-  const confirmBattleAvailability = useCallback(async (categoryId: string) => {
+  const isBattleUnavailable = useCallback(({ categoryId, mapCode }: Pick<RunBattleRequest, 'categoryId' | 'mapCode'>) => {
+    const maps = recoveredAvailability.current.get(categoryId);
+    return maps != null && !maps.some((map) => map.categoryId === categoryId && map.mapCode === mapCode && map.resolved && map.enabled);
+  }, []);
+  const confirmBattleAvailability = useCallback(async (categoryId: string, canApply: () => boolean) => {
     const maps = await loadBattleMaps(categoryId);
     assertActiveGeneration();
+    if (!canApply()) return maps;
+    recoveredAvailability.current.set(categoryId, maps);
     unconfirmedMaps.current.delete(categoryId);
     setCategoriesToConfirm(new Set(unconfirmedMaps.current.keys()));
     return maps;
@@ -179,9 +186,6 @@ export function useBattleResource({
           result = await api.runBattle(request);
         }
         assertActiveGeneration();
-        if (getBattleResultRounds(result).some((round) => !round.outcome || round.outcome === 'UNKNOWN')) {
-          throw new ManualResultUnconfirmedError(new Error('전투 결과 응답에서 승패를 확인하지 못했습니다.'));
-        }
         return result;
       } catch (error) {
         assertActiveGeneration();
@@ -227,6 +231,7 @@ export function useBattleResource({
     loadMapCatalog: loadBattleMapCatalog,
     categoriesToConfirm,
     hasUnconfirmedBattle,
+    isBattleUnavailable,
     confirmBattleAvailability,
     run: runBattle,
     peekLogs: peekBattleLogs,

@@ -76,6 +76,26 @@ it('새로고침 직후 같은 커서로 이어 볼 때에도 새 조회의 응�
   assert.deepEqual(requests, [[null, null], ['같은-위치', null], [null, null], ['같은-위치', null]]);
 });
 
+it('추가 페이지의 로그가 손상되면 기존 목록과 재시도 위치를 유지한다', async (t) => {
+  const badRows = [[null], [{ ...log(6, '잘못된 전투'), loots: [null] }]];
+  const requests = serveBattleLogs(t, (cursor) => {
+    if (cursor === null) return page([log(7, '이미 읽은 전투')], '다음-전투');
+    const logs = badRows.shift();
+    return logs ? Response.json({ logs, nextCursor: null }) : page([log(6, '이전 전투')], null);
+  });
+  const user = await openBattleLogs();
+  await user.press(await ui.screen.findByRole('button', { name: '더 보기' }));
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.ok(await ui.screen.findByText('전투 로그 페이지를 읽을 수 없습니다.'));
+    assert.ok(ui.screen.getByText('이미 읽은 전투'));
+    await user.press(ui.screen.getByRole('button', { name: '다시 시도' }));
+  }
+
+  assert.ok(await ui.screen.findByText('이전 전투'));
+  assert.deepEqual(requests, [[null, null], ['다음-전투', null], ['다음-전투', null], ['다음-전투', null]]);
+});
+
 it('결과 필터를 변경하면 이전 목록의 늦은 응답을 버리고 새 필터로 이어서 조회한다', async (t) => {
   const oldNextPage = Promise.withResolvers<Response>();
   const requests = serveBattleLogs(t, (cursor, outcome) => {
