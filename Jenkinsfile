@@ -19,7 +19,7 @@ pipeline {
         ANDROID_KEYSTORE_CREDENTIAL_ID = 'hof-spammy-app-secretkey'
         ANDROID_KEYSTORE_PASSWORD_CREDENTIAL_ID = 'hof-spammy-app-secretkey-password'
         GOOGLE_SERVICES_CREDENTIAL_ID = 'hof-spammy-app-google-services'
-        SSH_CREDENTIAL_ID = '202-key'
+        SSH_CREDENTIAL_ID = 'hof-deploy-ssh'
         PUBLISH_TOKEN_CREDENTIAL_ID = 'hof-spammy-publish-token'
         ZOT_CREDENTIAL_ID = 'zot-jenkins-credentials'
         REGISTRY = 'registry.spammy.app'
