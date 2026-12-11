@@ -32,20 +32,10 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isAutoSolving, setIsAutoSolving] = useState(false);
   const pendingResumeRef = useRef<PendingBattleResume | null>(null);
-
-  /** 이미 대기 중인 전투가 있으면 같은 Promise를 반환해 중복 retry 흐름을 만들지 않는다. */
-  const waitForResolution = useCallback((): Promise<void> => {
-    if (pendingResumeRef.current) return pendingResumeRef.current.promise;
-
-    let resolveWaiter: () => void = () => undefined;
-    let rejectWaiter: (error: unknown) => void = () => undefined;
-    const promise = new Promise<void>((resolve, reject) => {
-      resolveWaiter = resolve;
-      rejectWaiter = reject;
-    });
-    pendingResumeRef.current = { promise, resolve: resolveWaiter, reject: rejectWaiter };
-    return promise;
-  }, []);
+  const gateGenerationRef = useRef(0);
+  const loadingRef = useRef(false);
+  const submittingRef = useRef(false);
+  const autoSolvingRef = useRef(false);
 
   const resolvePending = useCallback(() => {
     const pending = pendingResumeRef.current;
@@ -62,6 +52,13 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
   /** 인증 시작 시 최신 캡차 snapshot을 준비하고, 필요하면 닫을 수 없는 blocking 모달로 연다. */
   const open = useCallback(async (options?: { blocking?: boolean }) => {
     const nextBlocking = options?.blocking === true || pendingResumeRef.current !== null;
+    if (nextBlocking) {
+      setVisible(true);
+      setBlocking(true);
+    }
+    if (loadingRef.current || submittingRef.current || autoSolvingRef.current) return;
+
+    const generation = ++gateGenerationRef.current;
     setVisible(true);
     setBlocking((current) => current || nextBlocking);
     setMessage(null);
@@ -78,9 +75,11 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       return;
     }
 
+    loadingRef.current = true;
     setIsLoading(true);
     try {
       const preparedCaptcha = await api.prepareCurrentCaptcha();
+      if (generation !== gateGenerationRef.current) return;
       if (isCaptchaResolved(preparedCaptcha)) {
         setCaptcha(null);
         setVisible(false);
@@ -89,29 +88,77 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
         resolvePending();
         return;
       }
-      setCaptcha(preparedCaptcha);
+      if (isCaptchaPending(preparedCaptcha)) {
+        setCaptcha(preparedCaptcha);
+        return;
+      }
+      setCaptcha(null);
+      setErrorMessage('캡차 상태가 만료되었거나 확인할 수 없습니다. 새로고침해 다시 시도해 주세요.');
     } catch (error) {
+      if (generation !== gateGenerationRef.current) return;
       setErrorMessage(describeError(error));
     } finally {
-      setIsLoading(false);
+      if (generation === gateGenerationRef.current) {
+        loadingRef.current = false;
+        setIsLoading(false);
+      }
     }
   }, [api, authenticated, describeError, rejectPending, resolvePending]);
 
-  /** blocking 중 닫기 요청은 거절하고, 일반 조회 모달만 상태를 정리해 닫는다. */
+  /** 이미 대기 중인 요청이 있으면 같은 Promise를 반환하고, 없으면 차단형 캡차 모달을 즉시 연다. */
+  const waitForResolution = useCallback((): Promise<void> => {
+    if (pendingResumeRef.current) return pendingResumeRef.current.promise;
+
+    let resolveWaiter: () => void = () => undefined;
+    let rejectWaiter: (error: unknown) => void = () => undefined;
+    const promise = new Promise<void>((resolve, reject) => {
+      resolveWaiter = resolve;
+      rejectWaiter = reject;
+    });
+    pendingResumeRef.current = { promise, resolve: resolveWaiter, reject: rejectWaiter };
+    void open({ blocking: true });
+    return promise;
+  }, [open]);
+
+  /** blocking 중 닫기 요청은 준비 실패·오류 상태에서만 취소를 허용하고, 일반 조회 모달은 상태를 정리해 닫는다. */
   const close = useCallback(() => {
     if (blocking) {
+      if (!loadingRef.current && captcha == null && errorMessage != null) {
+        gateGenerationRef.current += 1;
+        loadingRef.current = false;
+        submittingRef.current = false;
+        autoSolvingRef.current = false;
+        setVisible(false);
+        setBlocking(false);
+        setCaptcha(null);
+        setMessage(null);
+        setErrorMessage(null);
+        setIsLoading(false);
+        setIsSubmitting(false);
+        setIsAutoSolving(false);
+        rejectPending(new Error('캡차 인증이 취소되었습니다.'));
+        return;
+      }
       setErrorMessage('캡차 인증을 완료해야 계속할 수 있습니다.');
       return;
     }
+    gateGenerationRef.current += 1;
+    loadingRef.current = false;
+    submittingRef.current = false;
+    autoSolvingRef.current = false;
     setVisible(false);
     setBlocking(false);
     setCaptcha(null);
     setMessage(null);
     setErrorMessage(null);
-  }, [blocking]);
+    setIsLoading(false);
+    setIsSubmitting(false);
+    setIsAutoSolving(false);
+  }, [blocking, captcha, errorMessage, rejectPending]);
 
   /** 사용자 답안을 현재 challenge form에 제출하고 pending이면 새 이미지로, 성공이면 전투 재개로 전환한다. */
   const submitAnswer = useCallback(async (answer: string): Promise<boolean> => {
+    if (submittingRef.current || autoSolvingRef.current || loadingRef.current) return false;
     const trimmedAnswer = answer.trim();
     if (!authenticated) {
       setErrorMessage('로그인 계정이 없습니다.');
@@ -126,6 +173,8 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       return false;
     }
 
+    const generation = gateGenerationRef.current;
+    submittingRef.current = true;
     setIsSubmitting(true);
     setMessage(null);
     setErrorMessage(null);
@@ -134,6 +183,7 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
         answer: trimmedAnswer,
         preparationVersion: captcha.preparationVersion,
       });
+      if (generation !== gateGenerationRef.current) return false;
       if (isCaptchaPending(response)) {
         setCaptcha(response);
         setMessage('캡차 인증이 아직 완료되지 않았습니다. 다시 입력하세요.');
@@ -147,17 +197,24 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
         resolvePending();
         return true;
       }
+      setCaptcha(null);
+      setErrorMessage('캡차 상태가 만료되었거나 확인할 수 없습니다. 새로고침해 다시 시도해 주세요.');
       return false;
     } catch (error) {
+      if (generation !== gateGenerationRef.current) return false;
       setErrorMessage(describeError(error));
       return false;
     } finally {
-      setIsSubmitting(false);
+      if (generation === gateGenerationRef.current) {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+      }
     }
   }, [api, authenticated, captcha, describeError, resolvePending]);
 
   /** 수동 입력으로 전환된 현재 challenge에 대해 자동 인식 횟수를 새로 시작한다. */
   const retryAutomatic = useCallback(async (): Promise<void> => {
+    if (autoSolvingRef.current || submittingRef.current || loadingRef.current) return;
     if (!authenticated) {
       setErrorMessage('로그인 계정이 없습니다.');
       return;
@@ -167,11 +224,14 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       return;
     }
 
+    const generation = gateGenerationRef.current;
+    autoSolvingRef.current = true;
     setIsAutoSolving(true);
     setMessage(null);
     setErrorMessage(null);
     try {
       const response = await api.retryCaptchaAutomatically(captcha.id);
+      if (generation !== gateGenerationRef.current) return;
       if (isCaptchaResolved(response)) {
         setCaptcha(null);
         setVisible(false);
@@ -180,17 +240,30 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
         resolvePending();
         return;
       }
-      setCaptcha(response);
-      setMessage('자동 인식을 완료하지 못했습니다. 직접 입력하거나 다시 시도해 주세요.');
+      if (isCaptchaPending(response)) {
+        setCaptcha(response);
+        setMessage('자동 인식을 완료하지 못했습니다. 직접 입력하거나 다시 시도해 주세요.');
+        return;
+      }
+      setCaptcha(null);
+      setErrorMessage('캡차 상태가 만료되었거나 확인할 수 없습니다. 새로고침해 다시 시도해 주세요.');
     } catch (error) {
+      if (generation !== gateGenerationRef.current) return;
       setErrorMessage(describeError(error));
     } finally {
-      setIsAutoSolving(false);
+      if (generation === gateGenerationRef.current) {
+        autoSolvingRef.current = false;
+        setIsAutoSolving(false);
+      }
     }
   }, [api, authenticated, captcha, describeError, resolvePending]);
 
   /** 로그아웃 시 모달 상태와 대기 중 전투를 모두 종료한다. */
   const reset = useCallback((error: unknown) => {
+    gateGenerationRef.current += 1;
+    loadingRef.current = false;
+    submittingRef.current = false;
+    autoSolvingRef.current = false;
     rejectPending(error);
     setVisible(false);
     setBlocking(false);
@@ -203,6 +276,10 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
   }, [rejectPending]);
 
   useEffect(() => () => {
+    gateGenerationRef.current += 1;
+    loadingRef.current = false;
+    submittingRef.current = false;
+    autoSolvingRef.current = false;
     const pending = pendingResumeRef.current;
     pendingResumeRef.current = null;
     pending?.reject(new Error('로그인 계정이 변경되었습니다.'));

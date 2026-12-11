@@ -3,6 +3,7 @@ import type { CaptchaChallengeResponse } from '../types/api';
 
 const CAPTCHA_REQUIRED_CODE = 'CAPTCHA_REQUIRED';
 const CAPTCHA_ACTIVE_STATUSES = new Set(['DETECTED', 'READY', 'PENDING']);
+const CAPTCHA_RESOLVED_STATUSES = new Set(['ANSWERED', 'RESOLVED']);
 
 /**
  * 백엔드 에러가 캡차 우선 처리 대상인지 판단한다.
@@ -25,5 +26,5 @@ export function isCaptchaPending(challenge: CaptchaChallengeResponse | null): bo
  * 캡차가 없거나 이미 완료되어 전투를 다시 진행해도 되는지 확인한다.
  */
 export function isCaptchaResolved(challenge: CaptchaChallengeResponse | null): boolean {
-  return !isCaptchaPending(challenge);
+  return challenge == null || CAPTCHA_RESOLVED_STATUSES.has(challenge.status.toUpperCase());
 }

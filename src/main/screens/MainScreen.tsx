@@ -60,6 +60,7 @@ type MainScreenProps = CharacterSyncControls & {
   townApi?: TownApi;
   resolveCaptcha?: () => Promise<void>;
   passMaintenance?: CaptchaPassResource;
+  pollingPaused?: boolean;
 };
 
 /**
@@ -95,6 +96,7 @@ export function MainScreen({
   townApi,
   resolveCaptcha,
   passMaintenance,
+  pollingPaused = false,
 }: MainScreenProps) {
   const [activeTabId, setActiveTabId] =
     useState<MainRouteId>(DEFAULT_MAIN_TAB_ID);
@@ -154,6 +156,7 @@ export function MainScreen({
     pendingBattleTarget,
     consumePendingBattleTarget,
     passMaintenance,
+    pollingPaused,
     onOpenFishingBattle: (target) => {
       setPendingBattleTarget(target);
       setActiveTabId("battle");
@@ -252,6 +255,7 @@ type RenderActiveTabArgs = CharacterSyncControls & {
   pendingBattleTarget: FishingBattleTarget | null;
   consumePendingBattleTarget: () => void;
   passMaintenance?: CaptchaPassResource;
+  pollingPaused: boolean;
 };
 
 /**
@@ -296,6 +300,7 @@ function renderActiveTab({
   consumePendingBattleTarget,
   onDataLogModeChange,
   passMaintenance,
+  pollingPaused,
 }: RenderActiveTabArgs) {
   const selectedCharacter = characterHub.selectedCharacter;
   const characters = characterHub.characters;
@@ -304,6 +309,7 @@ function renderActiveTab({
       return (
         <HomeTabScreen
           authenticated={authenticated}
+          pollingPaused={pollingPaused}
           status={status}
           battle={battle}
           partyPresetCatalog={partyPresetCatalog}

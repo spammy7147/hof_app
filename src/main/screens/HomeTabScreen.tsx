@@ -37,6 +37,7 @@ import type {
 
 type HomeTabScreenProps = {
   authenticated: boolean;
+  pollingPaused?: boolean;
   status: HofStatusResponse | null;
   battle: BattleResource;
   partyPresetCatalog: PartyPresetCatalogResource;
@@ -61,6 +62,7 @@ type HomeRoute = 'dashboard' | 'settings' | 'preset' | 'editor' | 'history';
  */
 export function HomeTabScreen({
   authenticated,
+  pollingPaused = false,
   battle,
   status,
   partyPresetCatalog,
@@ -139,25 +141,48 @@ export function HomeTabScreen({
     onDetailModeChange?.(false);
   }, [onDetailModeChange]);
 
+  const lifecycle = live.aggregate?.runtime.lifecycle ?? null;
+  const hasAggregateRef = useRef(live.aggregate != null);
+  hasAggregateRef.current = live.aggregate != null;
+  const lifecycleRef = useRef(lifecycle);
+  lifecycleRef.current = lifecycle;
+
+  // 대시보드 진입 및 포그라운드·세션 복구 복귀 시 1회 최신 상태를 읽는다.
   useEffect(() => {
-    if (!authenticated || route !== 'dashboard') return undefined;
+    if (!authenticated || pollingPaused) return;
+    if (route !== 'dashboard' && !(route === 'preset' && lifecycleRef.current === 'DRAINING')) return;
+    void automationController.load({ silent: hasAggregateRef.current });
+  }, [authenticated, automationController, pollingPaused, route]);
+
+  const shouldPoll = authenticated
+    && !pollingPaused
+    && (
+      (route === 'dashboard' && (lifecycle === 'RUNNING' || lifecycle === 'DRAINING'))
+      || (route === 'preset' && lifecycle === 'DRAINING')
+    );
+
+  useEffect(() => {
+    if (!shouldPoll) return undefined;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const refresh = async () => {
-      try {
-        await automationController.load();
-      } finally {
-        if (!cancelled) {
-          timer = setTimeout(() => { void refresh(); }, 3_000);
-        }
-      }
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timer = setTimeout(() => {
+        void (async () => {
+          try {
+            await automationController.load({ silent: true });
+          } finally {
+            scheduleNext();
+          }
+        })();
+      }, 3_000);
     };
-    void refresh();
+    scheduleNext();
     return () => {
       cancelled = true;
       if (timer != null) clearTimeout(timer);
     };
-  }, [authenticated, automationController, route]);
+  }, [automationController, shouldPoll]);
 
   function openPreset(id: number | null, name?: string) {
     if (!presetEditor) return;

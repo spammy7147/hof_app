@@ -24,14 +24,20 @@ type GateState =
   | { kind: 'checkingFailed'; message: string }
   | { kind: 'installing'; release: AndroidReleaseResponse };
 
+function requiresAndroidUpdateCheck(): boolean {
+  return Platform.OS === 'android' && process.env.NODE_ENV === 'production';
+}
+
 /** 운영 Android APK가 최신 필수 버전인지 확인하기 전에는 앱 본문을 마운트하지 않는다. */
 export function RequiredUpdateGate({ api, children }: Props) {
-  const [state, setState] = useState<GateState>({ kind: 'checking' });
+  const [state, setState] = useState<GateState>(() => (
+    requiresAndroidUpdateCheck() ? { kind: 'checking' } : { kind: 'ready' }
+  ));
   const updateInProgressRef = useRef(false);
   const lastCheckedAtRef = useRef(0);
 
   const checkForUpdate = useCallback(async (silent = false) => {
-    if (Platform.OS !== 'android' || process.env.NODE_ENV !== 'production') {
+    if (!requiresAndroidUpdateCheck()) {
       setState({ kind: 'ready' });
       return;
     }
@@ -59,11 +65,12 @@ export function RequiredUpdateGate({ api, children }: Props) {
   }, [api]);
 
   useEffect(() => {
+    if (!requiresAndroidUpdateCheck()) return;
     void checkForUpdate();
   }, [checkForUpdate]);
 
   useEffect(() => {
-    if (Platform.OS !== 'android' || process.env.NODE_ENV !== 'production') return undefined;
+    if (!requiresAndroidUpdateCheck()) return undefined;
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (
         nextState === 'active'

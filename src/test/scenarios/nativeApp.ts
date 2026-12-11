@@ -48,6 +48,22 @@ export class DeviceFile {
   create() { this.exists = true; }
   delete() { this.exists = false; }
 }
+const appStateListeners = new Set<(state: string) => void>();
+export const appState = {
+  currentState: 'active',
+  addEventListener: (_type: string, listener: (state: string) => void) => {
+    appStateListeners.add(listener);
+    return { remove() { appStateListeners.delete(listener); } };
+  },
+  emit(nextState: string) {
+    appState.currentState = nextState;
+    for (const listener of [...appStateListeners]) listener(nextState);
+  },
+};
+export const platform = {
+  OS: 'android',
+  select: (values: { android?: unknown; default?: unknown }) => values.android ?? values.default,
+};
 export const installer = { startActivityAsync: async (_action: string, _options: object) => ({ resultCode: 0 }) };
 export const backHandler = { addEventListener: subscription, exitApp() {} };
 export const application = { nativeBuildVersion: '46' };
@@ -63,12 +79,12 @@ const nativeModules: Record<string, unknown> = {
     FlatList: flatList, findNodeHandle: () => null,
     Modal: (props: { visible?: boolean; children?: React.ReactNode }) =>
       props.visible === false ? null : React.createElement('Modal', props, props.children),
-    Platform: { OS: 'android', select: (values: { android?: unknown; default?: unknown }) => values.android ?? values.default },
+    Platform: platform,
     StyleSheet: {
       create: <T,>(styles: T) => styles,
       flatten: (style: unknown) => Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style,
     },
-    AppState: { currentState: 'active', addEventListener: subscription },
+    AppState: appState,
     BackHandler: backHandler,
   },
   'react-native-safe-area-context': {
@@ -112,7 +128,9 @@ function loadApp() {
     const { default: App } = require('../../main/App') as typeof import('../../main/App');
     const { refreshTokenStorage } = require(nativeStorage) as typeof import('../../main/platform/tokenStorage.native');
     const runtime = require('../../main/services/appRuntime') as typeof import('../../main/services/appRuntime');
-    return { ui, App, refreshTokenStorage, api: runtime.getAppBackendApiClient() };
+    const { BackendApiClient } = require('../../main/services/backendApi') as typeof import('../../main/services/backendApi');
+    const { RequiredUpdateGate } = require('../../main/features/update/RequiredUpdateGate') as typeof import('../../main/features/update/RequiredUpdateGate');
+    return { ui, App, refreshTokenStorage, api: runtime.getAppBackendApiClient(), BackendApiClient, RequiredUpdateGate };
   } finally {
     modules._load = originalLoad;
     if (previousUrl === undefined) delete process.env.EXPO_PUBLIC_HOF_BACKEND_URL;
@@ -120,4 +138,4 @@ function loadApp() {
   }
 }
 
-export const { ui, App, refreshTokenStorage, api } = loadApp();
+export const { ui, App, refreshTokenStorage, api, BackendApiClient, RequiredUpdateGate } = loadApp();

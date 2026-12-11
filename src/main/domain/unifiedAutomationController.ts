@@ -155,14 +155,17 @@ export class UnifiedAutomationController {
     return this.reorderQueue.whenIdle();
   }
 
-  async load(): Promise<void> {
+  async load(options?: { silent?: boolean }): Promise<void> {
+    const silent = options?.silent === true;
     const generation = this.generation;
     const sequence = ++this.loadSequence;
     const aggregateSequence = ++this.operationSequence;
     const entriesAtStart = this.entriesRevision;
     const runtimeAtStart = this.runtimeRevision;
-    this.loadingCount += 1;
-    this.patchSnapshot({ loading: true, error: null, message: null });
+    if (!silent) {
+      this.loadingCount += 1;
+      this.patchSnapshot({ loading: true, error: null, message: null });
+    }
     try {
       const loaded = await this.api.fetch();
       if (!this.isLatestLoad(generation, sequence)) return;
@@ -173,14 +176,20 @@ export class UnifiedAutomationController {
         hofStatus: loaded.hofStatus,
       };
       if (this.entriesRevision === entriesAtStart) this.confirmedOrder = loaded.entries.map(({ id }) => id);
-      this.applyAggregate({
+      const resolved = this.resolveAggregate({
         ...next,
         entries: this.mergeBattleProgress(loaded, aggregateSequence, next.entries),
       });
+      if (silent && current != null && JSON.stringify(resolved) === JSON.stringify(current)) {
+        return;
+      }
+      this.applyResolvedAggregate(resolved);
     } catch (error) {
-      if (this.isLatestLoad(generation, sequence)) this.setError(error);
+      if (this.isLatestLoad(generation, sequence) && (!silent || this.snapshot.aggregate == null)) {
+        this.setError(error);
+      }
     } finally {
-      if (this.generation === generation) {
+      if (!silent && this.generation === generation) {
         this.loadingCount = Math.max(0, this.loadingCount - 1);
         this.patchSnapshot({ loading: this.loadingCount > 0 });
       }
@@ -830,7 +839,7 @@ export class UnifiedAutomationController {
       : entry);
   }
 
-  private applyAggregate(aggregate: TypedAutomationAggregateResponse): void {
+  private resolveAggregate(aggregate: TypedAutomationAggregateResponse): TypedAutomationAggregateResponse {
     const currentStatus = this.snapshot.aggregate?.hofStatus;
     const incomingStatus = aggregate.hofStatus;
     const currentObservedAt = currentStatus ? Date.parse(currentStatus.observedAt) : Number.NaN;
@@ -840,7 +849,14 @@ export class UnifiedAutomationController {
       && (Number.isNaN(currentObservedAt) || incomingObservedAt > currentObservedAt)
       ? incomingStatus
       : currentStatus;
-    const nextAggregate = { ...aggregate, hofStatus };
+    return { ...aggregate, hofStatus };
+  }
+
+  private applyAggregate(aggregate: TypedAutomationAggregateResponse): void {
+    this.applyResolvedAggregate(this.resolveAggregate(aggregate));
+  }
+
+  private applyResolvedAggregate(nextAggregate: TypedAutomationAggregateResponse): void {
     this.patchSnapshot({
       aggregate: nextAggregate,
       ...this.buildSavingState(nextAggregate),

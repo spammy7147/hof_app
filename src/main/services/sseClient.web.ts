@@ -14,7 +14,7 @@ export function createSseConnection(
 
   void fetch(url, {
     method: 'GET',
-    credentials: 'include',
+    credentials: options.credentials ?? 'omit',
     headers: {
       Accept: 'text/event-stream',
       ...options.headers,
@@ -27,16 +27,34 @@ export function createSseConnection(
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
+      let currentBlockLines: string[] = [];
+
+      const flushLines = (final: boolean) => {
+        const lines = buffer.split('\n');
+        buffer = final ? '' : (lines.pop() ?? '');
+        for (const rawLine of lines) {
+          const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+          if (line === '') {
+            if (currentBlockLines.length > 0) {
+              dispatchLines(currentBlockLines, handlers);
+              currentBlockLines = [];
+            }
+          } else {
+            currentBlockLines.push(line);
+          }
+        }
+        if (final && currentBlockLines.length > 0) {
+          dispatchLines(currentBlockLines, handlers);
+          currentBlockLines = [];
+        }
+      };
 
       while (!closed) {
         const { done, value } = await reader.read();
-        buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n');
-        const blocks = buffer.split('\n\n');
-        buffer = blocks.pop() ?? '';
-        blocks.forEach((block) => dispatchBlock(block, handlers));
+        buffer += decoder.decode(value, { stream: !done });
+        flushLines(done);
         if (done) break;
       }
-      if (!closed && buffer.trim()) dispatchBlock(buffer, handlers);
     })
     .catch((error: unknown) => {
       if (!closed) handlers.onError?.(error);
@@ -55,17 +73,17 @@ export function createSseConnection(
   };
 }
 
-function dispatchBlock(block: string, handlers: SseConnectionHandlers): void {
+function dispatchLines(lines: readonly string[], handlers: SseConnectionHandlers): void {
   let eventType = 'message';
   const data: string[] = [];
-  block.split('\n').forEach((line) => {
-    if (!line || line.startsWith(':')) return;
+  for (const line of lines) {
+    if (!line || line.startsWith(':')) continue;
     const separator = line.indexOf(':');
     const field = separator >= 0 ? line.slice(0, separator) : line;
     const value = separator >= 0 ? line.slice(separator + 1).replace(/^ /, '') : '';
     if (field === 'event') eventType = value;
     if (field === 'data') data.push(value);
-  });
+  }
   if (!handlers.eventTypes.includes(eventType)) return;
   handlers.onMessage({ type: eventType, data: data.length > 0 ? data.join('\n') : null });
 }

@@ -123,7 +123,7 @@ export class SessionRecoveryMutationBlockedError extends Error {
 
 export type SessionRefreshEvent =
   | { type: 'refresh-succeeded' }
-  | { type: 'refresh-failed'; error: unknown };
+  | { type: 'refresh-failed'; error: unknown; pendingLogout?: boolean };
 
 function normalizeQuestSnapshot(
   snapshot: Omit<QuestSnapshot, 'rewards'> & { rewards?: unknown },
@@ -163,7 +163,8 @@ export class BackendApiClient {
   readonly baseUrl: string;
   private accessToken: string | null = null;
   private refreshFlight: { epoch: number; promise: Promise<void> } | null = null;
-  private readonly requestDeadlines = new WeakMap<AbortSignal, number>();
+  private pendingLogoutFlight: Promise<boolean> | null = null;
+  private readonly requestDeadlines = new WeakMap<AbortSignal, { deadlineAt: number; message: string; timedOut: boolean }>();
   private readonly sessionChannel: BroadcastChannel | null;
   private tokenMutationPromise: Promise<void> = Promise.resolve();
   private authEpoch = 0;
@@ -215,9 +216,21 @@ export class BackendApiClient {
   async restoreSession(): Promise<void> {
     const epoch = this.authEpoch;
     this.acceptsSessionTokenBroadcasts = true;
-    if (await this.completePendingLogout()) {
+    const hadPendingLogoutFlight = this.pendingLogoutFlight != null;
+    let completedPendingLogout: boolean;
+    try {
+      completedPendingLogout = await this.completePendingLogout();
+    } catch (error) {
+      if (!hadPendingLogoutFlight && this.isCurrentAuthEpoch(epoch)) {
+        this.publishSessionRefreshEvent({ type: 'refresh-failed', error, pendingLogout: true });
+      }
+      throw error;
+    }
+    if (completedPendingLogout) {
       const ended = new BackendApiError(401, 'AUTH_TOKEN_INVALID', '로그아웃이 완료되었습니다.');
-      this.publishSessionRefreshEvent({ type: 'refresh-failed', error: ended });
+      if (!hadPendingLogoutFlight) {
+        this.publishSessionRefreshEvent({ type: 'refresh-failed', error: ended });
+      }
       throw ended;
     }
     if (!this.isCurrentAuthEpoch(epoch)) return;
@@ -252,14 +265,21 @@ export class BackendApiClient {
     }
   }
 
-  private async completePendingLogout(): Promise<boolean> {
-    const pending = await this.loadPendingLogout();
-    if (!pending) return false;
-    const pushInstallationId = await loadAndroidPushInstallationId().catch(() => null);
-    await this.requestRemoteLogout(pending === 'WEB_COOKIE' ? null : pending, pushInstallationId);
-    await this.removePendingLogout();
-    await this.clearLocalSession();
-    return true;
+  private completePendingLogout(): Promise<boolean> {
+    if (this.pendingLogoutFlight) return this.pendingLogoutFlight;
+    const flight = (async () => {
+      const pending = await this.loadPendingLogout();
+      if (!pending) return false;
+      const pushInstallationId = await loadAndroidPushInstallationId().catch(() => null);
+      await this.requestRemoteLogout(pending === 'WEB_COOKIE' ? null : pending, pushInstallationId);
+      await this.removePendingLogout();
+      await this.clearLocalSession();
+      return true;
+    })().finally(() => {
+      if (this.pendingLogoutFlight === flight) this.pendingLogoutFlight = null;
+    });
+    this.pendingLogoutFlight = flight;
+    return flight;
   }
 
   private async requestRemoteLogout(
@@ -324,6 +344,7 @@ export class BackendApiClient {
   async clearLocalSession(): Promise<void> {
     this.acceptsSessionTokenBroadcasts = false;
     this.acceptsPushRegistrations = false;
+    this.androidPushTargetId = null;
     const epoch = this.beginAuthMutation();
     await this.clearTokenState(epoch);
   }
@@ -888,6 +909,7 @@ export class BackendApiClient {
       },
       {
         headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {},
+        credentials: this.usesWebCookieSession ? 'include' : 'omit',
       },
     );
   }
@@ -1038,7 +1060,12 @@ export class BackendApiClient {
     return this.runManualAction(async () => {
       const controller = new AbortController();
       const { signal } = controller;
-      this.requestDeadlines.set(signal, Date.now() + MANUAL_MUTATION_TIMEOUT_MS);
+      const deadline = {
+        deadlineAt: Date.now() + MANUAL_MUTATION_TIMEOUT_MS,
+        message: '수동 요청 대기 시간이 지났습니다.',
+        timedOut: false,
+      };
+      this.requestDeadlines.set(signal, deadline);
       let awaitingAuth = false;
       const send = async (retry: boolean): Promise<T> => {
         this.assertCurrentAuthEpoch(epoch);
@@ -1079,8 +1106,10 @@ export class BackendApiClient {
           reject(new Error('로그인 세션이 변경되어 요청을 중단했습니다.'));
         };
         timer = setTimeout(() => {
+          deadline.timedOut = true;
+          deadline.message = awaitingAuth ? '로그인 복구 시간이 지났습니다.' : '수동 요청 대기 시간이 지났습니다.';
           controller.abort();
-          const cause = new Error(awaitingAuth ? '로그인 복구 시간이 지났습니다.' : '수동 요청 대기 시간이 지났습니다.');
+          const cause = new Error(deadline.message);
           reject(awaitingAuth ? cause : new ManualResultUnconfirmedError(cause));
         }, MANUAL_MUTATION_TIMEOUT_MS);
       });
@@ -1115,8 +1144,9 @@ export class BackendApiClient {
     read: (signal: AbortSignal) => Promise<T>, timeoutMs: number, timeoutMessage: string, signal?: AbortSignal,
   ): Promise<T> {
     const controller = new AbortController();
-    this.requestDeadlines.set(controller.signal, Date.now() + timeoutMs);
-    const abort = () => controller.abort();
+    const deadline = { deadlineAt: Date.now() + timeoutMs, message: timeoutMessage, timedOut: false };
+    this.requestDeadlines.set(controller.signal, deadline);
+    const abort = () => controller.abort(signal?.reason ?? createAbortError());
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1125,7 +1155,8 @@ export class BackendApiClient {
         read(controller.signal),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            controller.abort();
+            deadline.timedOut = true;
+            controller.abort(new Error(timeoutMessage));
             reject(new Error(timeoutMessage));
           }, timeoutMs);
         }),
@@ -1137,8 +1168,13 @@ export class BackendApiClient {
   }
 
   private assertRequestNotAborted(signal?: AbortSignal | null): void {
-    if (signal && (signal.aborted || Date.now() >= (this.requestDeadlines.get(signal) ?? Infinity))) {
-      throw new Error('요청 확인 시간이 지났습니다. 작업 상태를 다시 확인해 주세요.');
+    if (!signal) return;
+    const deadline = this.requestDeadlines.get(signal);
+    if (deadline && (deadline.timedOut || Date.now() >= deadline.deadlineAt)) {
+      throw new Error(deadline.message);
+    }
+    if (signal.aborted) {
+      throw createAbortError();
     }
   }
 
@@ -1286,8 +1322,19 @@ export class BackendApiClient {
   private receiveBroadcastToken(token: string | null): void {
     if (this.disposed) return;
     if (token == null) {
+      const shouldNotify = this.acceptsSessionTokenBroadcasts;
       this.acceptsSessionTokenBroadcasts = false;
-    } else if (!this.acceptsSessionTokenBroadcasts) {
+      this.accessToken = null;
+      for (const listener of this.tokenBroadcastListeners) listener(null);
+      if (shouldNotify) {
+        this.publishSessionRefreshEvent({
+          type: 'refresh-failed',
+          error: new BackendApiError(401, 'AUTH_TOKEN_INVALID', '다른 탭에서 로그아웃되었습니다.'),
+        });
+      }
+      return;
+    }
+    if (!this.acceptsSessionTokenBroadcasts) {
       return;
     }
     this.accessToken = token;
@@ -1310,7 +1357,12 @@ export class BackendApiClient {
         reject(conflictError);
       }, 2_000);
       const listener = (token: string | null) => {
-        if (!token || token === previousToken) return;
+        if (token == null) {
+          cleanup();
+          reject(new BackendApiError(401, 'AUTH_TOKEN_INVALID', '다른 탭에서 로그아웃되었습니다.'));
+          return;
+        }
+        if (token === previousToken) return;
         cleanup();
         resolve();
       };
@@ -1362,6 +1414,7 @@ export class BackendApiClient {
   private beginAuthMutation(): number {
     const wasManualActionPending = this.isCurrentManualActionPending;
     this.authEpoch += 1;
+    this.refreshFlight = null;
     this.cancelManualMutation?.();
     if (wasManualActionPending) this.notifyManualActionState();
     return this.authEpoch;
@@ -1407,6 +1460,12 @@ export class BackendApiClient {
     if (!status) return;
     for (const listener of this.hofStatusListeners) listener(status);
   }
+}
+
+function createAbortError(): Error {
+  const error = new Error('요청이 취소되었습니다.');
+  error.name = 'AbortError';
+  return error;
 }
 
 function isMutationRequest(init: RequestInit): boolean {

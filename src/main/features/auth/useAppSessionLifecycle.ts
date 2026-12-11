@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type SessionRefreshEvent =
   | { type: 'refresh-succeeded' }
-  | { type: 'refresh-failed'; error: unknown };
+  | { type: 'refresh-failed'; error: unknown; pendingLogout?: boolean };
 
 export type SessionLifecycleClient = {
   restoreSession: () => Promise<void>;
@@ -24,6 +24,7 @@ export type AppSessionLifecycleState =
     errorMessage: string;
     retryAttempt: number;
     retryDelaySeconds: number;
+    pendingLogout?: boolean;
   }
   | { kind: 'ENDING'; generation: number | null };
 
@@ -51,6 +52,7 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
   const stateRef = useRef(state);
   const generationRef = useRef(0);
   const restoreStartedRef = useRef(false);
+  const retryingRecoveryRef = useRef(false);
   const mountedRef = useRef(true);
 
   const transition = useCallback((next: AppSessionLifecycleState) => {
@@ -66,6 +68,7 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
 
   const endInvalidSession = useCallback(async () => {
     const current = stateRef.current;
+    if (current.kind === 'UNAUTHENTICATED' || current.kind === 'ENDING') return;
     const generation = current.kind === 'AUTHENTICATED' || current.kind === 'RECOVERY_WAITING'
       ? current.generation
       : null;
@@ -74,7 +77,7 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
     transition({ kind: 'UNAUTHENTICATED', errorMessage: null });
   }, [api, transition]);
 
-  const handleRefreshFailure = useCallback((error: unknown) => {
+  const handleRefreshFailure = useCallback((error: unknown, pendingLogout?: boolean) => {
     if (isCredentialInvalid(error)) {
       void endInvalidSession();
       return;
@@ -87,18 +90,22 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
         ? current.generation
         : null;
     const retryAttempt = current.kind === 'RECOVERY_WAITING' ? current.retryAttempt + 1 : 0;
+    const isPendingLogout = pendingLogout === true
+      || current.kind === 'ENDING'
+      || (current.kind === 'RECOVERY_WAITING' && current.pendingLogout === true);
     transition({
       kind: 'RECOVERY_WAITING',
-      generation,
+      generation: isPendingLogout ? null : generation,
       errorMessage: errorMessage(error),
       retryAttempt,
       retryDelaySeconds: sessionRecoveryDelaySeconds(retryAttempt, retryAfterSeconds(error)),
+      pendingLogout: isPendingLogout,
     });
   }, [endInvalidSession, transition]);
 
   useEffect(() => api.subscribeSessionRefreshEvents((event) => {
     if (event.type === 'refresh-failed') {
-      handleRefreshFailure(event.error);
+      handleRefreshFailure(event.error, event.pendingLogout);
       return;
     }
 
@@ -121,8 +128,13 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
   }, [api, state.kind]);
 
   const retryRecovery = useCallback(async () => {
-    if (stateRef.current.kind !== 'RECOVERY_WAITING') return;
-    await api.restoreSession().catch(() => undefined);
+    if (stateRef.current.kind !== 'RECOVERY_WAITING' || retryingRecoveryRef.current) return;
+    retryingRecoveryRef.current = true;
+    try {
+      await api.restoreSession().catch(() => undefined);
+    } finally {
+      retryingRecoveryRef.current = false;
+    }
   }, [api]);
 
   useEffect(() => {
@@ -152,7 +164,7 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
       await api.logout();
       transition({ kind: 'UNAUTHENTICATED', errorMessage: null });
     } catch (error) {
-      handleRefreshFailure(error);
+      handleRefreshFailure(error, true);
     }
   }, [api, handleRefreshFailure, transition]);
 

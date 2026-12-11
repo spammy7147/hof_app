@@ -91,15 +91,16 @@ export function CaptchaChallengeModal({
    * 입력값을 부모 컴포넌트로 전달하고, 성공/재시도 여부에 따라 입력칸을 비운다.
    */
   const submit = useCallback(async () => {
-    if (!trimmedAnswer || isSubmitting) return;
+    if (!trimmedAnswer || isSubmitting || isAutoSolving) return;
 
     const shouldClearAnswer = await onSubmit(trimmedAnswer);
     if (shouldClearAnswer !== false) {
       setAnswer('');
     }
-  }, [isSubmitting, onSubmit, trimmedAnswer]);
+  }, [isAutoSolving, isSubmitting, onSubmit, trimmedAnswer]);
 
   const fallbackMessage = '대기 중인 캡차가 없습니다.';
+  const canCancelBlockingError = blocking && !isLoading && !captcha && Boolean(errorMessage);
 
   return (
     <Modal
@@ -114,10 +115,11 @@ export function CaptchaChallengeModal({
         keyboardVerticalOffset={0}
         style={styles.keyboardAvoider}
       >
-        <View style={styles.modalRoot}>
+        <View accessibilityViewIsModal style={styles.modalRoot}>
           <Pressable
+            accessibilityLabel="캡차 모달 닫기"
             accessibilityRole="button"
-            disabled={blocking}
+            disabled={blocking && !canCancelBlockingError}
             onPress={requestClose}
             style={styles.modalBackdrop}
           />
@@ -159,7 +161,9 @@ export function CaptchaChallengeModal({
                         style={styles.captchaImage}
                       />
                     </View>
-                    {imageErrorMessage ? <Text style={styles.errorText}>{imageErrorMessage}</Text> : null}
+                    {imageErrorMessage ? (
+                      <Text accessibilityRole="alert" style={styles.errorText}>{imageErrorMessage}</Text>
+                    ) : null}
                   </>
                 ) : (
                   <Text style={styles.mutedText}>캡차 이미지 주소가 없습니다.</Text>
@@ -172,6 +176,7 @@ export function CaptchaChallengeModal({
                   onPress={onAutoRetry}
                 />
                 <TextInput
+                  accessibilityLabel="보안문자 입력"
                   autoCapitalize="none"
                   autoCorrect={false}
                   editable={!isSubmitting && !isAutoSolving}
@@ -195,7 +200,7 @@ export function CaptchaChallengeModal({
             ) : null}
 
             {message && captcha ? <Text style={styles.messageText}>{message}</Text> : null}
-            {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
+            {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
           </ScrollView>
           {!isLoading && captcha ? (
             <View style={styles.actionRow}>
@@ -203,7 +208,7 @@ export function CaptchaChallengeModal({
                 label="새로고침"
                 variant="secondary"
                 loading={isLoading}
-                disabled={isAutoSolving}
+                disabled={isAutoSolving || isSubmitting || isLoading}
                 onPress={onRefresh}
                 style={styles.actionButton}
               />
@@ -219,12 +224,29 @@ export function CaptchaChallengeModal({
             </View>
           ) : null}
           {!isLoading && !captcha ? (
-            <PrimaryButton
-              label="다시 확인"
-              variant="secondary"
-              loading={isLoading}
-              onPress={onRefresh}
-            />
+            canCancelBlockingError ? (
+              <View style={styles.actionRow}>
+                <PrimaryButton
+                  label="취소"
+                  variant="secondary"
+                  onPress={requestClose}
+                  style={styles.actionButton}
+                />
+                <PrimaryButton
+                  label="새로고침"
+                  loading={isLoading}
+                  onPress={onRefresh}
+                  style={styles.actionButton}
+                />
+              </View>
+            ) : (
+              <PrimaryButton
+                label="다시 확인"
+                variant="secondary"
+                loading={isLoading}
+                onPress={onRefresh}
+              />
+            )
           ) : null}
           </View>
         </View>
@@ -249,7 +271,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.66)',
+    backgroundColor: theme.colors.overlay,
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
   },

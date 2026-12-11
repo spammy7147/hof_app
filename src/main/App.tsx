@@ -32,6 +32,7 @@ import {
   useAuthenticatedBootstrap,
   type BootstrapResource,
 } from "./features/auth/useAuthenticatedBootstrap";
+import { useAppVisibility } from "./hooks/useAppVisibility";
 
 type AppSession = {
   loggedIn: boolean;
@@ -73,6 +74,7 @@ function AppContent({ api }: { api: BackendApiClient }) {
         key={activeGeneration}
         onAccountSwitch={sessionLifecycle.endForAccountSwitch}
         onLogout={sessionLifecycle.logout}
+        sessionRecovering={state.kind === "RECOVERY_WAITING"}
       />
     );
   } else if (state.kind === "UNAUTHENTICATED" || state.kind === "AUTHENTICATING") {
@@ -102,6 +104,7 @@ function AppContent({ api }: { api: BackendApiClient }) {
       {state.kind === "RECOVERY_WAITING" ? (
         <SessionRecoveryOverlay
           errorMessage={toUserFacingErrorMessage(state.errorMessage)}
+          isLogoutCompletion={state.generation == null && state.pendingLogout === true}
           onRetry={sessionLifecycle.retryRecovery}
           retryDelaySeconds={state.retryDelaySeconds}
         />
@@ -113,26 +116,32 @@ function AppContent({ api }: { api: BackendApiClient }) {
 
 function SessionRecoveryOverlay({
   errorMessage,
+  isLogoutCompletion = false,
   retryDelaySeconds,
   onRetry,
 }: {
   errorMessage: string;
+  isLogoutCompletion?: boolean;
   retryDelaySeconds: number;
   onRetry: () => Promise<void>;
 }) {
+  const title = isLogoutCompletion ? "로그아웃 마무리 중" : "로그인 상태 복구 중";
+  const retryCopy = isLogoutCompletion
+    ? `${retryDelaySeconds}초 뒤 로그아웃을 다시 마무리합니다.`
+    : `${retryDelaySeconds}초 뒤 다시 확인합니다.`;
   return (
     <View
-      accessibilityLabel="로그인 상태 복구 중"
+      accessibilityLabel={title}
       accessibilityLiveRegion="polite"
       accessibilityRole="alert"
       style={styles.sessionRecoveryOverlay}
     >
       <View style={styles.sessionRecoveryCard}>
         <ActivityIndicator color={theme.colors.accentGreen} />
-        <Text style={styles.sessionRecoveryTitle}>로그인 상태 복구 중</Text>
+        <Text style={styles.sessionRecoveryTitle}>{title}</Text>
         <Text style={styles.sessionRecoveryMessage}>
           {errorMessage}{"\n"}
-          {retryDelaySeconds}초 뒤 다시 확인합니다.
+          {retryCopy}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -149,6 +158,7 @@ function SessionRecoveryOverlay({
 type AuthenticatedAppProps = {
   api: BackendApiClient;
   generation: number;
+  sessionRecovering: boolean;
   onLogout: () => Promise<void>;
   onAccountSwitch: () => Promise<void>;
 };
@@ -156,9 +166,12 @@ type AuthenticatedAppProps = {
 function AuthenticatedApp({
   api,
   generation,
+  sessionRecovering,
   onLogout,
   onAccountSwitch,
 }: AuthenticatedAppProps) {
+  const appVisible = useAppVisibility();
+  const backgroundPollingPaused = !appVisible || sessionRecovering;
   const activeGeneration = useRef(false);
   useLayoutEffect(() => {
     activeGeneration.current = true;
@@ -224,6 +237,7 @@ function AuthenticatedApp({
   const passMaintenance = useCaptchaPassMaintenance({
     api,
     authenticated: session?.loggedIn === true,
+    paused: backgroundPollingPaused,
     describeError,
   });
 
@@ -395,6 +409,7 @@ function AuthenticatedApp({
         townApi={townApi}
         resolveCaptcha={waitForCaptchaResolution}
         passMaintenance={passMaintenance}
+        pollingPaused={backgroundPollingPaused}
     />
   );
 

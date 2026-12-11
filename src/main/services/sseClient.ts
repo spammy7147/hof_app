@@ -21,6 +21,7 @@ export type SseSubscription = {
 /** Bearer 인증처럼 플랫폼 SSE 구현에 전달할 연결 옵션이다. */
 export type SseConnectionOptions = {
   headers?: Record<string, string>;
+  credentials?: RequestCredentials;
 };
 
 /**
