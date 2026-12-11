@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { HofCharacter } from '../../main/types/api';
-import { serveScenarioBackend } from './backendStub';
-import { App, application, backHandler, DeviceFile, installer, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
+import { serveScenarioBackend, type ScenarioBackendOptions } from './backendStub';
+import { App, api, application, backHandler, DeviceFile, installer, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 afterEach(async () => {
   await resetNativeAppState();
@@ -521,14 +521,271 @@ it('필수 업데이트 버튼을 연달아 눌러도 APK 다운로드와 설치
   await ui.waitFor(() => assert.equal(exit.mock.callCount(), 1));
 });
 
-function serveRequiredUpdate(t: TestContext) {
+it('로그인 API가 401로 거절하면 오류를 표시하고 토큰을 저장하지 않은 채 로그인 화면에 머문다', async (t) => {
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/auth/login') {
+        return Response.json(
+          { code: 'AUTH_INVALID_CREDENTIALS', message: '아이디 또는 비밀번호가 올바르지 않습니다.' },
+          { status: 401 },
+        );
+      }
+    },
+  });
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  await user.type(await ui.screen.findByPlaceholderText('HOF ID'), 'wrong-user');
+  await user.type(ui.screen.getByPlaceholderText('비밀번호'), 'wrong-password');
+  await user.press(ui.screen.getByRole('button', { name: '로그인' }));
+
+  assert.ok(await ui.screen.findByText('아이디 또는 비밀번호가 올바르지 않습니다.'));
+  assert.ok(ui.screen.getByRole('button', { name: '로그인' }));
+  assert.equal(ui.screen.queryByText('시나리오 계정'), null);
+  assert.equal(await refreshTokenStorage.load(), null);
+  assert.equal(api.getAccessToken(), null);
+  assert.deepEqual(writes, [
+    { method: 'POST', path: '/api/auth/login', body: { loginId: 'wrong-user', password: 'wrong-password', clientType: 'NATIVE' } },
+  ]);
+});
+
+it('저장된 세션 갱신이 401 AUTH_TOKEN_INVALID로 거절되면 로컬 세션을 정리하고 로그인 화면으로 돌아간다', async (t) => {
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/auth/refresh') {
+        return Response.json(
+          { code: 'AUTH_TOKEN_INVALID', message: '만료된 세션입니다.' },
+          { status: 401 },
+        );
+      }
+    },
+  });
+  await refreshTokenStorage.save('expired-session');
+
+  await ui.render(React.createElement(App));
+
+  assert.ok(await ui.screen.findByRole('button', { name: '로그인' }));
+  assert.equal(ui.screen.queryByText('시나리오 계정'), null);
+  assert.equal(await refreshTokenStorage.load(), null);
+  assert.equal(api.getAccessToken(), null);
+  assert.deepEqual(writes, [
+    { method: 'POST', path: '/api/auth/refresh', body: { refreshToken: 'expired-session' } },
+  ]);
+});
+
+it('세션 갱신이 일시적 503이나 네트워크 오류로 실패하면 복구 대기 오버레이를 표시하고 재시도 시 홈으로 복구한다', async (t) => {
+  let refreshAttempts = 0;
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (method !== 'POST' || path !== '/api/auth/refresh') return;
+      refreshAttempts += 1;
+      if (refreshAttempts === 1) {
+        return Response.json(
+          { message: '서버를 점검 중입니다.' },
+          { status: 503, headers: { 'Retry-After': '60' } },
+        );
+      }
+      if (refreshAttempts === 2) {
+        throw new TypeError('fetch failed');
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  assert.ok(await ui.screen.findByLabelText('로그인 상태 복구 중'));
+  assert.ok(ui.screen.getByText(/서버를 점검 중입니다\./));
+  assert.equal(await refreshTokenStorage.load(), 'stored-session');
+
+  await user.press(ui.screen.getByRole('button', { name: '지금 다시 시도' }));
+  assert.ok(await ui.screen.findByText(/서비스에 연결할 수 없습니다\. 잠시 후 다시 시도해주세요\./));
+  assert.equal(ui.screen.queryByText(/fetch failed/i), null);
+  assert.equal(await refreshTokenStorage.load(), 'stored-session');
+
+  await user.press(ui.screen.getByRole('button', { name: '지금 다시 시도' }));
+  assert.ok(await ui.screen.findByText('시나리오 계정'));
+  assert.equal(ui.screen.queryByLabelText('로그인 상태 복구 중'), null);
+  assert.equal(await refreshTokenStorage.load(), 'scenario-refresh');
+  assert.deepEqual(writes.map(({ path }) => path), [
+    '/api/auth/refresh',
+    '/api/auth/refresh',
+    '/api/auth/refresh',
+  ]);
+});
+
+it('원격 로그아웃이 실패하면 보류 로그아웃을 유지하고 후속 세션 복구에서 원격 로그아웃을 마무리한다', async (t) => {
+  let logoutAttempts = 0;
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/auth/logout') {
+        logoutAttempts += 1;
+        if (logoutAttempts === 1) {
+          return Response.json(
+            { message: '로그아웃 서버에 연결할 수 없습니다.' },
+            { status: 503, headers: { 'Retry-After': '60' } },
+          );
+        }
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  assert.ok(await ui.screen.findByText('시나리오 계정'));
+
+  await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
+  await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+
+  assert.ok(await ui.screen.findByLabelText('로그인 상태 복구 중'));
+  assert.ok(ui.screen.getByText(/로그아웃 서버에 연결할 수 없습니다\./));
+  assert.equal(await refreshTokenStorage.load(), null);
+  assert.equal(api.getAccessToken(), null);
+  assert.equal(await refreshTokenStorage.loadPendingLogout?.(), 'scenario-refresh');
+
+  await ui.screen.unmount();
+  await ui.render(React.createElement(App));
+
+  assert.ok(await ui.screen.findByRole('button', { name: '로그인' }));
+  assert.equal(await refreshTokenStorage.loadPendingLogout?.(), null);
+  assert.equal(await refreshTokenStorage.load(), null);
+  assert.deepEqual(writes, [
+    { method: 'POST', path: '/api/auth/refresh', body: { refreshToken: 'stored-session' } },
+    { method: 'POST', path: '/api/auth/logout', body: { refreshToken: 'scenario-refresh' } },
+    { method: 'POST', path: '/api/auth/logout', body: { refreshToken: 'scenario-refresh' } },
+  ]);
+});
+
+it('자동화 일시정지 요청이 409 충돌로 거절되면 오류를 표시하되 실행 중 상태를 유지한다', async (t) => {
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/automation/unified/pause') {
+        return Response.json(
+          { code: 'AUTOMATION_STATE_CONFLICT', message: '다른 요청이 자동화 상태를 변경 중입니다.' },
+          { status: 409 },
+        );
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  await user.press(await ui.screen.findByRole('button', { name: '실행' }));
+  assert.ok(await ui.screen.findByText('실행 중'));
+
+  await user.press(ui.screen.getByRole('button', { name: '일시정지' }));
+
+  assert.ok(await ui.screen.findByText('다른 요청이 자동화 상태를 변경 중입니다.'));
+  assert.ok(ui.screen.getByText('실행 중'));
+  assert.ok(ui.screen.getByRole('button', { name: '일시정지', disabled: false }));
+  assert.ok(ui.screen.getByRole('button', { name: '정지', disabled: false }));
+  assert.equal(ui.screen.queryByRole('button', { name: '실행' }), null);
+  assert.deepEqual(writes.map(({ path }) => path), [
+    '/api/auth/refresh',
+    '/api/automation/unified/start',
+    '/api/automation/unified/pause',
+  ]);
+});
+
+it('자동화 정지 요청이 서버 오류로 실패하면 오류를 표시하되 실행 중 상태를 유지한다', async (t) => {
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/automation/unified/stop') {
+        return Response.json(
+          { message: '자동화 정지 처리 중 서버 오류가 발생했습니다.' },
+          { status: 500 },
+        );
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  await user.press(await ui.screen.findByRole('button', { name: '실행' }));
+  assert.ok(await ui.screen.findByText('실행 중'));
+
+  await user.press(ui.screen.getByRole('button', { name: '정지' }));
+
+  assert.ok(await ui.screen.findByText('자동화 정지 처리 중 서버 오류가 발생했습니다.'));
+  assert.ok(ui.screen.getByText('실행 중'));
+  assert.equal(ui.screen.queryByText('중지됨'), null);
+  assert.ok(ui.screen.getByRole('button', { name: '정지', disabled: false }));
+  assert.deepEqual(writes.map(({ path }) => path), [
+    '/api/auth/refresh',
+    '/api/automation/unified/start',
+    '/api/automation/unified/stop',
+  ]);
+});
+
+it('Android 필수 업데이트 버전 조회가 실패하면 다시 확인 버튼으로 재시도해 업데이트 화면을 연다', async (t) => {
+  let versionCheckAttempts = 0;
+  const { versionChecks, writes } = serveRequiredUpdate(t, {
+    respond: ({ method, path }) => {
+      if (method === 'GET' && path === '/api/app-releases/android/latest') {
+        versionCheckAttempts += 1;
+        if (versionCheckAttempts === 1) {
+          return Response.json({ message: '릴리스 정보를 불러올 수 없습니다.' }, { status: 503 });
+        }
+      }
+    },
+  });
+  const exit = t.mock.method(backHandler, 'exitApp');
+
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  assert.ok(await ui.screen.findByRole('header', { name: '버전 확인 필요' }));
+  assert.ok(ui.screen.getByText('최신 버전을 확인하지 못했습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.'));
+  assert.equal(ui.screen.queryByRole('button', { name: '로그인' }), null);
+  assert.equal(exit.mock.callCount(), 0);
+
+  await user.press(ui.screen.getByRole('button', { name: '다시 확인' }));
+
+  assert.ok(await ui.screen.findByRole('header', { name: '필수 업데이트' }));
+  assert.ok(ui.screen.getByText(/새 버전 1\.0\.47/));
+  assert.ok(ui.screen.getByRole('button', { name: '업데이트' }));
+  assert.equal(ui.screen.queryByRole('button', { name: '로그인' }), null);
+  assert.equal(versionCheckAttempts, 2);
+  assert.deepEqual(versionChecks, [46]);
+  assert.deepEqual(writes, []);
+});
+
+it('Android 필수 APK 다운로드가 HTTP 오류로 실패하면 부분 캐시 파일을 삭제하고 앱을 종료하지 않는다', async (t) => {
+  serveRequiredUpdate(t);
+  const download = t.mock.method(DeviceFile, 'downloadFileAsync', async (_url: string, apk: DeviceFile) => {
+    apk.create();
+    throw new Error('Unable to download file: HTTP 503');
+  });
+  const open = t.mock.method(installer, 'startActivityAsync');
+  const exit = t.mock.method(backHandler, 'exitApp');
+
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('button', { name: '업데이트' }));
+
+  assert.ok(await ui.screen.findByRole('alert'));
+  assert.ok(ui.screen.getByText('업데이트 파일을 내려받지 못했습니다.'));
+  assert.ok(ui.screen.getByRole('header', { name: '필수 업데이트' }));
+  assert.ok(ui.screen.getByText(/새 버전 1\.0\.47/));
+  assert.ok(ui.screen.getByRole('button', { name: '다시 시도', disabled: false }));
+  assert.equal(ui.screen.queryByRole('button', { name: '로그인' }), null);
+  assert.equal(download.mock.calls[0].arguments[1].exists, false);
+  assert.equal(open.mock.callCount(), 0);
+  assert.equal(exit.mock.callCount(), 0);
+});
+
+function serveRequiredUpdate(t: TestContext, options: ScenarioBackendOptions = {}) {
   const previousEnv = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'production';
   t.after(() => {
     if (previousEnv === undefined) Reflect.deleteProperty(process.env, 'NODE_ENV');
     else process.env.NODE_ENV = previousEnv;
   });
-  return serveScenarioBackend(t, { versionCode: 47 });
+  process.env.NODE_ENV = 'production';
+  return serveScenarioBackend(t, { versionCode: 47, ...options });
 }
 
 function rosterStatusFixture(committedAt = '2060-01-01T00:00:00.000020Z') {
