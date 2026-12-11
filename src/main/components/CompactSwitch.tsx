@@ -20,7 +20,7 @@ export function CompactSwitch({
 }: CompactSwitchProps) {
   const resolvedTrackColor = {
     false: trackColor?.false ?? theme.colors.borderDefault,
-    true: trackColor?.true ?? theme.colors.primary,
+    true: trackColor?.true ?? theme.colors.primaryFill,
   };
   const resolvedThumbColor = thumbColor ?? (value ? theme.colors.primaryInk : theme.colors.textMuted);
 

@@ -1,11 +1,17 @@
 import { Fragment, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, History, Pause, Play, Settings, Square } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  ChevronRight,
+  Pause,
+  Play,
+} from 'lucide-react-native';
 
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatAdventureDailyRefresh } from '../../../domain/adventureMapAutomation';
 import { formatCompactTimestamp } from '../../../domain/compactTime';
+import type { MainTabId } from '../../../domain/mainTabs';
 import { AUTOMATION_TYPE_METADATA, automationEntryDisplayName } from '../../../domain/typedAutomation';
 import { theme } from '../../../styles/theme';
 import type {
@@ -24,6 +30,9 @@ type Props = {
   onOpenModule: (entryId: number) => void;
   onOpenCaptcha: () => void;
   onOpenHistory?: () => void;
+  onNavigateTab?: (tabId: MainTabId) => void;
+  characterCount?: number;
+  battleCategoryCount?: number;
   nowMs?: number;
 };
 
@@ -48,7 +57,7 @@ function retryDelay(nextAttemptAt: string | null, nowMs = Date.now()): string {
   return remainingSeconds < 60 ? `${remainingSeconds}초 후` : `${Math.ceil(remainingSeconds / 60)}분 후`;
 }
 
-/** Typed automation aggregate만 사용해 실행/중지/설정 상태를 한 화면에 분리해 표시한다. */
+/** 자동화 실행 제어·경고 배너·수동 조작 허브 바로가기·우선순위 목록을 한 화면에 통합해 표시한다. */
 export function UnifiedAutomationDashboard({
   aggregate,
   busy,
@@ -57,6 +66,9 @@ export function UnifiedAutomationDashboard({
   onOpenModule,
   onOpenCaptcha,
   onOpenHistory,
+  onNavigateTab,
+  characterCount,
+  battleCategoryCount,
   nowMs,
 }: Props) {
   const [warningsExpanded, setWarningsExpanded] = useState(false);
@@ -77,6 +89,7 @@ export function UnifiedAutomationDashboard({
   const warnings = [...new Set(runtime.warnings)];
   const warningCount = warnings.length;
   const effectiveNow = nowMs ?? Date.now();
+  const hasPreparationFailures = running && (runtime.preparationFailures?.length ?? 0) > 0;
 
   return (
     <View style={styles.stack}>
@@ -90,21 +103,33 @@ export function UnifiedAutomationDashboard({
         <View style={styles.heroHeader}>
           <View
             style={[
-              styles.statusDot,
-              !running && styles.idleDot,
-              hasWarningState && styles.warningDot,
-              networkRetry && styles.dangerDot,
-            ]}
-          />
-          <Text
-            style={[
-              styles.statusLabel,
-              !running && styles.idleStatusLabel,
-              hasWarningState && styles.warningStatusLabel,
-              networkRetry && styles.dangerText,
+              styles.statusPill,
+              !running && styles.idlePill,
+              hasWarningState && styles.warningPill,
+              networkRetry && styles.dangerPill,
             ]}
           >
-            {statusLabel(aggregate)}
+            <View
+              style={[
+                styles.statusDot,
+                !running && styles.idleDot,
+                hasWarningState && styles.warningDot,
+                networkRetry && styles.dangerDot,
+              ]}
+            />
+            <Text
+              style={[
+                styles.statusLabel,
+                !running && styles.idleStatusLabel,
+                hasWarningState && styles.warningStatusLabel,
+                networkRetry && styles.dangerText,
+              ]}
+            >
+              {statusLabel(aggregate)}
+            </Text>
+          </View>
+          <Text numberOfLines={1} style={styles.refreshMeta}>
+            모험맵 {formatAdventureDailyRefresh(runtime.dailyRefresh).replace(/^오늘 /, '')}
           </Text>
         </View>
 
@@ -139,13 +164,10 @@ export function UnifiedAutomationDashboard({
         ) : waitingForWork ? (
           <Text style={styles.stopTitle}>현재 진행할 작업이 없습니다. 실행 가능한 작업이 생기면 자동으로 계속합니다.</Text>
         ) : (
-          <>
-            <Text style={styles.currentLabel}>현재 작업</Text>
-            <CurrentAction current={current} />
-          </>
+          <CurrentAction current={current} />
         )}
 
-        {running && runtime.preparationFailures && runtime.preparationFailures.length > 0 ? (
+        {hasPreparationFailures && runtime.preparationFailures ? (
           <View style={styles.warningBlock}>
             {runtime.preparationFailures.map((failure, index) => {
               const entry = aggregate.entries.find((item) => item.id === failure.entryId);
@@ -169,149 +191,219 @@ export function UnifiedAutomationDashboard({
           </View>
         ) : null}
 
-        <View style={styles.runtimeMeta}>
-          <Text style={styles.metaText}>오늘 모험맵 {formatAdventureDailyRefresh(runtime.dailyRefresh).replace(/^오늘 /, '')}</Text>
-          {warningCount > 0 ? (
-            <>
-              <Pressable
-                accessibilityHint="경고 원인과 관련 자동화 설정을 확인합니다"
-                accessibilityLabel={`설정 경고 ${warningCount}개, ${warningsExpanded ? '접기' : '자세히 보기'}`}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: warningsExpanded }}
-                onPress={() => setWarningsExpanded((expanded) => !expanded)}
-                style={({ pressed }) => [styles.warningToggle, pressed && styles.pressed]}
-              >
-                <Text style={styles.warningText}>설정 경고 {warningCount}개</Text>
-                <Text style={styles.warningToggleHint}>{warningsExpanded ? '접기' : '자세히 보기'}</Text>
-                <ChevronRight
-                  color={theme.colors.warning}
-                  size={15}
-                  style={warningsExpanded ? styles.warningChevronExpanded : undefined}
-                />
-              </Pressable>
-              {warningsExpanded ? (
-                <View style={styles.warningBlock}>
-                  {warnings.map((warning, index) => (
-                    <Fragment key={warning}>
-                      {index > 0 ? <CardDivider /> : null}
-                      <WarningRow
-                        entries={aggregate.entries.filter((entry) => entry.warnings.includes(warning))}
-                        allEntries={aggregate.entries}
-                        onOpenModule={onOpenModule}
-                        onOpenSettings={onOpenSettings}
-                        warning={warning}
-                      />
-                    </Fragment>
-                  ))}
-                </View>
-              ) : null}
-            </>
+        <View style={styles.actionRow}>
+          {runtime.lifecycle === 'STOPPED' ? (
+            <PrimaryButton
+              disabled={busy}
+              icon={<Play color={theme.colors.primaryInk} size={15} />}
+              label="실행"
+              onPress={() => onChangeState('start')}
+              size="compact"
+              style={styles.actionButton}
+              variant="primary"
+            />
           ) : null}
-        </View>
-        {running && current != null ? <Text style={styles.reevaluate}>현재 행동이 끝나면 전체 우선순위를 다시 확인합니다.</Text> : null}
-      </SectionCard>
-
-      <View style={styles.actionRow}>
-        {runtime.lifecycle === 'STOPPED' ? (
+          {runtime.lifecycle === 'RUNNING' ? (
+            <PrimaryButton
+              disabled={busy}
+              icon={<Pause color={theme.colors.primaryInk} size={15} />}
+              label="일시정지"
+              onPress={() => onChangeState('pause')}
+              size="compact"
+              style={styles.actionButton}
+              variant="primary"
+            />
+          ) : null}
+          {runtime.lifecycle === 'DRAINING' ? (
+            <PrimaryButton
+              accessibilityLabel="일시정지 대기"
+              disabled
+              icon={<Pause color={theme.colors.primaryInk} size={15} />}
+              label="대기 중"
+              onPress={() => undefined}
+              size="compact"
+              style={styles.actionButton}
+              variant="primary"
+            />
+          ) : null}
+          {paused ? (
+            <PrimaryButton
+              disabled={busy}
+              icon={<Play color={theme.colors.primaryInk} size={15} />}
+              label="실행"
+              onPress={() => onChangeState('resume')}
+              size="compact"
+              style={styles.actionButton}
+              variant="primary"
+            />
+          ) : null}
+          {running || paused ? (
+            <PrimaryButton
+              disabled={busy}
+              label="정지"
+              onPress={() => onChangeState('stop')}
+              size="compact"
+              style={styles.actionButton}
+              variant="secondary"
+            />
+          ) : null}
           <PrimaryButton
             disabled={busy}
-            icon={<Play color={theme.colors.primaryInk} size={15} />}
-            label="실행"
-            onPress={() => onChangeState('start')}
-            size="compact"
-            style={styles.actionButton}
-            variant="primary"
-          />
-        ) : null}
-        {runtime.lifecycle === 'RUNNING' ? (
-          <PrimaryButton
-            disabled={busy}
-            icon={<Pause color={theme.colors.primaryInk} size={15} />}
-            label="일시정지"
-            onPress={() => onChangeState('pause')}
-            size="compact"
-            style={styles.actionButton}
-            variant="primary"
-          />
-        ) : null}
-        {runtime.lifecycle === 'DRAINING' ? (
-          <PrimaryButton
-            accessibilityLabel="일시정지 대기"
-            disabled
-            icon={<Pause color={theme.colors.primaryInk} size={15} />}
-            label="대기 중"
-            onPress={() => undefined}
-            size="compact"
-            style={styles.actionButton}
-            variant="primary"
-          />
-        ) : null}
-        {paused ? (
-          <PrimaryButton
-            disabled={busy}
-            icon={<Play color={theme.colors.primaryInk} size={15} />}
-            label="실행"
-            onPress={() => onChangeState('resume')}
-            size="compact"
-            style={styles.actionButton}
-            variant="primary"
-          />
-        ) : null}
-        {running || paused ? (
-          <PrimaryButton
-            disabled={busy}
-            icon={<Square color={theme.colors.text} size={14} />}
-            label="정지"
-            onPress={() => onChangeState('stop')}
+            label="설정"
+            onPress={onOpenSettings}
             size="compact"
             style={styles.actionButton}
             variant="secondary"
           />
+          <PrimaryButton
+            disabled={busy}
+            label="기록"
+            onPress={onOpenHistory ?? (() => undefined)}
+            size="compact"
+            style={styles.actionButton}
+            variant="secondary"
+          />
+        </View>
+
+        {running || paused ? (
+          <Text style={styles.controlHint}>
+            {running && current != null
+              ? '현재 행동 완료 후 우선순위를 다시 확인합니다 · 일시정지는 현 행동 후 멈춤'
+              : '일시정지는 현재 행동을 마친 뒤 멈추고, 정지는 대기·실행 작업을 즉시 비웁니다.'}
+          </Text>
         ) : null}
-        <PrimaryButton
-          disabled={busy}
-          icon={<Settings color={theme.colors.text} size={15} />}
-          label="설정"
-          onPress={onOpenSettings}
-          size="compact"
-          style={styles.actionButton}
-          variant="secondary"
-        />
-        <PrimaryButton
-          disabled={busy}
-          icon={<History color={theme.colors.text} size={15} />}
-          label="기록"
-          onPress={onOpenHistory ?? (() => undefined)}
-          size="compact"
-          style={styles.actionButton}
-          variant="secondary"
-        />
-      </View>
-      {running || paused ? (
-        <Text style={styles.controlHint}>
-          일시정지는 현재 실행 중인 행동을 마친 뒤 멈추고, 정지는 대기·실행 작업을 즉시 비웁니다.
-        </Text>
+      </SectionCard>
+
+      {warningCount > 0 ? (
+        <View style={styles.warningCard}>
+          <Pressable
+            accessibilityHint="경고 원인과 관련 자동화 설정을 확인합니다"
+            accessibilityLabel={`설정 경고 ${warningCount}개, ${warningsExpanded ? '접기' : '자세히 보기'}`}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: warningsExpanded }}
+            onPress={() => setWarningsExpanded((expanded) => !expanded)}
+            style={({ pressed }) => [styles.warningToggle, pressed && styles.pressed]}
+          >
+            <AlertTriangle color={theme.colors.warning} size={16} strokeWidth={2} />
+            <Text style={styles.warningText}>설정 경고 {warningCount}개</Text>
+            <Text style={styles.warningToggleHint}>{warningsExpanded ? '접기' : '자세히 보기'}</Text>
+            <ChevronRight
+              color={theme.colors.warning}
+              size={15}
+              style={warningsExpanded ? styles.warningChevronExpanded : undefined}
+            />
+          </Pressable>
+          {warningsExpanded ? (
+            <View style={styles.warningList}>
+              {warnings.map((warning, index) => (
+                <Fragment key={warning}>
+                  {index > 0 ? <CardDivider /> : null}
+                  <WarningRow
+                    entries={aggregate.entries.filter((entry) => entry.warnings.includes(warning))}
+                    allEntries={aggregate.entries}
+                    onOpenModule={onOpenModule}
+                    onOpenSettings={onOpenSettings}
+                    warning={warning}
+                  />
+                </Fragment>
+              ))}
+            </View>
+          ) : null}
+        </View>
       ) : null}
 
-      <SectionCard padded={false} title="자동화 구성">
+      {onNavigateTab ? (
+        <View accessibilityLabel="수동 조작 바로가기" style={styles.quickGrid}>
+          <QuickHubTile
+            title="수동 전투"
+            subtitle={battleCategoryCount != null && battleCategoryCount > 0 ? `${battleCategoryCount}개 분류` : '맵 선택·실행'}
+            accessibilityLabel="수동 전투 탭으로 이동"
+            onPress={() => onNavigateTab('battle')}
+          />
+          <QuickHubTile
+            title="캐릭터·프리셋"
+            subtitle={characterCount != null && characterCount > 0 ? `활성 ${characterCount}명` : '스탯·장비·패턴'}
+            accessibilityLabel="캐릭터 및 프리셋 탭으로 이동"
+            onPress={() => onNavigateTab('characters')}
+          />
+          <QuickHubTile
+            title="마을 시설"
+            subtitle="상점·경매·낚시·제작"
+            accessibilityLabel="마을 시설 탭으로 이동"
+            onPress={() => onNavigateTab('town')}
+          />
+          <QuickHubTile
+            title="전투 로그"
+            subtitle="펀드 통계·상세 기록"
+            accessibilityLabel="데이터 및 전투 로그 탭으로 이동"
+            onPress={() => onNavigateTab('data')}
+          />
+        </View>
+      ) : null}
+
+      <SectionCard
+        padded={false}
+        right={aggregate.entries.length > 0 ? (
+          <Text style={styles.entryCountMeta}>{aggregate.entries.length}개</Text>
+        ) : undefined}
+        title="자동화 우선순위"
+      >
         {aggregate.entries.length === 0 ? (
           <Text style={styles.emptyText}>자동화 구성을 추가해 주세요.</Text>
         ) : (
           <View style={styles.entryList}>
-            {aggregate.entries.map((entry, index) => (
-              <Fragment key={entry.id}>
-                {index > 0 ? <CardDivider /> : null}
-                <EntryRow
-                  entry={entry}
-                  label={automationEntryDisplayName(entry, aggregate.entries)}
-                  onPress={() => onOpenModule(entry.id)}
-                />
-              </Fragment>
-            ))}
+            {aggregate.entries.map((entry, index) => {
+              const label = automationEntryDisplayName(entry, aggregate.entries);
+              const sameTypeCount = aggregate.entries.filter((candidate) => candidate.type === entry.type).length;
+              const isCurrentEntry = running && current != null && current.source === entry.type && (
+                current.entryDisplayName != null
+                  ? current.entryDisplayName === label || current.entryDisplayName === entry.displayName
+                  : sameTypeCount === 1
+              );
+              return (
+                <Fragment key={entry.id}>
+                  {index > 0 ? <CardDivider /> : null}
+                  <EntryRow
+                    active={isCurrentEntry}
+                    entry={entry}
+                    index={index}
+                    label={label}
+                    onPress={() => onOpenModule(entry.id)}
+                  />
+                </Fragment>
+              );
+            })}
           </View>
         )}
       </SectionCard>
     </View>
+  );
+}
+
+function QuickHubTile({
+  title,
+  subtitle,
+  accessibilityLabel,
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  accessibilityLabel: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.quickTile, pressed && styles.quickTilePressed]}
+    >
+      <View style={styles.quickCopy}>
+        <Text numberOfLines={2} style={styles.quickTitle}>{title}</Text>
+        <Text numberOfLines={2} style={styles.quickSubtitle}>{subtitle}</Text>
+      </View>
+      <ChevronRight color={theme.colors.textMuted} size={15} strokeWidth={1.75} />
+    </Pressable>
   );
 }
 
@@ -394,7 +486,28 @@ function automationTypeLabel(type: AutomationType): string {
   return AUTOMATION_TYPE_METADATA[type].label;
 }
 
-function EntryRow({ entry, label, onPress }: { entry: TypedAutomationEntryResponse; label: string; onPress: () => void }) {
+function EntryRow({
+  active,
+  entry,
+  index,
+  label,
+  onPress,
+}: {
+  active: boolean;
+  entry: TypedAutomationEntryResponse;
+  index: number;
+  label: string;
+  onPress: () => void;
+}) {
+  const hasWarning = entry.enabled && !entry.ready;
+  const pillLabel = active
+    ? '진행 중'
+    : !entry.enabled
+      ? '꺼짐'
+      : hasWarning
+        ? '경고'
+        : '대기';
+
   return (
     <Pressable
       accessibilityLabel={`${label} 설정 열기`}
@@ -402,14 +515,33 @@ function EntryRow({ entry, label, onPress }: { entry: TypedAutomationEntryRespon
       onPress={onPress}
       style={({ pressed }) => [styles.summaryRow, pressed && styles.summaryRowPressed]}
     >
-      <View style={[styles.moduleDot, !entry.enabled && styles.moduleDotOff]} />
+      <Text style={styles.entryIndex}>{index + 1}.</Text>
       <View style={styles.summaryCopy}>
-        <Text style={styles.summaryTitle}>{label}</Text>
-        <Text style={entry.ready ? styles.summaryDetail : styles.warningDetail}>
+        <Text numberOfLines={1} style={styles.summaryTitle}>{label}</Text>
+        <Text numberOfLines={2} style={entry.ready ? styles.summaryDetail : styles.warningDetail}>
           {entrySummary(entry)}
         </Text>
       </View>
-      <ChevronRight color={theme.colors.textMuted} size={16} />
+      <View
+        style={[
+          styles.rowPill,
+          active && styles.rowPillActive,
+          hasWarning && styles.rowPillWarning,
+          !entry.enabled && styles.rowPillOff,
+        ]}
+      >
+        <Text
+          style={[
+            styles.rowPillText,
+            active && styles.rowPillTextActive,
+            hasWarning && styles.rowPillTextWarning,
+            !entry.enabled && styles.rowPillTextOff,
+          ]}
+        >
+          {pillLabel}
+        </Text>
+      </View>
+      <ChevronRight color={theme.colors.textMuted} size={15} />
     </Pressable>
   );
 }
@@ -466,48 +598,68 @@ function entrySummary(entry: TypedAutomationEntryResponse): string {
 
 const styles = StyleSheet.create({
   stack: { gap: theme.layout.sectionGap },
-  hero: { gap: theme.spacing.sm },
-  warningHero: { borderColor: theme.colors.warning },
+  hero: { gap: theme.spacing.md },
+  warningHero: { borderColor: theme.colors.warningBorder },
   dangerHero: { borderColor: theme.colors.danger },
-  heroHeader: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  statusDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 8, width: 8 },
+  heroHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+  },
+  statusPill: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.successSoft,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.xs,
+  },
+  idlePill: { backgroundColor: theme.colors.surfaceAlt },
+  warningPill: { backgroundColor: theme.colors.warningSoft },
+  dangerPill: { backgroundColor: theme.colors.dangerSoft },
+  statusDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 7, width: 7 },
   idleDot: { backgroundColor: theme.colors.textMuted },
   dangerDot: { backgroundColor: theme.colors.danger },
   warningDot: { backgroundColor: theme.colors.warning },
   statusLabel: {
     color: theme.colors.success,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.semibold,
   },
   idleStatusLabel: { color: theme.colors.textSecondary },
   warningStatusLabel: { color: theme.colors.warning },
   dangerText: { color: theme.colors.danger },
+  refreshMeta: {
+    color: theme.colors.textMuted,
+    flexShrink: 1,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
   warningText: {
     color: theme.colors.warning,
-    fontSize: theme.fontSize.caption,
-    lineHeight: theme.lineHeight.caption,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.semibold,
     fontVariant: ['tabular-nums'],
-  },
-  currentLabel: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.caption,
-    lineHeight: theme.lineHeight.caption,
-    fontWeight: theme.fontWeight.medium,
   },
   currentAction: { gap: theme.spacing.xs },
   currentGroup: {
     color: theme.colors.primary,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
-    fontWeight: theme.fontWeight.medium,
+    fontWeight: theme.fontWeight.semibold,
   },
   actionLabel: {
     color: theme.colors.text,
     fontSize: theme.fontSize.section,
     lineHeight: theme.lineHeight.section,
-    fontWeight: theme.fontWeight.semibold,
+    fontWeight: theme.fontWeight.bold,
   },
   currentTitle: {
     color: theme.colors.text,
@@ -541,12 +693,6 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.regular,
   },
-  runtimeMeta: {
-    borderTopColor: theme.colors.borderSubtle,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: theme.spacing.xs,
-    paddingTop: theme.spacing.md,
-  },
   metaText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
@@ -554,22 +700,35 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.regular,
     fontVariant: ['tabular-nums'],
   },
+  warningCard: {
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.warningBorder,
+    borderRadius: theme.radius.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
   warningToggle: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: theme.spacing.xs,
+    gap: theme.spacing.sm,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.sm,
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
   },
   warningToggleHint: {
-    color: theme.colors.textMuted,
+    color: theme.colors.warning,
     flex: 1,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
-    fontWeight: theme.fontWeight.regular,
+    fontWeight: theme.fontWeight.medium,
     textAlign: 'right',
   },
   warningChevronExpanded: { transform: [{ rotate: '90deg' }] },
+  warningList: {
+    borderTopColor: theme.colors.warningBorder,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   warningBlock: {
     backgroundColor: theme.colors.warningSoft,
     borderRadius: theme.radius.md,
@@ -602,27 +761,69 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.regular,
   },
   warningAction: {
-    color: theme.colors.textMuted,
+    color: theme.colors.warning,
     fontSize: theme.fontSize.micro,
     lineHeight: theme.lineHeight.compact,
     fontWeight: theme.fontWeight.medium,
   },
-  reevaluate: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.caption,
-    lineHeight: theme.lineHeight.caption,
-    fontWeight: theme.fontWeight.regular,
-  },
   captchaButton: { marginTop: theme.spacing.xs },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm, width: '100%' },
-  actionButton: { flexGrow: 1, minWidth: 80, paddingHorizontal: theme.spacing.sm },
+  actionButton: { flexGrow: 1, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.md },
   controlHint: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.regular,
   },
+  quickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.md,
+  },
+  quickTile: {
+    flexGrow: 1,
+    flexBasis: '47%',
+    minWidth: 136,
+    minHeight: theme.control.primary,
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+  },
+  quickTilePressed: {
+    backgroundColor: theme.colors.surfacePressed,
+  },
+  quickCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: theme.spacing.xs,
+  },
+  quickTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  quickSubtitle: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
   pressed: { opacity: 0.78 },
+  entryCountMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
   entryList: {
     paddingHorizontal: theme.layout.cardPadding,
     paddingBottom: theme.spacing.sm,
@@ -644,8 +845,14 @@ const styles = StyleSheet.create({
     minWidth: theme.control.touch,
   },
   summaryRowPressed: { opacity: 0.78 },
-  moduleDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 8, width: 8 },
-  moduleDotOff: { backgroundColor: theme.colors.textDisabled },
+  entryIndex: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+    minWidth: 18,
+  },
   summaryCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
   summaryTitle: {
     color: theme.colors.text,
@@ -667,4 +874,23 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.medium,
     fontVariant: ['tabular-nums'],
   },
+  rowPill: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.xs,
+    flexShrink: 0,
+  },
+  rowPillActive: { backgroundColor: theme.colors.successSoft },
+  rowPillWarning: { backgroundColor: theme.colors.warningSoft },
+  rowPillOff: { backgroundColor: theme.colors.surfaceAlt },
+  rowPillText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  rowPillTextActive: { color: theme.colors.success },
+  rowPillTextWarning: { color: theme.colors.warning },
+  rowPillTextOff: { color: theme.colors.textMuted },
 });

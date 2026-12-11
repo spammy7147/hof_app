@@ -4,7 +4,9 @@ import { Info } from 'lucide-react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
 
 import type { BattleResource } from '../features/battle/useBattleResource';
+import type { CaptchaPassResource } from '../features/captcha/useCaptchaPassMaintenance';
 import type { AutomationPresetEditor } from '../domain/automationPresetEditor';
+import type { MainTabId } from '../domain/mainTabs';
 import { confirmPresetNavigation } from '../features/automation/confirmPresetNavigation';
 import type { UnifiedAutomationController } from '../domain/unifiedAutomationController';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
@@ -47,6 +49,10 @@ type HomeTabScreenProps = {
   onOpenAppSettings: () => void;
   onStatusObserved?: (status: HofObservedStatusResponse) => void;
   onDetailModeChange?: (active: boolean) => void;
+  onNavigateTab?: (tabId: MainTabId) => void;
+  characterCount?: number;
+  battleCategoryCount?: number;
+  passMaintenance?: CaptchaPassResource;
   townApi?: TownApi;
 };
 
@@ -71,6 +77,10 @@ export function HomeTabScreen({
   onOpenAppSettings,
   onStatusObserved,
   onDetailModeChange,
+  onNavigateTab,
+  characterCount,
+  battleCategoryCount,
+  passMaintenance,
   townApi,
 }: HomeTabScreenProps) {
   const {
@@ -118,13 +128,18 @@ export function HomeTabScreen({
   }, [authenticated, presetEditor, route]);
 
   useEffect(() => {
-    if (route !== 'settings' && route !== 'preset') return undefined;
+    if (route !== 'settings' && route !== 'preset' && route !== 'history') return undefined;
     const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
+      if (route === 'history') {
+        onDetailModeChange?.(false);
+        setRoute('dashboard');
+        return true;
+      }
       confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'));
       return true;
     });
     return () => subscription?.remove();
-  }, [presetEditor, route]);
+  }, [onDetailModeChange, presetEditor, route]);
 
   useEffect(() => {
     if (!presetState?.dirty || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
@@ -438,22 +453,16 @@ export function HomeTabScreen({
 
   const showPageHeader = route !== 'editor';
   const settingsPage = route === 'settings' || route === 'preset';
-  const pageTitle = route === 'dashboard'
-    ? '통합 자동화'
-    : presetEditor && route === 'settings'
-      ? '자동화 프리셋'
-      : '자동화 설정';
-  const pageSubtitle = route === 'dashboard'
-    ? '앱을 닫아도 서버에서 계속 진행돼요'
-    : route === 'settings' && presetEditor
-      ? '프리셋을 선택해 자동화를 설정하세요'
-      : '이 프리셋의 자동화 항목과 판단 순서를 설정해요';
-  const pageHeader = showPageHeader ? (
+  const pageTitle = presetEditor && route === 'settings'
+    ? '자동화 프리셋'
+    : '자동화 설정';
+  const pageSubtitle = route === 'settings' && presetEditor
+    ? '프리셋을 선택해 자동화를 설정하세요'
+    : '이 프리셋의 자동화 항목과 판단 순서를 설정해요';
+  const pageHeader = settingsPage ? (
     <ScreenHeader
       backAccessibilityLabel={route === 'preset' ? '프리셋 목록으로' : '통합 자동화로'}
-      onBack={settingsPage
-        ? () => confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'))
-        : undefined}
+      onBack={() => confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'))}
       right={(
         <Pressable
           accessibilityLabel="자동화 실행 규칙 보기"
@@ -464,70 +473,73 @@ export function HomeTabScreen({
           <Info color={rulesOpen ? theme.colors.primary : theme.colors.textMuted} size={20} strokeWidth={1.75} />
         </Pressable>
       )}
-      style={settingsPage ? styles.fixedHeader : undefined}
+      style={styles.fixedHeader}
       subtitle={pageSubtitle}
       title={pageTitle}
     />
   ) : null;
   return (
     <View style={styles.scroller}>
-    {settingsPage ? pageHeader : null}
-    <NestableScrollContainer
-      key={route}
-      contentContainerStyle={styles.container}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      onFocus={(event) => scrollFocusedInputIntoView(scrollRef.current, event.nativeEvent.target)}
-      ref={scrollRef}
-      style={styles.scroller}
-    >
       {route === 'dashboard' ? (
         <HomeStatusSummary
+          onOpenCaptcha={onOpenCaptcha}
           onOpenSettings={onOpenAppSettings}
+          onToggleRules={() => setRulesOpen((current) => !current)}
+          passMaintenance={passMaintenance}
+          rulesOpen={rulesOpen}
           status={aggregate?.hofStatus ?? status}
         />
-      ) : null}
+      ) : pageHeader}
+      <NestableScrollContainer
+        key={route}
+        contentContainerStyle={styles.container}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        onFocus={(event) => scrollFocusedInputIntoView(scrollRef.current, event.nativeEvent.target)}
+        ref={scrollRef}
+        style={styles.scroller}
+      >
+        {showPageHeader && rulesOpen ? (
+          <SectionCard style={styles.ruleBand} title="실행 규칙">
+            <Text style={styles.ruleText}>사용 중인 자동화 항목을 위에서부터 판단 순서대로 확인해요.</Text>
+            <Text style={styles.ruleText}>{editing && presetEditor ? '편집·전체 저장은 현재 실행에 영향을 주지 않아요. 전체 적용은 일시정지 후 진행해요.' : '현재 전투 중 설정을 바꾸면 다음 작업을 고를 때부터 적용돼요.'}</Text>
+            <Text style={styles.ruleText}>캡차 인증이 필요해요 상태에서는 인증 후 자동화를 이어가요.</Text>
+            <Text style={styles.ruleText}>전투에 사용할 파티를 선택해 주세요 상태에서는 해당 설정만 보완하면 돼요.</Text>
+          </SectionCard>
+        ) : null}
 
-      {!settingsPage ? pageHeader : null}
+        {message ? (
+          <View accessibilityRole="alert" style={styles.messageBanner}>
+            <Text style={styles.messageText}>{message}</Text>
+          </View>
+        ) : null}
+        {loading && !aggregate ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator color={theme.colors.primary} />
+            <Text style={styles.muted}>자동화 상태 확인 중</Text>
+          </View>
+        ) : null}
+        {!authenticated ? (
+          <View style={styles.messageBanner}>
+            <Text style={styles.messageText}>로그인 후 통합 자동화를 설정할 수 있어요.</Text>
+          </View>
+        ) : null}
 
-      {showPageHeader && rulesOpen ? (
-        <SectionCard style={styles.ruleBand} title="실행 규칙">
-          <Text style={styles.ruleText}>사용 중인 자동화 항목을 위에서부터 판단 순서대로 확인해요.</Text>
-          <Text style={styles.ruleText}>{editing && presetEditor ? '편집·전체 저장은 현재 실행에 영향을 주지 않아요. 전체 적용은 일시정지 후 진행해요.' : '현재 전투 중 설정을 바꾸면 다음 작업을 고를 때부터 적용돼요.'}</Text>
-          <Text style={styles.ruleText}>캡차 인증이 필요해요 상태에서는 인증 후 자동화를 이어가요.</Text>
-          <Text style={styles.ruleText}>전투에 사용할 파티를 선택해 주세요 상태에서는 해당 설정만 보완하면 돼요.</Text>
-        </SectionCard>
-      ) : null}
-
-      {message ? (
-        <View accessibilityRole="alert" style={styles.messageBanner}>
-          <Text style={styles.messageText}>{message}</Text>
-        </View>
-      ) : null}
-      {loading && !aggregate ? (
-        <View style={styles.loadingBox}>
-          <ActivityIndicator color={theme.colors.primary} />
-          <Text style={styles.muted}>자동화 상태 확인 중</Text>
-        </View>
-      ) : null}
-      {!authenticated ? (
-        <View style={styles.messageBanner}>
-          <Text style={styles.messageText}>로그인 후 통합 자동화를 설정할 수 있어요.</Text>
-        </View>
-      ) : null}
-
-      {aggregate && route === 'dashboard' ? (
-        <UnifiedAutomationDashboard
-          aggregate={aggregate}
-          busy={actionSaving}
-          onChangeState={(action) => { void automationController.changeState(action); }}
-          onOpenCaptcha={onOpenCaptcha}
-          onOpenModule={openModule}
-          onOpenSettings={() => setRoute('settings')}
-          onOpenHistory={() => { onDetailModeChange?.(true); setRoute('history'); }}
-        />
-      ) : null}
+        {aggregate && route === 'dashboard' ? (
+          <UnifiedAutomationDashboard
+            aggregate={aggregate}
+            battleCategoryCount={battleCategoryCount}
+            busy={actionSaving}
+            characterCount={characterCount}
+            onChangeState={(action) => { void automationController.changeState(action); }}
+            onNavigateTab={onNavigateTab}
+            onOpenCaptcha={onOpenCaptcha}
+            onOpenHistory={() => { onDetailModeChange?.(true); setRoute('history'); }}
+            onOpenModule={openModule}
+            onOpenSettings={() => setRoute('settings')}
+          />
+        ) : null}
 
       {route === 'settings' && presetEditor ? (
         <AutomationPresets editor={presetEditor} lifecycle={live.aggregate?.runtime.lifecycle ?? 'STOPPED'}

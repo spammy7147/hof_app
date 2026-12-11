@@ -137,11 +137,11 @@ const styles = StyleSheet.create({
 
 const variantContainerStyles = StyleSheet.create({
   primary: {
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryFill,
   },
   secondary: {
     backgroundColor: theme.colors.surfaceAlt,
-    borderColor: theme.colors.borderDefault,
+    borderColor: theme.colors.borderSubtle,
     borderWidth: 1,
   },
   ghost: {
@@ -153,7 +153,7 @@ const variantContainerStyles = StyleSheet.create({
     borderWidth: 1,
   },
   dangerSolid: {
-    backgroundColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerFill,
   },
 });
 

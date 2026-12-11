@@ -1,44 +1,47 @@
-/** Obsidian Guild Ledger 디자인 토큰 및 최대 밀도(D) 기준. 화면별 색상·글자·여백·반경·조작 높이는 이 토큰을 사용한다. */
+/** Standard Dark Operations Hub (Slate Pulse) 디자인 토큰 및 최대 밀도 기준. 화면별 색상·글자·여백·반경·조작 높이는 이 토큰을 사용한다. */
 export const theme = {
   colors: {
-    // Obsidian 4-tier surface ladder + pressed state
-    background: '#0B0D11',
-    header: '#11141A',
-    surface: '#161A22',
-    surfaceAlt: '#1E242F',
-    surfacePressed: '#262D3B',
+    // Cool dark-slate 4-tier surface ladder + pressed state
+    background: '#0F131A',
+    header: '#141923',
+    surface: '#181E28',
+    surfaceAlt: '#1F2633',
+    surfacePressed: '#283142',
 
     // Low-contrast hairline borders
     borderSubtle: 'rgba(255, 255, 255, 0.08)',
     border: 'rgba(255, 255, 255, 0.08)',
-    borderDefault: 'rgba(255, 255, 255, 0.13)',
+    borderDefault: 'rgba(255, 255, 255, 0.14)',
     borderStrong: 'rgba(255, 255, 255, 0.22)',
 
-    // 4-tier text luminance hierarchy
-    text: '#F2F4F8',
-    textSecondary: '#C4CBD6',
-    textMuted: '#8E97A6',
-    textDisabled: '#5D6573',
+    // 4-tier text luminance hierarchy (WCAG AA on all dark surfaces)
+    text: '#F3F4F6',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
+    textDisabled: '#64748B',
 
-    // Single primary accent (Guild Gold)
-    primary: '#E5B55C',
-    primaryPressed: '#CFA047',
-    primaryInk: '#12100B',
-    primarySoft: 'rgba(229, 181, 92, 0.14)',
-    primaryBorder: 'rgba(229, 181, 92, 0.38)',
+    // Signal Blue primary accent (text/icon on dark vs solid CTA fill)
+    primary: '#60A5FA',
+    primaryFill: '#2563EB',
+    primaryPressed: '#1D4ED8',
+    primaryInk: '#FFFFFF',
+    primarySoft: 'rgba(59, 130, 246, 0.16)',
+    primaryBorder: 'rgba(96, 165, 250, 0.40)',
 
     // Semantic status + soft background tints
-    success: '#5CCB98',
-    successSoft: 'rgba(92, 203, 152, 0.13)',
-    warning: '#E89B4C',
-    warningSoft: 'rgba(232, 155, 76, 0.14)',
-    danger: '#EF7272',
-    dangerSoft: 'rgba(239, 114, 114, 0.14)',
-    info: '#7BA4F0',
-    infoSoft: 'rgba(123, 164, 240, 0.13)',
+    success: '#34D399',
+    successSoft: 'rgba(52, 211, 153, 0.14)',
+    warning: '#FBBF24',
+    warningSoft: 'rgba(251, 191, 36, 0.14)',
+    warningBorder: 'rgba(251, 191, 36, 0.30)',
+    danger: '#F87171',
+    dangerFill: '#DC2626',
+    dangerSoft: 'rgba(248, 113, 113, 0.14)',
+    info: '#60A5FA',
+    infoSoft: 'rgba(96, 165, 250, 0.14)',
 
     // Single modal/sheet overlay scrim
-    overlay: 'rgba(5, 7, 10, 0.72)',
+    overlay: 'rgba(5, 8, 14, 0.72)',
 
     // Raw HOF HTML document surface
     webDocumentBg: '#FFFFFF',

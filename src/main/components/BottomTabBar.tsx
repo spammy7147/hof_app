@@ -1,5 +1,6 @@
 import { BarChart3, Home, LucideIcon, Store, Swords, UsersRound } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MAIN_TABS, MainTabId } from '../domain/mainTabs';
 import { theme } from '../styles/theme';
@@ -18,12 +19,13 @@ const tabIcons: Record<MainTabId, LucideIcon> = {
 };
 
 /**
- * 앱 하단의 고정 탭 바다.
+ * Material 3 필 인디케이터를 갖춘 앱 하단 고정 5탭 바다.
  */
 export function BottomTabBar({ activeTabId, onChangeTab }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
   return (
-    <View style={styles.container}>
-      <View style={styles.tabRow}>
+    <View style={[styles.container, { paddingBottom: insets.bottom }]}>
+      <View accessibilityRole="tablist" style={styles.tabRow}>
         {MAIN_TABS.map((tab) => {
           const Icon = tabIcons[tab.id];
           const active = tab.id === activeTabId;
@@ -36,13 +38,16 @@ export function BottomTabBar({ activeTabId, onChangeTab }: BottomTabBarProps) {
               onPress={() => onChangeTab(tab.id)}
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
-              <View style={[styles.activeIndicator, active && styles.activeIndicatorVisible]} />
-              <Icon
-                color={active ? theme.colors.primary : theme.colors.textMuted}
-                size={20}
-                strokeWidth={active ? 2.2 : 1.75}
-              />
-              <Text style={[styles.label, active && styles.activeLabel]}>{tab.label}</Text>
+              <View style={[styles.iconPill, active && styles.iconPillActive]}>
+                <Icon
+                  color={active ? theme.colors.primary : theme.colors.textMuted}
+                  size={19}
+                  strokeWidth={active ? 2.2 : 1.75}
+                />
+              </View>
+              <Text numberOfLines={1} style={[styles.label, active && styles.activeLabel]}>
+                {tab.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -56,7 +61,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.header,
-    paddingBottom: 0,
     paddingTop: 0,
   },
   tabRow: {
@@ -65,25 +69,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
   },
   tab: {
-    position: 'relative',
     width: '20%',
-    minHeight: theme.control.touch,
+    minHeight: theme.control.primary,
     minWidth: theme.control.touch,
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.xs,
     paddingVertical: theme.spacing.sm,
   },
-  activeIndicator: {
-    position: 'absolute',
-    top: 0,
-    width: 24,
-    height: 2,
+  iconPill: {
+    width: 44,
+    height: 24,
     borderRadius: theme.radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: 'transparent',
   },
-  activeIndicatorVisible: {
-    backgroundColor: theme.colors.primary,
+  iconPillActive: {
+    backgroundColor: theme.colors.primarySoft,
   },
   pressed: {
     backgroundColor: theme.colors.surfacePressed,

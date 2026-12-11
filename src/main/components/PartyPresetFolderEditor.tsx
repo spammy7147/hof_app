@@ -1024,7 +1024,7 @@ const styles = StyleSheet.create({
   },
   swipeDeleteAction: {
     alignItems: 'center',
-    backgroundColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerFill,
     justifyContent: 'center',
     width: 72,
     minHeight: theme.control.touch,

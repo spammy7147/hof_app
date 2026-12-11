@@ -3,6 +3,7 @@ import { Calendar, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react-n
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   FlatList,
   Pressable,
   ScrollView,
@@ -160,7 +161,7 @@ export function DataTabScreen({
           <Text style={styles.sectionTitle}>맵 전투 통계</Text>
           <Text style={styles.description}>모험맵·전투맵 패배·무승부를 일간·주간·월간으로 확인합니다.</Text>
         </View>
-        <PrimaryButton label="통계 보기" onPress={() => setAdventureStatsOpen(true)} />
+        <PrimaryButton label="통계 보기" variant="secondary" onPress={() => setAdventureStatsOpen(true)} />
       </SectionCard>
 
       <SectionCard style={styles.logLaunchCard}>
@@ -260,6 +261,18 @@ function AdventureMapStatsScreen({
       requestIdRef.current += 1;
     };
   }, [load]);
+
+  useEffect(() => {
+    const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
+      if (dateEditorOpen) {
+        setDateEditorOpen(false);
+        return true;
+      }
+      onBack();
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [dateEditorOpen, onBack]);
 
   const selectDate = (value: string): boolean => {
     const trimmed = value.trim();
@@ -550,6 +563,20 @@ function BattleLogScreen({
       request.current = null;
     };
   }, [loadFirstPage]);
+
+  useEffect(() => {
+    const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
+      if (detailLog) {
+        setDetailLog(null);
+        setDetailHtml(null);
+        setDetailNotice(undefined);
+        return true;
+      }
+      onBack();
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [detailLog, onBack]);
 
   const loadMore = useCallback(async () => {
     const current = request.current;
@@ -869,7 +896,7 @@ const styles = StyleSheet.create({
   },
   statCard: {
     flex: 1,
-    minWidth: 100,
+    minWidth: 92,
     gap: theme.spacing.xs,
     padding: theme.layout.cardPadding,
   },
@@ -895,8 +922,8 @@ const styles = StyleSheet.create({
   },
   statValue: {
     color: theme.colors.primary,
-    fontSize: theme.fontSize.title,
-    lineHeight: theme.lineHeight.title,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
     fontWeight: theme.fontWeight.bold,
     fontVariant: ['tabular-nums'],
   },

@@ -55,12 +55,8 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
       >
         <SectionCard style={styles.card}>
           <View style={styles.header}>
-            <View style={styles.brandBadge}>
-              <View style={styles.brandDot} />
-              <Text style={styles.brandBadgeText}>GUILD LEDGER</Text>
-            </View>
             <Text accessibilityRole="header" style={styles.appName}>
-              Spammy HOF
+              spammy ZeroHOF
             </Text>
             <Text style={styles.subtitle}>HOF 계정을 확인하고 안전하게 연결합니다.</Text>
           </View>
@@ -146,30 +142,6 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: theme.spacing.sm,
-  },
-  brandBadge: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.sm,
-    backgroundColor: theme.colors.primarySoft,
-    borderColor: theme.colors.primaryBorder,
-    borderWidth: 1,
-    borderRadius: theme.radius.pill,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.xs,
-  },
-  brandDot: {
-    width: 6,
-    height: 6,
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.primary,
-  },
-  brandBadgeText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.micro,
-    lineHeight: theme.lineHeight.compact,
-    fontWeight: theme.fontWeight.semibold,
   },
   appName: {
     color: theme.colors.text,

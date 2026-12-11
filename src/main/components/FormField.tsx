@@ -43,7 +43,7 @@ export function FormField({ label, hint, error, children, style }: FormFieldProp
 }
 
 /**
- * 최대 밀도 입력 높이(48pt)와 포커스 골드 테두리를 제공하는 공용 텍스트 입력 컴포넌트다.
+ * 최대 밀도 입력 높이(48pt)와 포커스 블루 테두리를 제공하는 공용 텍스트 입력 컴포넌트다.
  */
 export function ThemedTextInput({
   error = false,

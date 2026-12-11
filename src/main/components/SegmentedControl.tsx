@@ -21,7 +21,7 @@ export type SegmentedControlProps<T extends string> = {
 };
 
 /**
- * 옵시디언 트랙과 길드 골드 소프트 활성 인디케이터를 제공하는 공용 세그먼트 탭 바이다.
+ * 다크 슬레이트 트랙과 시그널 블루 소프트 활성 인디케이터를 제공하는 공용 세그먼트 탭 바이다.
  */
 export function SegmentedControl<T extends string>({
   options,

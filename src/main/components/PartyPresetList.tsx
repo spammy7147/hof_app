@@ -1044,7 +1044,7 @@ const styles = StyleSheet.create({
   listContent: { paddingBottom: theme.spacing.xl },
   listHeader: { gap: theme.spacing.xs, paddingBottom: theme.spacing.xs },
   swipeContainer: { borderRadius: theme.radius.md, marginBottom: theme.layout.rowGap, overflow: 'hidden' },
-  swipeDeleteAction: { alignItems: 'center', backgroundColor: theme.colors.danger, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch },
+  swipeDeleteAction: { alignItems: 'center', backgroundColor: theme.colors.dangerFill, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch },
   swipeDeleteText: {
     color: theme.colors.primaryInk,
     fontSize: theme.fontSize.caption,
@@ -1159,7 +1159,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: theme.spacing.xs,
     borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryFill,
     minWidth: theme.control.touch,
   },
   secondaryActionButton: {

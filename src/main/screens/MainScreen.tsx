@@ -2,10 +2,11 @@ import { AlertTriangle, Info } from "lucide-react-native";
 import { CharacterSyncControl, type CharacterSyncControls } from "../features/characters/CharacterSyncScreen";
 import {
   useCallback,
+  useEffect,
   useState,
 } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { BattleResource } from "../features/battle/useBattleResource";
 import type { CaptchaPassResource } from "../features/captcha/useCaptchaPassMaintenance";
@@ -15,6 +16,7 @@ import { CharacterDetail } from "../components/CharacterDetail";
 import { CharacterList } from "../components/CharacterList";
 import { PartyPresetList } from "../components/PartyPresetList";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { ScreenHeader } from "../components/ScreenHeader";
 import {
   SegmentedControl,
   type SegmentedControlOption,
@@ -22,6 +24,7 @@ import {
 import {
   DEFAULT_MAIN_TAB_ID,
   MainRouteId,
+  type MainTabId,
 } from "../domain/mainTabs";
 import type { PartyPresetCatalogResource } from "../domain/partyPresetCatalogModule";
 import type { CharacterManagementHubResource } from "../domain/characterManagementHubModule";
@@ -131,6 +134,27 @@ export function MainScreen({
     !townDetailFullScreen &&
     !isCharacterDetailOpen;
 
+  const navigateToTab = useCallback((tab: MainTabId) => {
+    const navigate = () => {
+      if (tab === "characters") setCharacterTabVisited(true);
+      setActiveTabId(tab);
+    };
+    if (activeTabId === "home" && tab !== "home") {
+      confirmPresetNavigation(automationController.presetEditor, navigate);
+    } else {
+      navigate();
+    }
+  }, [activeTabId, automationController.presetEditor]);
+
+  useEffect(() => {
+    if (activeTabId !== "settings") return undefined;
+    const subscription = BackHandler?.addEventListener("hardwareBackPress", () => {
+      setActiveTabId("home");
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [activeTabId]);
+
   const tabArgs: RenderActiveTabArgs = {
     activeTabId,
     characterTabActive: activeTabId === "characters",
@@ -171,10 +195,23 @@ export function MainScreen({
     onAutomationEditorModeChange: setAutomationEditorOpen,
     onDataLogModeChange: setDataLogOpen,
     onTownDetailOpenChange: setTownDetailOpen,
+    onNavigateTab: navigateToTab,
   };
 
+  const insets = useSafeAreaInsets();
+  const topChromeMatchesHeader =
+    (activeTabId === "home" && !automationEditorOpen) ||
+    activeTabId === "settings";
+
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
+    <View style={[styles.safeArea, !showBottomTabs && { paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.topInset,
+          { height: insets.top },
+          topChromeMatchesHeader && styles.topInsetHeader,
+        ]}
+      />
       <View
         accessibilityLabel={
           townDetailFullScreen
@@ -227,16 +264,9 @@ export function MainScreen({
       </View>
 
       {showBottomTabs ? (
-        <BottomTabBar activeTabId={activeTabId} onChangeTab={(tab) => {
-          const navigate = () => {
-            if (tab === "characters") setCharacterTabVisited(true);
-            setActiveTabId(tab);
-          };
-          if (activeTabId === "home" && tab !== "home") confirmPresetNavigation(automationController.presetEditor, navigate);
-          else navigate();
-        }} />
+        <BottomTabBar activeTabId={activeTabId} onChangeTab={navigateToTab} />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -260,6 +290,7 @@ type RenderActiveTabArgs = CharacterSyncControls & {
   onAutomationEditorModeChange: (active: boolean) => void;
   onDataLogModeChange: (active: boolean) => void;
   onTownDetailOpenChange: (open: boolean) => void;
+  onNavigateTab: (tab: MainTabId) => void;
   townApi?: TownApi;
   resolveCaptcha?: () => Promise<void>;
   onOpenFishingBattle: (target: FishingBattleTarget) => void;
@@ -309,6 +340,7 @@ function renderActiveTab({
   pendingBattleTarget,
   consumePendingBattleTarget,
   onDataLogModeChange,
+  onNavigateTab,
   passMaintenance,
 }: RenderActiveTabArgs) {
   const selectedCharacter = characterHub.selectedCharacter;
@@ -326,6 +358,10 @@ function renderActiveTab({
           onOpenAppSettings={onOpenAppSettings}
           onStatusObserved={onStatusObserved}
           onDetailModeChange={onAutomationEditorModeChange}
+          onNavigateTab={onNavigateTab}
+          characterCount={characters.length}
+          battleCategoryCount={battle.categories.length}
+          passMaintenance={passMaintenance}
           townApi={townApi}
         />
       );
@@ -350,26 +386,28 @@ function renderActiveTab({
           >
             <FixedBottomActionHost>
               <View style={styles.tabPanel}>
-                <View style={styles.sectionHeader}>
-                  <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.sectionTitle}>캐릭터</Text>
-                  <View style={styles.sectionActions}>
-                    <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.sectionMeta}>{characters.length}명</Text>
-                    <CharacterSyncControl
-                      characterHub={characterHub}
-                      characterSyncLabel={characterSyncLabel}
-                      characterSyncJob={characterSyncJob}
-                      characterSyncError={characterSyncError}
-                      characterRosterResult={characterRosterResult}
-                      characterRosterError={characterRosterError}
-                      onCheckCharacterSync={onCheckCharacterSync}
-                      onSyncCharacterRoster={onSyncCharacterRoster}
-                      onStartCharacterFullSync={onStartCharacterFullSync}
-                      onStartCharacterDeepSync={onStartCharacterDeepSync}
-                      onStopCharacterSync={onStopCharacterSync}
-                      onResumeCharacterSync={onResumeCharacterSync}
-                    />
-                  </View>
-                </View>
+                <ScreenHeader
+                  title="캐릭터"
+                  right={(
+                    <View style={styles.sectionActions}>
+                      <Text numberOfLines={1} style={styles.sectionMeta}>{characters.length}명</Text>
+                      <CharacterSyncControl
+                        characterHub={characterHub}
+                        characterSyncLabel={characterSyncLabel}
+                        characterSyncJob={characterSyncJob}
+                        characterSyncError={characterSyncError}
+                        characterRosterResult={characterRosterResult}
+                        characterRosterError={characterRosterError}
+                        onCheckCharacterSync={onCheckCharacterSync}
+                        onSyncCharacterRoster={onSyncCharacterRoster}
+                        onStartCharacterFullSync={onStartCharacterFullSync}
+                        onStartCharacterDeepSync={onStartCharacterDeepSync}
+                        onStopCharacterSync={onStopCharacterSync}
+                        onResumeCharacterSync={onResumeCharacterSync}
+                      />
+                    </View>
+                  )}
+                />
                 <SegmentedControl
                   itemRole="button"
                   onChange={setCharacterSubTabId}
@@ -478,6 +516,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  topInset: {
+    backgroundColor: theme.colors.background,
+  },
+  topInsetHeader: {
+    backgroundColor: theme.colors.header,
+  },
   content: {
     flex: 1,
   },
@@ -522,8 +566,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: theme.spacing.sm,
     backgroundColor: theme.colors.warningSoft,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.warningBorder,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     padding: theme.spacing.md,
   },
@@ -538,8 +582,8 @@ const styles = StyleSheet.create({
   passWarning: {
     alignItems: "center",
     backgroundColor: theme.colors.warningSoft,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.warningBorder,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     flexDirection: "row",
     gap: theme.spacing.sm,
@@ -571,7 +615,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.md,
   },
@@ -581,25 +625,11 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.regular,
   },
-  sectionHeader: {
-    minHeight: 32,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: theme.spacing.md,
-  },
   sectionActions: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: theme.spacing.sm,
-  },
-  sectionTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.title,
-    fontWeight: theme.fontWeight.bold,
-    lineHeight: theme.lineHeight.title,
   },
   sectionMeta: {
     color: theme.colors.textMuted,

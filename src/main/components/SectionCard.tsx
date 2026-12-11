@@ -18,7 +18,7 @@ export type CardDividerProps = {
 };
 
 /**
- * 단일 옵시디언 표면과 저대비 hairline 외곽선으로 섹션을 감싸는 공용 카드다.
+ * 단일 다크 슬레이트 표면과 저대비 hairline 외곽선으로 섹션을 감싸는 공용 카드다.
  */
 export function SectionCard({
   title,
@@ -64,7 +64,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
   },
   cardPadded: {
     padding: theme.layout.cardPadding,
