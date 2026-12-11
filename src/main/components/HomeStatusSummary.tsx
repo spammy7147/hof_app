@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Info, Settings } from 'lucide-react-native';
 
-import { describeCaptchaPassMaintenance } from '../domain/captchaPassMaintenance';
+import { describeHomePass } from '../domain/captchaPassMaintenance';
 import {
   estimateActionTime,
+  describeTimeObservation,
   formatActionTime,
   formatPlayerDisplayName,
   formatStatusBarFunds,
@@ -37,6 +38,7 @@ export function HomeStatusSummary({
   onToggleRules,
 }: HomeStatusSummaryProps) {
   const [now, setNow] = useState(Date.now());
+  const { width, fontScale } = useWindowDimensions();
 
   useEffect(() => {
     const intervalId = setInterval(() => setNow(Date.now()), 1000);
@@ -60,35 +62,25 @@ export function HomeStatusSummary({
     );
   }, [now, status]);
 
-  const passDescription = useMemo(() => {
-    const state = passMaintenance?.state ?? null;
-    if (state == null) return null;
-    return describeCaptchaPassMaintenance(state, now);
-  }, [now, passMaintenance?.state]);
-
   const playerName = status?.playerName
     ? formatPlayerDisplayName(status.playerName)
     : 'spammy ZeroHOF';
   const timeText = estimatedTime == null ? '-' : formatActionTime(estimatedTime);
+  const timeObservation = status && estimatedTime ? describeTimeObservation(status.observedAt, now) : null;
   const timeFull = estimatedTime != null && estimatedTime.max > 0 && estimatedTime.current >= estimatedTime.max;
   const fundsText = status?.funds == null ? '$-' : formatStatusBarFunds(status.funds);
   const workText = formatStatusBarStateValue(status?.work);
   const auctionText = formatStatusBarStateValue(status?.auction);
-
-  const passState = passMaintenance?.state ?? null;
-  const passAlert = Boolean(passMaintenance?.warning) || passState?.passState === 'REQUIRED';
-  const passValid = passState?.passState === 'VALID';
-  const compactRemaining = passDescription?.remainingLabel
-    ? passDescription.remainingLabel.replace(/\s*\d+초$/, '').trim() || passDescription.remainingLabel
-    : null;
-  const passChipValue = passAlert
-    ? '직접 인증'
-    : passValid && compactRemaining && compactRemaining !== '확인되지 않음'
-      ? compactRemaining
-      : passDescription?.stateLabel ?? '확인 중';
-  const onPressPassChip = passMaintenance?.manualAvailable && onOpenCaptcha
-    ? onOpenCaptcha
-    : onOpenSettings;
+  const fundsOnOwnRow = fundsText.length >= 14 && width / fontScale < 360;
+  const pass = describeHomePass(passMaintenance?.state ?? null, now);
+  const passAlert = pass.tone === 'warning';
+  const offerDirectAuth = pass.label === '직접 인증' && passMaintenance?.manualAvailable && onOpenCaptcha != null;
+  const fundsChip = (
+    <View style={[styles.metricChip, fundsOnOwnRow ? styles.fundsWide : styles.fundsChip]}>
+      <Text style={styles.metricLabel}>Fund</Text>
+      <Text style={styles.fundsValue}>{fundsText}</Text>
+    </View>
+  );
 
   return (
     <View accessibilityLabel="홈 게임 상태" style={styles.container}>
@@ -140,18 +132,14 @@ export function HomeStatusSummary({
           <Text style={[styles.metricValue, timeFull && styles.metricValueHealthy]}>
             {timeText}
           </Text>
+          {timeObservation ? <Text style={styles.observation}>{timeObservation}</Text> : null}
         </View>
-        <View style={styles.metricChip}>
-          <Text numberOfLines={1} style={styles.metricLabel}>Fund</Text>
-          <Text style={styles.fundsValue}>
-            {fundsText}
-          </Text>
-        </View>
+        {fundsOnOwnRow ? null : fundsChip}
         {passMaintenance ? (
           <Pressable
-            accessibilityLabel={`통행증 상태 ${passChipValue}, ${passMaintenance.manualAvailable ? '직접 인증 열기' : '설정 열기'}`}
+            accessibilityLabel={`통행증 상태 ${pass.label}, ${offerDirectAuth ? '직접 인증 열기' : '앱 설정 열기'}`}
             accessibilityRole="button"
-            onPress={onPressPassChip}
+            onPress={offerDirectAuth ? onOpenCaptcha : onOpenSettings}
             style={({ pressed }) => [
               styles.metricChip,
               passAlert && styles.metricChipAlert,
@@ -162,19 +150,22 @@ export function HomeStatusSummary({
             <Text
               style={[
                 styles.metricValue,
-                passValid && styles.metricValueHealthy,
+                pass.tone === 'success' && styles.metricValueHealthy,
                 passAlert && styles.metricValueWarning,
               ]}
             >
-              {passChipValue}
+              {pass.label}
             </Text>
           </Pressable>
         ) : null}
       </View>
+      {fundsOnOwnRow ? fundsChip : null}
 
-      <Text numberOfLines={1} style={styles.subStatusText}>
-        Work {workText} · Auction {auctionText}
-      </Text>
+      {workText !== '-' || auctionText !== '-' ? (
+        <Text style={styles.subStatusText}>
+          {[workText !== '-' ? `Work ${workText}` : null, auctionText !== '-' ? `Auction ${auctionText}` : null].filter(Boolean).join(' · ')}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -248,6 +239,14 @@ const styles = StyleSheet.create({
   metricChipAlert: {
     backgroundColor: theme.colors.warningSoft,
     borderColor: theme.colors.warningBorder,
+  },
+  fundsChip: { flexGrow: 1.65 },
+  fundsWide: { flex: 0 },
+  observation: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontVariant: ['tabular-nums'],
   },
   metricChipPressed: {
     backgroundColor: theme.colors.surfacePressed,

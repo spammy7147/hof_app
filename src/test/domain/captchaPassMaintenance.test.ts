@@ -5,10 +5,24 @@ import {
   captchaPassWarning,
   canOpenManualPassChallenge,
   describeCaptchaPassMaintenance,
+  describeHomePass,
 } from '../../main/domain/captchaPassMaintenance';
 import type { CaptchaPassMaintenanceResponse } from '../../main/types/api';
 
 describe('captcha pass maintenance presentation', () => {
+  it('uses the active pass cause and removes the valid tint at the expiry instant', () => {
+    const now = Date.parse('2026-08-26T10:30:00Z');
+    const valid = state({ passState: 'VALID', validUntil: '2026-08-26T10:30:00Z' });
+    assert.deepEqual(describeHomePass(valid, now - 1_000), { label: '1초', tone: 'success' });
+    assert.deepEqual(describeHomePass(valid, now), { label: '재확인 중', tone: 'neutral' });
+    assert.deepEqual(describeHomePass(state({ passState: 'REQUIRED', lastResult: 'OCR_CONFIGURATION_REQUIRED' }), now),
+      { label: 'OCR 설정 필요', tone: 'warning' });
+    assert.deepEqual(describeHomePass(state({ passState: 'REQUIRED', lifecycleState: 'HOF_LOGIN_REQUIRED' }), now),
+      { label: 'HOF 로그인 필요', tone: 'warning' });
+    assert.deepEqual(describeHomePass(state({ passState: 'REQUIRED' }), now),
+      { label: '직접 인증', tone: 'warning' });
+  });
+
   it('enables explicit authentication for a known required pass even before an automatic challenge exists', () => {
     assert.equal(canOpenManualPassChallenge(state({ passState: 'VALID', manualChallengeId: 7 })), false);
     assert.equal(canOpenManualPassChallenge(state({ passState: 'REQUIRED', manualChallengeId: null })), true);

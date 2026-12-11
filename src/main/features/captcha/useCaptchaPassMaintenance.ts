@@ -16,7 +16,7 @@ type Options = {
 export function useCaptchaPassMaintenance({ api, authenticated, describeError }: Options) {
   const [state, setState] = useState<CaptchaPassMaintenanceResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<'refresh' | 'toggle' | null>(null);
   const generation = useRef(0);
   const requestSequence = useRef(0);
   const mutationInFlight = useRef(false);
@@ -49,7 +49,7 @@ export function useCaptchaPassMaintenance({ api, authenticated, describeError }:
       mutationInFlight.current = false;
       setState(null);
       setErrorMessage(null);
-      setBusy(false);
+      setPendingAction(null);
       return undefined;
     }
     let cancelled = false;
@@ -71,14 +71,15 @@ export function useCaptchaPassMaintenance({ api, authenticated, describeError }:
     };
   }, [authenticated, load]);
 
-  const updateEnabled = useCallback(async (enabled: boolean) => {
+  const runAction = useCallback(async (action: 'refresh' | 'toggle', request: () => Promise<CaptchaPassMaintenanceResponse>) => {
+    if (mutationInFlight.current) return null;
     const requestGeneration = generation.current;
     const requestId = ++requestSequence.current;
     mutationInFlight.current = true;
-    setBusy(true);
+    setPendingAction(action);
     setErrorMessage(null);
     try {
-      const next = await api.updateCaptchaPassMaintenance(enabled);
+      const next = await request();
       if (generation.current === requestGeneration && requestSequence.current === requestId) setState(next);
       return next;
     } catch (error) {
@@ -89,36 +90,18 @@ export function useCaptchaPassMaintenance({ api, authenticated, describeError }:
     } finally {
       if (generation.current === requestGeneration && requestSequence.current === requestId) {
         mutationInFlight.current = false;
-        setBusy(false);
+        setPendingAction(null);
       }
     }
-  }, [api, describeError]);
+  }, [describeError]);
 
-  const refresh = useCallback(async () => {
-    const requestGeneration = generation.current;
-    const requestId = ++requestSequence.current;
-    mutationInFlight.current = true;
-    setBusy(true);
-    setErrorMessage(null);
-    try {
-      const next = await api.refreshCaptchaPassMaintenance();
-      if (generation.current === requestGeneration && requestSequence.current === requestId) setState(next);
-      return next;
-    } catch (error) {
-      if (generation.current === requestGeneration && requestSequence.current === requestId) {
-        setErrorMessage(describeError(error));
-      }
-      throw error;
-    } finally {
-      if (generation.current === requestGeneration && requestSequence.current === requestId) {
-        mutationInFlight.current = false;
-        setBusy(false);
-      }
-    }
-  }, [api, describeError]);
+  const updateEnabled = useCallback((enabled: boolean) =>
+    runAction('toggle', () => api.updateCaptchaPassMaintenance(enabled)), [api, runAction]);
+  const refresh = useCallback(() =>
+    runAction('refresh', () => api.refreshCaptchaPassMaintenance()), [api, runAction]);
 
   return {
-    state, errorMessage, busy, load, refresh, updateEnabled,
+    state, errorMessage, pendingAction, load, refresh, updateEnabled,
     warning: captchaPassWarning(state),
     manualAvailable: canOpenManualPassChallenge(state),
   };

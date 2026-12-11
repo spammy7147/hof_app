@@ -16,9 +16,9 @@ import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatCompactTimestamp } from '../../../domain/compactTime';
 import { AUTOMATION_TYPE_METADATA } from '../../../domain/typedAutomation';
 import { AppAlert } from '../../../platform/AppAlert';
+import { convergenceActionLabel } from '../../../domain/automationConvergence';
 import { theme } from '../../../styles/theme';
 import type {
-  AutomationConvergenceActionKind,
   AutomationConvergenceStatus,
   AutomationHistoryEvent,
   AutomationHistoryCycle,
@@ -30,6 +30,7 @@ type AutomationHistoryScreenProps = {
   onBack: () => void;
   load: (cursor?: number) => Promise<AutomationHistoryPage>;
   loadConvergence?: () => Promise<AutomationConvergenceStatus>;
+  entryName?: (entryId: number | null) => string | null;
   allowFreshDecision?: (attemptId: number) => Promise<AutomationConvergenceStatus>;
   allowLocalFreshDecision?: (actionId: number) => Promise<AutomationConvergenceStatus>;
 };
@@ -38,6 +39,7 @@ export function AutomationHistoryScreen({
   onBack,
   load,
   loadConvergence,
+  entryName,
   allowFreshDecision,
   allowLocalFreshDecision,
 }: AutomationHistoryScreenProps) {
@@ -125,9 +127,14 @@ export function AutomationHistoryScreen({
       if (isCurrent()) { releaseBusy.current = false; setReleasingKey(null); }
     }
   }, []);
-  const confirmRelease = (id: number, kind: 'remote' | 'local') => {
+  const confirmRelease = (id: number, kind: 'remote' | 'local', name: string, scope: string, criterion: string) => {
     if (!mounted.current || releaseBusy.current) return;
-    AppAlert.alert(kind === 'local' ? '후처리 보류 해제' : '자동화 보류 해제', '이 범위를 최신 상태에서 다시 판단합니다. 이전 행동을 다시 제출하지 않습니다.', [
+    AppAlert.alert('새 행동 판단 허용', [
+      name,
+      `대상 범위 · ${scope}`,
+      `허용 전 확인 · ${criterion || 'HOF에서 이전 행동의 결과와 최신 상태를 확인하세요.'}`,
+      '최신 상태에서 새 행동을 판단합니다. 이전 행동을 다시 제출하지 않습니다.',
+    ].join('\n'), [
       { text: '취소', style: 'cancel' },
       { text: '새 판단 허용', onPress: () => { void release(id, kind); } },
     ]);
@@ -160,7 +167,7 @@ export function AutomationHistoryScreen({
         )}
         style={styles.header}
         subtitle="실제 판단 순서와 실행·스킵 결과를 시간순으로 확인합니다."
-        title="자동화 기록"
+        title="판단 이력"
       />
       <NestableScrollContainer contentContainerStyle={styles.container} style={styles.scroller}>
         {showConvergenceSection ? (
@@ -175,7 +182,7 @@ export function AutomationHistoryScreen({
             {convergence?.battleGate ? (
               <>
                 <View style={styles.gateBlock}>
-                  <Text style={styles.gateTitle}>전투 캡차 대기</Text>
+                  <Text style={styles.gateTitle}>전투 관문 대기</Text>
                   <Text style={[styles.convergenceMessage, styles.gateDetail]}>{convergence.battleGate.reason}</Text>
                   <MetaRow label="영향" labelStyle={styles.gateDetail} value={convergence.battleGate.impactScope} valueStyle={styles.metaStrong} />
                   <Text style={[styles.releaseCondition, styles.gateDetail]}>{convergence.battleGate.releaseCondition}</Text>
@@ -204,7 +211,15 @@ export function AutomationHistoryScreen({
                     accessibilityLabel={`${convergenceActionLabel(item.actionKind)} 새 행동 판단 허용`}
                     disabled={releasingKey != null}
                     label={releasingKey === `remote:${item.attemptId}` ? '처리 중' : '새 행동 판단 허용'}
-                    onPress={() => confirmRelease(item.attemptId, 'remote')}
+                    onPress={() => {
+                      const action = convergenceActionLabel(item.actionKind);
+                      const name = entryName?.(item.entryId);
+                      const target = cycles.flatMap((cycle) => cycle.events).find((event) =>
+                        event.entryId === item.entryId && event.targetKey === item.scopeKey && event.targetName)?.targetName;
+                      const scope = [target, item.impactScope || item.scopeKey].filter(Boolean).join(' · ');
+                      confirmRelease(item.attemptId, 'remote', name ? `${name} · ${action}` : action, scope,
+                        '최신 HOF 화면에서 이전 행동의 반영 여부와 대상이 지금 실행 가능한지 확인하세요.');
+                    }}
                     size="compact"
                     style={styles.releaseButton}
                     variant="secondary"
@@ -232,7 +247,12 @@ export function AutomationHistoryScreen({
                     accessibilityLabel={`${actionLabel(item.actionKind)} 후처리 보류 새 행동 판단 허용`}
                     disabled={releasingKey != null}
                     label={releasingKey === `local:${item.actionId}` ? '처리 중' : '새 행동 판단 허용'}
-                    onPress={() => confirmRelease(item.actionId, 'local')}
+                    onPress={() => {
+                      const action = actionLabel(item.actionKind);
+                      const name = item.entryDisplayName ?? entryName?.(item.entryId);
+                      confirmRelease(item.actionId, 'local', name ? `${name} · ${action}` : action,
+                        item.impactScope, '최신 HOF 화면에서 이미 반영된 결과를 확인하고 같은 행동을 다시 해도 안전한지 확인하세요.');
+                    }}
                     size="compact"
                     style={styles.releaseButton}
                     variant="secondary"
@@ -546,9 +566,6 @@ function reasonLabel(value: string) {
   if (value === 'ACTION_PREPARATION_FAILED') return '준비 단계에서 전송하지 않고 해당 대상을 잠시 보류함';
   if (value === 'ACTION_FAILED') return '실행 중 오류가 발생해 자동 재시도 대상으로 전환됨';
   return '해당 시점의 자동화 판단 결과';
-}
-function convergenceActionLabel(value: AutomationConvergenceActionKind) {
-  return ({ QUEST_ACCEPT: '퀘스트 수락', QUEST_CLAIM: '퀘스트 보상', QUEST_BATTLE: '퀘스트 전투', HOME_ACCEPT: '자택 퀘스트 수락', HOME_CLAIM: '자택 퀘스트 완료', MAP_BATTLE: '전투 맵 실행', ADVENTURE_BATTLE: '모험 맵 전투', UNION_BATTLE: '유니온 전투', FISHING_START: '낚시 시작', FISHING_CATCH: '낚기', FISHING_OBSTRUCTION_BATTLE: '낚시 방해 전투', RAID_RESET: '레이드 리셋', RAID_REGISTER: '레이드 등록', RAID_START: '레이드 시작', RAID_REWARD: '레이드 보상', RAID_REFRESH: '레이드 상태 갱신', RAID_BATTLE: '레이드 전투', RAID_CYCLE_ABORT: '레이드 사이클 종료' } as const)[value];
 }
 function convergenceResultLabel(value: AutomationConvergenceStatus['items'][number]['result']) {
   return value === 'PENDING' ? '결과 확인 중' : value === 'HELD' ? '보류된 결과' : value === 'RESULT_UNOBSERVED' ? '결과 미관측' : '확인 완료';

@@ -3,7 +3,7 @@ import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { BattleMapResponse, BattleResultResponse, FishingResponse, HofCharacter, PartyPresetCatalogResponse, RaidPubResponse, ShopResponse } from '../../main/types/api';
 import { serveScenarioBackend } from './backendStub';
-import { App, api, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
+import { App, api, deviceAlert, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 afterEach(async () => {
   await resetNativeAppState();
@@ -64,6 +64,7 @@ it('새 로그인 세대로 전환하면 끝나지 않은 요청을 취소하고
 });
 
 it('이전 로그인에서 끝나지 않은 작업은 다시 로그인한 화면에 표시되지 않지만 중복 제출을 막는다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
   const oldResponse = Promise.withResolvers<Response>();
   const oldOutcome = Promise.withResolvers<unknown>();
   const writes: string[] = [];
@@ -101,6 +102,9 @@ it('이전 로그인에서 끝나지 않은 작업은 다시 로그인한 화면
 
   await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
   await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+  const confirm = alert.mock.calls.at(-1)?.arguments[2]?.find((button) => button.text === '로그아웃')?.onPress;
+  assert.ok(confirm);
+  await ui.act(() => confirm());
   await user.type(await ui.screen.findByPlaceholderText('HOF ID'), 'another-account');
   await user.type(ui.screen.getByPlaceholderText('비밀번호'), 'scenario-password');
   await user.press(ui.screen.getByRole('button', { name: '로그인' }));

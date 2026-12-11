@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
-import type { HofCharacter } from '../../main/types/api';
+import type { AutomationConvergenceStatus, HofCharacter, TypedAutomationAggregateResponse } from '../../main/types/api';
 import { serveScenarioBackend, type ScenarioBackendOptions } from './backendStub';
-import { App, api, application, backHandler, DeviceFile, installer, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
+import { App, api, application, backHandler, deviceAlert, DeviceFile, installer, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 afterEach(async () => {
   await resetNativeAppState();
@@ -11,6 +11,7 @@ afterEach(async () => {
 
 it('로그인한 사용자가 홈에서 계정을 확인하고 설정에서 로그아웃한다', async (t) => {
   const { writes } = serveScenarioBackend(t);
+  const alert = t.mock.method(deviceAlert, 'alert');
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
   await user.type(await ui.screen.findByPlaceholderText('HOF ID'), 'scenario');
@@ -26,6 +27,14 @@ it('로그인한 사용자가 홈에서 계정을 확인하고 설정에서 로�
   await user.press(ui.screen.getByRole('tab', { name: '홈' }));
   await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
   await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+  const [, logoutMessage, logoutButtons] = alert.mock.calls.at(-1)?.arguments ?? [];
+  assert.match(logoutMessage ?? '', /마지막 로그인 세션이면 자동화와 통행증 자동 갱신이 인증 일시중단됩니다/);
+  assert.equal(logoutButtons?.[0].style, 'cancel');
+  await ui.act(() => logoutButtons?.[0].onPress?.());
+  assert.ok(ui.screen.getByRole('button', { name: '로그아웃' }));
+  assert.equal(writes.some(({ path }) => path === '/api/auth/logout'), false);
+  await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+  await confirmDeviceAlert(alert, '로그아웃');
   assert.ok(await ui.screen.findByRole('button', { name: '로그인' }));
   assert.equal(await refreshTokenStorage.load(), null);
   assert.deepEqual(writes, [
@@ -51,21 +60,177 @@ it('마을 탭을 다시 열면 검색어와 검색 결과가 남아 있다', as
 
 it('저장된 세션으로 홈에 돌아와 자동화를 실행하고 일시정지·재개한 뒤 정지한다', async (t) => {
   const { writes } = serveScenarioBackend(t);
+  const alert = t.mock.method(deviceAlert, 'alert');
   await refreshTokenStorage.save('stored-session');
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
-  await user.press(await ui.screen.findByRole('button', { name: '실행' }));
+  await user.press(await ui.screen.findByRole('button', { name: '시작' }));
   assert.ok(await ui.screen.findByText('실행 중'));
   await user.press(ui.screen.getByRole('button', { name: '일시정지' }));
   assert.ok(await ui.screen.findByText('일시정지'));
-  await user.press(ui.screen.getByRole('button', { name: '실행' }));
+  assert.ok(ui.screen.getByText('일시정지 상태입니다. 재개하면 최신 상태에서 다시 판단합니다.'));
+  await user.press(ui.screen.getByRole('button', { name: '재개' }));
   assert.ok(await ui.screen.findByText('실행 중'));
   await user.press(ui.screen.getByRole('button', { name: '정지' }));
+  const [, stopMessage, stopButtons] = alert.mock.calls.at(-1)?.arguments ?? [];
+  assert.match(stopMessage ?? '', /현재 행동.*대기 작업/);
+  assert.equal(stopButtons?.[0].style, 'cancel');
+  await ui.act(() => stopButtons?.[0].onPress?.());
+  assert.equal(writes.some(({ path }) => path === '/api/automation/unified/stop'), false);
+  await user.press(ui.screen.getByRole('button', { name: '정지' }));
+  await confirmDeviceAlert(alert, '정지');
   assert.ok(await ui.screen.findByText('중지됨'));
   assert.deepEqual(writes.map(({ path }) => path), [
     '/api/auth/refresh', '/api/automation/unified/start', '/api/automation/unified/pause',
     '/api/automation/unified/resume', '/api/automation/unified/stop',
   ]);
+});
+
+async function confirmDeviceAlert(
+  alert: { mock: { calls: ReadonlyArray<{ arguments: Parameters<typeof deviceAlert.alert> }> } },
+  label: string,
+) {
+  const confirm = alert.mock.calls.at(-1)?.arguments[2]?.find((button) => button.text === label)?.onPress;
+  assert.ok(confirm);
+  await ui.act(() => confirm());
+}
+
+it('홈에서 보류와 전투 관문을 확인하고 판단 이력과 전투 로그로 바로 이동한다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
+  const back = t.mock.method(backHandler, 'addEventListener', (_event: string, _listener: () => boolean) => ({ remove() {} }));
+  const automationPath = '/api/automation/unified';
+  const aggregate: TypedAutomationAggregateResponse = {
+    entries: [{
+      id: 1, type: 'FISHING', priority: 0, enabled: true, ready: true, warnings: [],
+      battleMaps: [], battleMapProgress: [], adventureMaps: [], quests: [], fishingMaps: [],
+    }],
+    runtime: {
+      lifecycle: 'STOPPED', currentAction: null, stopReason: null, nextAttemptAt: null,
+      warnings: [], lastError: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
+    },
+  };
+  const convergence: AutomationConvergenceStatus = {
+    battleGate: { challengeId: 5, reason: '캡차 인증 필요', openedAt: '2026-12-11T00:00:00Z',
+      impactScope: '모든 전투 자동화', releaseCondition: '통행증 발급' },
+    items: [{
+      attemptId: 1, entryId: 1, actionKind: 'FISHING_START', scopeKind: 'FISHING_ENTRY', scopeKey: '1', result: 'HELD',
+      successfulObservationCount: 5, nextProbeAt: null, reasonCode: null, reasonMessage: '낚시 시작 보류',
+      evidenceCaseId: null, impactScope: '낚시 자동화 1', releaseCondition: '최신 상태 확인', canAllowFreshDecision: true,
+    }],
+  };
+  let automationReads = 0;
+  let logReads = 0;
+  let statsReads = 0;
+  const { writes } = serveScenarioBackend(t, {
+    reads: {
+      [`${automationPath}/presets/applied`]: { id: 8, name: '저녁 순환', revision: 'r8', matchesCurrent: true },
+      [`${automationPath}/convergence`]: convergence,
+      [`${automationPath}/history`]: { cycles: [], nextCursor: null },
+    },
+    respond: ({ method, path }) => {
+      if (method === 'GET' && path === automationPath) {
+        return ++automationReads === 1
+          ? Response.json({ message: '상태 확인 실패' }, { status: 503 })
+          : Response.json(aggregate);
+      }
+      if (method === 'GET' && path === '/api/battle/logs/page') {
+        logReads++;
+        return Response.json({ logs: [], nextCursor: null });
+      }
+      if (method === 'GET' && path === '/api/battle/stats') {
+        statsReads++;
+        return Response.json({ dailyFunds: 1, weeklyFunds: 2, monthlyFunds: 3 });
+      }
+      if (method === 'POST' && path === '/api/captcha/current/prepare') {
+        return Response.json({ code: 'RESOURCE_NOT_FOUND', message: '대기 중인 캡차가 없습니다.' }, { status: 404 });
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  assert.ok(await ui.screen.findByText(/자동화 상태 조회 실패/));
+  await user.press(ui.screen.getByRole('button', { name: '다시 확인' }));
+  assert.ok(await ui.screen.findByText('프리셋 · 저녁 순환'));
+  assert.ok(ui.screen.getByText('판단 순서'));
+  assert.ok(ui.screen.getByRole('button', { name: /^1번 낚시, 보류, 일일 낚시/ }));
+  await user.press(ui.screen.getByRole('button', { name: '캡차 인증 열기' }));
+  assert.ok(await ui.screen.findByText('대기 중인 캡차가 없습니다.'));
+  await user.press(ui.screen.getByRole('button', { name: '닫기' }));
+  assert.equal(ui.screen.queryByText('Work - · Auction -'), null);
+  await user.press(ui.screen.getByRole('button', { name: '자동화 실행 규칙 보기' }));
+  assert.ok(ui.screen.getByText('실행 규칙'));
+  const closeRules = back.mock.calls.filter(({ arguments: [event] }) => event === 'hardwareBackPress').at(-1)?.arguments[1];
+  assert.ok(closeRules);
+  await ui.act(() => assert.equal(closeRules(), true));
+  assert.equal(ui.screen.queryByText('실행 규칙'), null);
+  await user.press(ui.screen.getByRole('button', { name: '판단 이력, 확인할 상태 2건' }));
+  assert.ok(await ui.screen.findByRole('header', { name: '판단 이력' }));
+  assert.ok(await ui.screen.findByText('전투 관문 대기'));
+  await user.press(ui.screen.getByRole('button', { name: '통합 자동화로' }));
+
+  await user.press(ui.screen.getByRole('button', { name: '프리셋' }));
+  assert.equal(ui.screen.queryByRole('tab', { name: '홈' }), null);
+  await user.press(await ui.screen.findByRole('button', { name: '기본 프리셋 설정' }));
+  assert.ok(await ui.screen.findByLabelText('자동화 프리셋 이름'));
+  assert.equal(ui.screen.queryByRole('tab', { name: '홈' }), null);
+  await user.press(ui.screen.getByRole('button', { name: '프리셋 목록으로' }));
+  await confirmDeviceAlert(alert, '버리고 이동');
+  await user.press(ui.screen.getByRole('button', { name: '통합 자동화로' }));
+
+  await user.press(ui.screen.getByRole('button', { name: '전투 로그' }));
+  assert.ok(await ui.screen.findByRole('header', { name: '전투 로그' }));
+  await ui.waitFor(() => assert.equal(logReads, 1));
+  assert.equal(statsReads, 0);
+  assert.equal(ui.screen.queryByRole('tab', { name: '데이터' }), null);
+  await user.press(ui.screen.getByRole('button', { name: '돌아가기' }));
+  assert.ok(await ui.screen.findByRole('header', { name: '데이터' }));
+  await ui.waitFor(() => assert.equal(statsReads, 1));
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  await user.press(ui.screen.getByRole('button', { name: '전투 로그' }));
+  assert.ok(await ui.screen.findByRole('header', { name: '전투 로그' }));
+  await ui.waitFor(() => assert.equal(logReads, 2));
+  assert.equal(statsReads, 1);
+  assert.equal(ui.screen.queryByRole('tab', { name: '데이터' }), null);
+  assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh', '/api/captcha/current/prepare']);
+});
+
+it('앱 설정은 통행증 정책 확인 전 스위치를 숨기고 새로고침과 값 변경을 각각 표시한다', async (t) => {
+  const path = '/api/captcha/pass-maintenance';
+  const initial = Promise.withResolvers<Response>();
+  const refresh = Promise.withResolvers<Response>();
+  const toggle = Promise.withResolvers<Response>();
+  const off = { enabled: false, passState: 'UNKNOWN', lifecycleState: 'DISABLED' };
+  const on = { enabled: true, passState: 'UNKNOWN', lifecycleState: 'UNKNOWN' };
+  t.after(() => {
+    initial.resolve(Response.json(off));
+    refresh.resolve(Response.json(off));
+    toggle.resolve(Response.json(on));
+  });
+  serveScenarioBackend(t, { respond: ({ method, path: requestPath }) => {
+    if (method === 'GET' && requestPath === path) return initial.promise;
+    if (method === 'POST' && requestPath === `${path}/refresh`) return refresh.promise;
+    if (method === 'PUT' && requestPath === path) return toggle.promise;
+  } });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('button', { name: '앱 설정 열기' }));
+  assert.equal(ui.screen.queryByRole('switch', { name: '통행증 자동 갱신' }), null);
+  await ui.act(() => initial.resolve(Response.json(off)));
+  assert.ok(await ui.screen.findByRole('switch', { name: '통행증 자동 갱신', checked: false }));
+
+  await user.press(ui.screen.getByRole('button', { name: '상태 새로고침' }));
+  assert.ok(ui.screen.getByRole('button', { name: '상태 새로고침', busy: true }));
+  assert.ok(ui.screen.getByRole('switch', { name: '통행증 자동 갱신', checked: false, disabled: true }));
+  await ui.act(() => refresh.resolve(Response.json(off)));
+
+  await user.press(ui.screen.getByRole('switch', { name: '통행증 자동 갱신' }));
+  assert.ok(ui.screen.getByLabelText('통행증 자동 갱신 설정 변경 중'));
+  assert.ok(ui.screen.getByRole('button', { name: '상태 새로고침', busy: false }));
+  await ui.act(() => toggle.resolve(Response.json(on)));
+  assert.ok(await ui.screen.findByRole('switch', { name: '통행증 자동 갱신', checked: true }));
 });
 
 it('홈 명단 반영을 기다리는 동안 Funds와 Time, 저장 목록을 보고 완료되면 새 목록을 한 번 읽는다', async (t) => {
@@ -361,6 +526,7 @@ it('같은 밀리초의 오래된 명단을 완료로 처리하지 않고 다음
 });
 
 it('로그아웃하면 진행 중인 명단 확인을 취소하고 완료 응답도 다시 반영하지 않는다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
   const { status, headers } = rosterStatusFixture();
   const observation = Promise.withResolvers<Response>();
   let observationSignal: AbortSignal | null | undefined;
@@ -382,6 +548,7 @@ it('로그아웃하면 진행 중인 명단 확인을 취소하고 완료 응답
   await ui.waitFor(() => assert.ok(observationSignal));
   await user.press(await ui.screen.findByRole('button', { name: '앱 설정 열기' }));
   await user.press(await ui.screen.findByRole('button', { name: '로그아웃' }));
+  await confirmDeviceAlert(alert, '로그아웃');
   assert.ok(await ui.screen.findByRole('button', { name: '로그인' }));
   assert.equal(observationSignal?.aborted, true);
 
@@ -643,6 +810,7 @@ it('세션 갱신이 일시적 503이나 네트워크 오류로 실패하면 복
 });
 
 it('원격 로그아웃이 실패하면 보류 로그아웃을 유지하고 후속 세션 복구에서 원격 로그아웃을 마무리한다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
   let logoutAttempts = 0;
   const { writes } = serveScenarioBackend(t, {
     respond: ({ method, path }) => {
@@ -665,6 +833,7 @@ it('원격 로그아웃이 실패하면 보류 로그아웃을 유지하고 후�
 
   await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
   await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+  await confirmDeviceAlert(alert, '로그아웃');
 
   assert.ok(await ui.screen.findByLabelText('로그인 상태 복구 중'));
   assert.ok(ui.screen.getByText(/로그아웃 서버에 연결할 수 없습니다\./));
@@ -700,7 +869,7 @@ it('자동화 일시정지 요청이 409 충돌로 거절되면 오류를 표시
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
 
-  await user.press(await ui.screen.findByRole('button', { name: '실행' }));
+  await user.press(await ui.screen.findByRole('button', { name: '시작' }));
   assert.ok(await ui.screen.findByText('실행 중'));
 
   await user.press(ui.screen.getByRole('button', { name: '일시정지' }));
@@ -709,7 +878,7 @@ it('자동화 일시정지 요청이 409 충돌로 거절되면 오류를 표시
   assert.ok(ui.screen.getByText('실행 중'));
   assert.ok(ui.screen.getByRole('button', { name: '일시정지', disabled: false }));
   assert.ok(ui.screen.getByRole('button', { name: '정지', disabled: false }));
-  assert.equal(ui.screen.queryByRole('button', { name: '실행' }), null);
+  assert.equal(ui.screen.queryByRole('button', { name: '시작' }), null);
   assert.deepEqual(writes.map(({ path }) => path), [
     '/api/auth/refresh',
     '/api/automation/unified/start',
@@ -718,13 +887,12 @@ it('자동화 일시정지 요청이 409 충돌로 거절되면 오류를 표시
 });
 
 it('자동화 정지 요청이 서버 오류로 실패하면 오류를 표시하되 실행 중 상태를 유지한다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
+  const stop = Promise.withResolvers<Response>();
   const { writes } = serveScenarioBackend(t, {
     respond: ({ method, path }) => {
       if (method === 'POST' && path === '/api/automation/unified/stop') {
-        return Response.json(
-          { message: '자동화 정지 처리 중 서버 오류가 발생했습니다.' },
-          { status: 500 },
-        );
+        return stop.promise;
       }
     },
   });
@@ -732,10 +900,14 @@ it('자동화 정지 요청이 서버 오류로 실패하면 오류를 표시하
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
 
-  await user.press(await ui.screen.findByRole('button', { name: '실행' }));
+  await user.press(await ui.screen.findByRole('button', { name: '시작' }));
   assert.ok(await ui.screen.findByText('실행 중'));
 
   await user.press(ui.screen.getByRole('button', { name: '정지' }));
+  await confirmDeviceAlert(alert, '정지');
+  assert.ok(ui.screen.getByRole('button', { name: '정지', busy: true }));
+  assert.ok(ui.screen.getByRole('button', { name: '일시정지', busy: false }));
+  await ui.act(() => stop.resolve(Response.json({ message: '자동화 정지 처리 중 서버 오류가 발생했습니다.' }, { status: 500 })));
 
   assert.ok(await ui.screen.findByText('자동화 정지 처리 중 서버 오류가 발생했습니다.'));
   assert.ok(ui.screen.getByText('실행 중'));

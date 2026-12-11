@@ -1,20 +1,21 @@
 import { Fragment, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   AlertTriangle,
   ChevronRight,
-  Pause,
-  Play,
 } from 'lucide-react-native';
 
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatAdventureDailyRefresh } from '../../../domain/adventureMapAutomation';
 import { formatCompactTimestamp } from '../../../domain/compactTime';
+import { convergenceActionLabel } from '../../../domain/automationConvergence';
 import type { MainTabId } from '../../../domain/mainTabs';
 import { AUTOMATION_TYPE_METADATA, automationEntryDisplayName } from '../../../domain/typedAutomation';
 import { theme } from '../../../styles/theme';
+import { AppAlert } from '../../../platform/AppAlert';
 import type {
+  AutomationConvergenceStatus,
   TypedAutomationAggregateResponse,
   AutomationType,
   TypedAutomationCurrentActionResponse,
@@ -24,15 +25,18 @@ import type {
 
 type Props = {
   aggregate: TypedAutomationAggregateResponse;
-  busy: boolean;
+  appliedPresetName: string | null;
+  actionSaving: UnifiedAutomationAction | null;
+  convergence: AutomationConvergenceStatus | null;
+  convergenceUnavailable: boolean;
+  hasPresetEditor: boolean;
   onChangeState: (action: UnifiedAutomationAction) => void;
   onOpenSettings: () => void;
   onOpenModule: (entryId: number) => void;
   onOpenCaptcha: () => void;
-  onOpenHistory?: () => void;
+  onOpenHistory: () => void;
+  onOpenBattleLogs: () => void;
   onNavigateTab?: (tabId: MainTabId) => void;
-  characterCount?: number;
-  battleCategoryCount?: number;
   nowMs?: number;
 };
 
@@ -60,18 +64,23 @@ function retryDelay(nextAttemptAt: string | null, nowMs = Date.now()): string {
 /** 자동화 실행 제어·경고 배너·수동 조작 허브 바로가기·우선순위 목록을 한 화면에 통합해 표시한다. */
 export function UnifiedAutomationDashboard({
   aggregate,
-  busy,
+  appliedPresetName,
+  actionSaving,
+  convergence,
+  convergenceUnavailable,
+  hasPresetEditor,
   onChangeState,
   onOpenSettings,
   onOpenModule,
   onOpenCaptcha,
   onOpenHistory,
+  onOpenBattleLogs,
   onNavigateTab,
-  characterCount,
-  battleCategoryCount,
   nowMs,
 }: Props) {
   const [warningsExpanded, setWarningsExpanded] = useState(false);
+  const [preparationExpanded, setPreparationExpanded] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
   const { runtime } = aggregate;
   const current = runtime.currentAction;
   const running = runtime.lifecycle === 'RUNNING' || runtime.lifecycle === 'DRAINING';
@@ -89,7 +98,37 @@ export function UnifiedAutomationDashboard({
   const warnings = [...new Set(runtime.warnings)];
   const warningCount = warnings.length;
   const effectiveNow = nowMs ?? Date.now();
-  const hasPreparationFailures = running && (runtime.preparationFailures?.length ?? 0) > 0;
+  const failures = running ? runtime.preparationFailures ?? [] : [];
+  const nextPreparation = failures.reduce((earliest, failure) => {
+    const retryAt = Date.parse(failure.retryAt);
+    return Number.isFinite(retryAt) ? Math.min(earliest, retryAt) : earliest;
+  }, Infinity);
+  const preparationLabel = [
+    `준비 실패 ${failures.length}개`,
+    Number.isFinite(nextPreparation) ? `다음 판단 ${formatCompactTimestamp(nextPreparation, effectiveNow)}` : null,
+  ].filter(Boolean).join(' · ');
+  const stopped = runtime.lifecycle === 'STOPPED';
+  const primaryAction = actionSaving && actionSaving !== 'stop' ? actionSaving : stopped ? 'start' : paused ? 'resume' : 'pause';
+  const canStop = running || paused || actionSaving === 'stop';
+  const draining = runtime.lifecycle === 'DRAINING' && actionSaving !== 'pause';
+  const busy = actionSaving != null;
+  const buttonColumns = canStop && width < 340 * Math.max(1, fontScale) ? 2 : canStop ? 4 : 3;
+  const actionCell = { flexBasis: `${100 / buttonColumns}%` as const };
+  const gate = convergence?.battleGate;
+  const remote = convergence?.items ?? [];
+  const local = convergence?.localResults ?? [];
+  const convergenceCount = Number(gate != null) + remote.length + local.length;
+  const heldEntries = new Set([
+    ...remote.filter((item) => item.result === 'HELD' || item.result === 'RESULT_UNOBSERVED').map((item) => item.entryId),
+    ...local.filter((item) => item.status === 'RESULT_HELD').map((item) => item.entryId),
+  ]);
+
+  function confirmStop() {
+    AppAlert.alert('자동화를 정지할까요?', '현재 행동의 자동화 진행을 중단하고 대기 작업을 비웁니다. 이미 HOF에 제출된 행동은 적용됐을 수 있습니다.', [
+      { text: '취소', style: 'cancel', isPreferred: true },
+      { text: '정지', style: 'destructive', onPress: () => onChangeState('stop') },
+    ], { cancelable: true });
+  }
 
   return (
     <View style={styles.stack}>
@@ -128,6 +167,7 @@ export function UnifiedAutomationDashboard({
               {statusLabel(aggregate)}
             </Text>
           </View>
+          {appliedPresetName ? <Text style={styles.presetMeta}>프리셋 · {appliedPresetName}</Text> : null}
           <Text numberOfLines={1} style={styles.refreshMeta}>
             모험맵 {formatAdventureDailyRefresh(runtime.dailyRefresh).replace(/^오늘 /, '')}
           </Text>
@@ -144,17 +184,7 @@ export function UnifiedAutomationDashboard({
             {current ? <CurrentAction current={current} /> : null}
           </>
         ) : waitingCaptcha ? (
-          <>
-            <Text style={styles.stopTitle}>캡차 인증이 필요합니다. 해결될 때까지 자동으로 다시 확인합니다.</Text>
-            <PrimaryButton
-              accessibilityLabel="캡차 인증 열기"
-              label="지금 인증하기"
-              onPress={onOpenCaptcha}
-              size="compact"
-              style={styles.captchaButton}
-              variant="primary"
-            />
-          </>
+          <Text style={styles.stopTitle}>캡차 인증이 필요합니다. 해결될 때까지 자동으로 다시 확인합니다.</Text>
         ) : waitingLogin ? (
           <Text style={styles.stopTitle}>HOF 로그인이 필요합니다. 저장된 로그인 정보로 {retryDelay(runtime.nextAttemptAt, nowMs)} 다시 시도합니다.</Text>
         ) : waitingForHof ? (
@@ -163,15 +193,91 @@ export function UnifiedAutomationDashboard({
           <Text style={styles.stopTitle}>한 순환을 마쳤습니다. 1번부터 다시 확인합니다.</Text>
         ) : waitingForWork ? (
           <Text style={styles.stopTitle}>현재 진행할 작업이 없습니다. 실행 가능한 작업이 생기면 자동으로 계속합니다.</Text>
+        ) : current == null && paused ? (
+          <Text style={styles.stopTitle}>일시정지 상태입니다. 재개하면 최신 상태에서 다시 판단합니다.</Text>
+        ) : current == null && stopped ? (
+          <Text style={styles.stopTitle}>자동화가 정지되어 있습니다.</Text>
         ) : (
           <CurrentAction current={current} />
         )}
 
-        {hasPreparationFailures && runtime.preparationFailures ? (
+        {waitingCaptcha || gate != null ? (
+          <PrimaryButton
+            accessibilityLabel="캡차 인증 열기"
+            label="지금 인증하기"
+            onPress={onOpenCaptcha}
+            size="compact"
+            style={styles.captchaButton}
+            variant="primary"
+          />
+        ) : null}
+
+        {stopped && runtime.lastError && runtime.stopReason !== 'MANUAL_STOP' ? (
+          <Text style={styles.dangerTextBox}>{runtime.lastError}</Text>
+        ) : null}
+
+        <View style={styles.actionRow}>
+          <View style={[styles.actionCell, actionCell]}>
+            <PrimaryButton
+              accessibilityLabel={draining ? '일시정지 대기' : undefined}
+              disabled={busy || draining}
+              loading={actionSaving === primaryAction}
+              label={primaryAction === 'start' ? '시작' : primaryAction === 'resume' ? '재개' : draining ? '대기 중' : '일시정지'}
+              onPress={() => onChangeState(primaryAction)}
+              size="compact"
+              style={styles.actionButton}
+            />
+          </View>
+          {canStop ? (
+            <View style={[styles.actionCell, actionCell]}>
+              <PrimaryButton
+                disabled={busy}
+                loading={actionSaving === 'stop'}
+                label="정지"
+                onPress={confirmStop}
+                size="compact"
+                style={styles.actionButton}
+                variant="danger"
+              />
+            </View>
+          ) : null}
+          <View style={[styles.actionCell, actionCell]}>
+            <PrimaryButton
+              label={hasPresetEditor ? '프리셋' : '설정'}
+              onPress={onOpenSettings}
+              size="compact"
+              style={styles.actionButton}
+              variant="secondary"
+            />
+          </View>
+          <View style={[styles.actionCell, actionCell]}>
+            <PrimaryButton
+              label="판단 이력"
+              accessibilityLabel="판단 이력 열기"
+              onPress={onOpenHistory}
+              size="compact"
+              style={styles.actionButton}
+              variant="secondary"
+            />
+          </View>
+        </View>
+
+        {failures.length > 0 ? (
           <View style={styles.warningBlock}>
-            {runtime.preparationFailures.map((failure, index) => {
+            <Pressable
+              accessibilityLabel={preparationLabel}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: preparationExpanded }}
+              onPress={() => setPreparationExpanded((expanded) => !expanded)}
+              style={({ pressed }) => [styles.warningToggle, pressed && styles.pressed]}
+            >
+              <Text style={[styles.warningText, styles.preparationLabel]}>{preparationLabel}</Text>
+              <ChevronRight color={theme.colors.warning} size={15}
+                style={preparationExpanded ? styles.warningChevronExpanded : undefined} />
+            </Pressable>
+            {preparationExpanded ? failures.map((failure, index) => {
               const entry = aggregate.entries.find((item) => item.id === failure.entryId);
-              const label = failure.entryDisplayName ?? (entry ? AUTOMATION_TYPE_METADATA[entry.type].label : '자동화');
+              const label = failure.entryDisplayName ?? (entry ? automationEntryDisplayName(entry, aggregate.entries) : '자동화');
               return (
                 <Fragment key={`${failure.entryId}:${failure.targetKey ?? ''}`}>
                   {index > 0 ? <CardDivider /> : null}
@@ -187,92 +293,26 @@ export function UnifiedAutomationDashboard({
                   </View>
                 </Fragment>
               );
-            })}
+            }) : null}
           </View>
         ) : null}
-
-        <View style={styles.actionRow}>
-          {runtime.lifecycle === 'STOPPED' ? (
-            <PrimaryButton
-              disabled={busy}
-              icon={<Play color={theme.colors.primaryInk} size={15} />}
-              label="실행"
-              onPress={() => onChangeState('start')}
-              size="compact"
-              style={styles.actionButton}
-              variant="primary"
-            />
-          ) : null}
-          {runtime.lifecycle === 'RUNNING' ? (
-            <PrimaryButton
-              disabled={busy}
-              icon={<Pause color={theme.colors.primaryInk} size={15} />}
-              label="일시정지"
-              onPress={() => onChangeState('pause')}
-              size="compact"
-              style={styles.actionButton}
-              variant="primary"
-            />
-          ) : null}
-          {runtime.lifecycle === 'DRAINING' ? (
-            <PrimaryButton
-              accessibilityLabel="일시정지 대기"
-              disabled
-              icon={<Pause color={theme.colors.primaryInk} size={15} />}
-              label="대기 중"
-              onPress={() => undefined}
-              size="compact"
-              style={styles.actionButton}
-              variant="primary"
-            />
-          ) : null}
-          {paused ? (
-            <PrimaryButton
-              disabled={busy}
-              icon={<Play color={theme.colors.primaryInk} size={15} />}
-              label="실행"
-              onPress={() => onChangeState('resume')}
-              size="compact"
-              style={styles.actionButton}
-              variant="primary"
-            />
-          ) : null}
-          {running || paused ? (
-            <PrimaryButton
-              disabled={busy}
-              label="정지"
-              onPress={() => onChangeState('stop')}
-              size="compact"
-              style={styles.actionButton}
-              variant="secondary"
-            />
-          ) : null}
-          <PrimaryButton
-            disabled={busy}
-            label="설정"
-            onPress={onOpenSettings}
-            size="compact"
-            style={styles.actionButton}
-            variant="secondary"
-          />
-          <PrimaryButton
-            disabled={busy}
-            label="기록"
-            onPress={onOpenHistory ?? (() => undefined)}
-            size="compact"
-            style={styles.actionButton}
-            variant="secondary"
-          />
-        </View>
 
         {running || paused ? (
           <Text style={styles.controlHint}>
             {running && current != null
-              ? '현재 행동 완료 후 우선순위를 다시 확인합니다 · 일시정지는 현 행동 후 멈춤'
+              ? '현재 행동 완료 후 판단 순서를 다시 확인합니다 · 일시정지는 현 행동 후 멈춤'
               : '일시정지는 현재 행동을 마친 뒤 멈추고, 정지는 대기·실행 작업을 즉시 비웁니다.'}
           </Text>
         ) : null}
       </SectionCard>
+
+      {convergenceCount > 0 ? (
+        <ConvergenceBanner aggregate={aggregate} convergence={convergence}
+          onOpenHistory={onOpenHistory} nowMs={effectiveNow} />
+      ) : null}
+      {convergenceUnavailable ? (
+        <Text accessibilityRole="alert" style={styles.metaText}>보류·전투 관문 상태를 확인하지 못했어요.</Text>
+      ) : null}
 
       {warningCount > 0 ? (
         <View style={styles.warningCard}>
@@ -312,44 +352,29 @@ export function UnifiedAutomationDashboard({
         </View>
       ) : null}
 
-      {onNavigateTab ? (
-        <View accessibilityLabel="수동 조작 바로가기" style={styles.quickGrid}>
-          <QuickHubTile
-            title="수동 전투"
-            subtitle={battleCategoryCount != null && battleCategoryCount > 0 ? `${battleCategoryCount}개 분류` : '맵 선택·실행'}
-            accessibilityLabel="수동 전투 탭으로 이동"
-            onPress={() => onNavigateTab('battle')}
-          />
-          <QuickHubTile
-            title="캐릭터·프리셋"
-            subtitle={characterCount != null && characterCount > 0 ? `활성 ${characterCount}명` : '스탯·장비·패턴'}
-            accessibilityLabel="캐릭터 및 프리셋 탭으로 이동"
-            onPress={() => onNavigateTab('characters')}
-          />
-          <QuickHubTile
-            title="마을 시설"
-            subtitle="상점·경매·낚시·제작"
-            accessibilityLabel="마을 시설 탭으로 이동"
-            onPress={() => onNavigateTab('town')}
-          />
-          <QuickHubTile
-            title="전투 로그"
-            subtitle="펀드 통계·상세 기록"
-            accessibilityLabel="데이터 및 전투 로그 탭으로 이동"
-            onPress={() => onNavigateTab('data')}
-          />
-        </View>
-      ) : null}
+      <View style={styles.shortcuts}>
+        <PrimaryButton label="전투 로그" onPress={onOpenBattleLogs} size="compact" style={styles.shortcut} variant="secondary" />
+        <PrimaryButton
+          label={convergenceCount ? `판단 이력 · ${convergenceCount}` : '판단 이력'}
+          accessibilityLabel={convergenceCount ? `판단 이력, 확인할 상태 ${convergenceCount}건` : '판단 이력'}
+          onPress={onOpenHistory} size="compact" style={styles.shortcut} variant="secondary"
+        />
+        {onNavigateTab ? <PrimaryButton label="수동 전투" onPress={() => onNavigateTab('battle')}
+          size="compact" style={styles.shortcut} variant="secondary" /> : null}
+      </View>
 
       <SectionCard
         padded={false}
         right={aggregate.entries.length > 0 ? (
           <Text style={styles.entryCountMeta}>{aggregate.entries.length}개</Text>
         ) : undefined}
-        title="자동화 우선순위"
+        title="판단 순서"
       >
         {aggregate.entries.length === 0 ? (
-          <Text style={styles.emptyText}>자동화 구성을 추가해 주세요.</Text>
+          <View style={styles.emptyState}>
+            <Text style={styles.metaText}>판단할 자동화 항목이 없어요.</Text>
+            <PrimaryButton label="자동화 설정 열기" onPress={onOpenSettings} size="compact" variant="secondary" />
+          </View>
         ) : (
           <View style={styles.entryList}>
             {aggregate.entries.map((entry, index) => {
@@ -366,6 +391,7 @@ export function UnifiedAutomationDashboard({
                   <EntryRow
                     active={isCurrentEntry}
                     entry={entry}
+                    held={heldEntries.has(entry.id)}
                     index={index}
                     label={label}
                     onPress={() => onOpenModule(entry.id)}
@@ -380,29 +406,67 @@ export function UnifiedAutomationDashboard({
   );
 }
 
-function QuickHubTile({
-  title,
-  subtitle,
-  accessibilityLabel,
-  onPress,
+function ConvergenceBanner({
+  aggregate, convergence, onOpenHistory, nowMs,
 }: {
-  title: string;
-  subtitle: string;
-  accessibilityLabel: string;
-  onPress: () => void;
+  aggregate: TypedAutomationAggregateResponse;
+  convergence: AutomationConvergenceStatus | null;
+  onOpenHistory: () => void;
+  nowMs: number;
 }) {
+  if (!convergence) return null;
+  const { battleGate, items, localResults = [] } = convergence;
+  const entryName = (id: number | null) => {
+    const entry = aggregate.entries.find((item) => item.id === id);
+    return entry ? automationEntryDisplayName(entry, aggregate.entries) : null;
+  };
+  const held = items.filter((item) => item.result === 'HELD' || item.result === 'RESULT_UNOBSERVED');
+  const checking = items.filter((item) => !held.includes(item));
+  const groups = [
+    { title: '자동화 항목 보류', records: [
+      ...held.map((item) => ({
+        name: entryName(item.entryId) ?? convergenceActionLabel(item.actionKind),
+        scope: item.impactScope, next: item.nextProbeAt, condition: item.releaseCondition,
+      })),
+      ...localResults.filter((item) => item.status === 'RESULT_HELD').map((item) => ({
+        name: item.entryDisplayName ?? entryName(item.entryId) ?? '자동화 후처리',
+        scope: item.impactScope, next: item.nextAttemptAt, condition: item.releaseCondition,
+      })),
+    ] },
+    { title: '결과 확인 대기', records: [
+      ...checking.map((item) => ({
+        name: entryName(item.entryId) ?? convergenceActionLabel(item.actionKind),
+        scope: item.impactScope, next: item.nextProbeAt, condition: item.releaseCondition,
+      })),
+      ...localResults.filter((item) => item.status === 'RESULT_PENDING').map((item) => ({
+        name: item.entryDisplayName ?? entryName(item.entryId) ?? '자동화 후처리',
+        scope: item.impactScope, next: item.nextAttemptAt, condition: item.releaseCondition,
+      })),
+    ] },
+  ];
   return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.quickTile, pressed && styles.quickTilePressed]}
-    >
-      <View style={styles.quickCopy}>
-        <Text numberOfLines={2} style={styles.quickTitle}>{title}</Text>
-        <Text numberOfLines={2} style={styles.quickSubtitle}>{subtitle}</Text>
+    <Pressable accessibilityRole="button" accessibilityHint="판단 이력에서 자세히 확인합니다"
+      onPress={onOpenHistory} style={({ pressed }) => [styles.warningCard, styles.convergenceBanner, pressed && styles.pressed]}>
+      <View style={styles.convergenceCopy}>
+        {battleGate ? (
+          <Text style={styles.warningText}>
+            전투 관문 대기 · <Text style={styles.convergenceDetail}>
+              {[battleGate.impactScope, battleGate.reason, battleGate.releaseCondition].filter(Boolean).join(' · ')}
+            </Text>
+          </Text>
+        ) : null}
+        {groups.map(({ title, records }) => {
+          const first = records[0];
+          if (!first) return null;
+          return <Text key={title} style={styles.warningText}>
+            {title}{records.length > 1 ? ` ${records.length}건` : ''} · <Text style={styles.convergenceDetail}>
+              {[first.name, first.scope, first.next ? `다음 확인 ${formatCompactTimestamp(first.next, nowMs)}` : first.condition]
+                .filter(Boolean).join(' · ')}
+            </Text>
+          </Text>;
+        })}
       </View>
-      <ChevronRight color={theme.colors.textMuted} size={15} strokeWidth={1.75} />
+      <ChevronRight color={theme.colors.warning} size={15} />
     </Pressable>
   );
 }
@@ -489,28 +553,32 @@ function automationTypeLabel(type: AutomationType): string {
 function EntryRow({
   active,
   entry,
+  held,
   index,
   label,
   onPress,
 }: {
   active: boolean;
   entry: TypedAutomationEntryResponse;
+  held: boolean;
   index: number;
   label: string;
   onPress: () => void;
 }) {
   const hasWarning = entry.enabled && !entry.ready;
-  const pillLabel = active
+  const pillLabel = held ? '보류' : active
     ? '진행 중'
     : !entry.enabled
       ? '꺼짐'
       : hasWarning
         ? '경고'
         : '대기';
+  const summary = entrySummary(entry);
 
   return (
     <Pressable
-      accessibilityLabel={`${label} 설정 열기`}
+      accessibilityLabel={`${index + 1}번 ${label}, ${pillLabel}, ${summary}`}
+      accessibilityHint="항목 설정을 엽니다"
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.summaryRow, pressed && styles.summaryRowPressed]}
@@ -519,23 +587,22 @@ function EntryRow({
       <View style={styles.summaryCopy}>
         <Text numberOfLines={1} style={styles.summaryTitle}>{label}</Text>
         <Text numberOfLines={2} style={entry.ready ? styles.summaryDetail : styles.warningDetail}>
-          {entrySummary(entry)}
+          {summary}
         </Text>
       </View>
       <View
         style={[
           styles.rowPill,
           active && styles.rowPillActive,
-          hasWarning && styles.rowPillWarning,
-          !entry.enabled && styles.rowPillOff,
+          (held || hasWarning) && styles.rowPillWarning,
         ]}
       >
         <Text
           style={[
             styles.rowPillText,
             active && styles.rowPillTextActive,
-            hasWarning && styles.rowPillTextWarning,
-            !entry.enabled && styles.rowPillTextOff,
+            (held || hasWarning) && styles.rowPillTextWarning,
+            !held && !entry.enabled && styles.rowPillTextOff,
           ]}
         >
           {pillLabel}
@@ -604,12 +671,14 @@ const styles = StyleSheet.create({
   heroHeader: {
     alignItems: 'center',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     gap: theme.spacing.sm,
   },
   statusPill: {
     alignItems: 'center',
     flexDirection: 'row',
+    flexShrink: 1,
     gap: theme.spacing.sm,
     backgroundColor: theme.colors.successSoft,
     borderRadius: theme.radius.pill,
@@ -625,6 +694,7 @@ const styles = StyleSheet.create({
   warningDot: { backgroundColor: theme.colors.warning },
   statusLabel: {
     color: theme.colors.success,
+    flexShrink: 1,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.semibold,
@@ -632,6 +702,18 @@ const styles = StyleSheet.create({
   idleStatusLabel: { color: theme.colors.textSecondary },
   warningStatusLabel: { color: theme.colors.warning },
   dangerText: { color: theme.colors.danger },
+  dangerTextBox: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+  },
+  presetMeta: {
+    color: theme.colors.textSecondary,
+    flexShrink: 1,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
   refreshMeta: {
     color: theme.colors.textMuted,
     flexShrink: 1,
@@ -725,6 +807,20 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
   warningChevronExpanded: { transform: [{ rotate: '90deg' }] },
+  convergenceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    minHeight: theme.control.touch,
+    padding: theme.layout.cardPadding,
+  },
+  convergenceCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  convergenceDetail: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
   warningList: {
     borderTopColor: theme.colors.warningBorder,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -734,6 +830,7 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.md,
     overflow: 'hidden',
   },
+  preparationLabel: { flex: 1 },
   failureItem: {
     gap: theme.spacing.xs,
     padding: theme.layout.cardPadding,
@@ -767,55 +864,17 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.medium,
   },
   captchaButton: { marginTop: theme.spacing.xs },
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm, width: '100%' },
-  actionButton: { flexGrow: 1, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.md },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', width: '100%' },
+  actionCell: { padding: theme.spacing.xs },
+  actionButton: { paddingHorizontal: theme.spacing.sm },
   controlHint: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.regular,
   },
-  quickGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: theme.spacing.md,
-  },
-  quickTile: {
-    flexGrow: 1,
-    flexBasis: '47%',
-    minWidth: 136,
-    minHeight: theme.control.primary,
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.md,
-    paddingHorizontal: theme.layout.cardPadding,
-    paddingVertical: theme.spacing.md,
-  },
-  quickTilePressed: {
-    backgroundColor: theme.colors.surfacePressed,
-  },
-  quickCopy: {
-    flex: 1,
-    minWidth: 0,
-    gap: theme.spacing.xs,
-  },
-  quickTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    fontWeight: theme.fontWeight.semibold,
-  },
-  quickSubtitle: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.micro,
-    lineHeight: theme.lineHeight.compact,
-    fontWeight: theme.fontWeight.regular,
-    fontVariant: ['tabular-nums'],
-  },
+  shortcuts: { flexDirection: 'row', gap: theme.spacing.sm },
+  shortcut: { flex: 1, paddingHorizontal: theme.spacing.sm },
   pressed: { opacity: 0.78 },
   entryCountMeta: {
     color: theme.colors.textMuted,
@@ -828,14 +887,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.layout.cardPadding,
     paddingBottom: theme.spacing.sm,
   },
-  emptyText: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    fontWeight: theme.fontWeight.regular,
-    paddingHorizontal: theme.layout.cardPadding,
-    paddingBottom: theme.layout.cardPadding,
-  },
+  emptyState: { padding: theme.layout.cardPadding, gap: theme.spacing.sm },
   summaryRow: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -883,7 +935,6 @@ const styles = StyleSheet.create({
   },
   rowPillActive: { backgroundColor: theme.colors.successSoft },
   rowPillWarning: { backgroundColor: theme.colors.warningSoft },
-  rowPillOff: { backgroundColor: theme.colors.surfaceAlt },
   rowPillText: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.micro,

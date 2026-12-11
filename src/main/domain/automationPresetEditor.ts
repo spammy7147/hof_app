@@ -65,6 +65,10 @@ export class AutomationPresetEditor {
   getSnapshot = (): EditorSnapshot => this.snapshot;
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
 
+  fetchApplied(): Promise<AppliedAutomationPresetResponse | null> {
+    return this.api.getApplied();
+  }
+
   reset(): void {
     this.generation++;
     this.baseline = null;
