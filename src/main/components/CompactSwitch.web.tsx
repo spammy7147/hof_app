@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { theme } from '../styles/theme';
 import type { CompactSwitchProps } from './CompactSwitch';
 
-/** HTML button이 Space·Enter와 비활성화를 처리하고, 트랙은 장식으로 표시한다. */
+/** HTML button이 Space·Enter를 처리하고, 비활성화 중에도 기존 포커스를 유지한다. */
 export function CompactSwitch({ value = false, disabled, onValueChange, style, ...props }: CompactSwitchProps) {
   return (
     <View style={[styles.target, style]}>
@@ -13,8 +13,10 @@ export function CompactSwitch({ value = false, disabled, onValueChange, style, .
         aria-label={props.accessibilityLabel}
         aria-description={props.accessibilityHint}
         aria-checked={value}
-        disabled={disabled}
-        onClick={() => onValueChange?.(!value)}
+        aria-disabled={disabled}
+        onClick={() => {
+          if (!disabled) onValueChange?.(!value);
+        }}
         style={{
           alignItems: 'center', justifyContent: 'center', display: 'flex',
           minWidth: theme.control.touch, minHeight: theme.control.touch, width: '100%',

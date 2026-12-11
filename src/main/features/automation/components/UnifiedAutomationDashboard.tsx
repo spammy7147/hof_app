@@ -10,7 +10,6 @@ import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatAdventureDailyRefresh } from '../../../domain/adventureMapAutomation';
 import { formatCompactTimestamp } from '../../../domain/compactTime';
 import { convergenceActionLabel } from '../../../domain/automationConvergence';
-import type { MainTabId } from '../../../domain/mainTabs';
 import { AUTOMATION_TYPE_METADATA, automationEntryDisplayName } from '../../../domain/typedAutomation';
 import { theme } from '../../../styles/theme';
 import { AppAlert } from '../../../platform/AppAlert';
@@ -36,7 +35,9 @@ type Props = {
   onOpenCaptcha: () => void;
   onOpenHistory: () => void;
   onOpenBattleLogs: () => void;
-  onNavigateTab?: (tabId: MainTabId) => void;
+  onOpenLoginSettings: () => void;
+  onOpenManualBattle: () => void;
+  recentManualBattleName?: string;
   nowMs?: number;
 };
 
@@ -75,7 +76,9 @@ export function UnifiedAutomationDashboard({
   onOpenCaptcha,
   onOpenHistory,
   onOpenBattleLogs,
-  onNavigateTab,
+  onOpenLoginSettings,
+  onOpenManualBattle,
+  recentManualBattleName,
   nowMs,
 }: Props) {
   const [warningsExpanded, setWarningsExpanded] = useState(false);
@@ -115,6 +118,7 @@ export function UnifiedAutomationDashboard({
   const buttonColumns = canStop && width < 340 * Math.max(1, fontScale) ? 2 : canStop ? 4 : 3;
   const actionCell = { flexBasis: `${100 / buttonColumns}%` as const };
   const gate = convergence?.battleGate;
+  const showCaptchaAction = waitingCaptcha || gate != null;
   const remote = convergence?.items ?? [];
   const local = convergence?.localResults ?? [];
   const convergenceCount = Number(gate != null) + remote.length + local.length;
@@ -201,7 +205,7 @@ export function UnifiedAutomationDashboard({
           <CurrentAction current={current} />
         )}
 
-        {waitingCaptcha || gate != null ? (
+        {showCaptchaAction ? (
           <PrimaryButton
             accessibilityLabel="캡차 인증 열기"
             label="지금 인증하기"
@@ -209,6 +213,14 @@ export function UnifiedAutomationDashboard({
             size="compact"
             style={styles.captchaButton}
             variant="primary"
+          />
+        ) : null}
+        {waitingLogin ? (
+          <PrimaryButton
+            label="로그인 설정 열기"
+            onPress={onOpenLoginSettings}
+            size="compact"
+            variant={showCaptchaAction ? 'secondary' : 'primary'}
           />
         ) : null}
 
@@ -226,6 +238,7 @@ export function UnifiedAutomationDashboard({
               onPress={() => onChangeState(primaryAction)}
               size="compact"
               style={styles.actionButton}
+              variant={showCaptchaAction || waitingLogin ? 'secondary' : 'primary'}
             />
           </View>
           {canStop ? (
@@ -285,7 +298,7 @@ export function UnifiedAutomationDashboard({
                     <Text style={styles.warningText}>{label} · 준비 실패</Text>
                     {failure.targetName ? <Text style={styles.stopReason}>{failure.targetName}</Text> : null}
                     <Text style={styles.stopReason}>{failure.message}</Text>
-                    <Text style={styles.metaText}>
+                    <Text style={styles.preparationTime}>
                       {new Date(failure.retryAt).getTime() > effectiveNow
                         ? `재판단 예정 ${formatCompactTimestamp(failure.retryAt, effectiveNow)}`
                         : '예정 시각이 되어 최신 상태를 다시 확인합니다.'}
@@ -337,7 +350,7 @@ export function UnifiedAutomationDashboard({
             <View style={styles.warningList}>
               {warnings.map((warning, index) => (
                 <Fragment key={warning}>
-                  {index > 0 ? <CardDivider /> : null}
+                  {index > 0 ? <CardDivider style={styles.controlDivider} /> : null}
                   <WarningRow
                     entries={aggregate.entries.filter((entry) => entry.warnings.includes(warning))}
                     allEntries={aggregate.entries}
@@ -359,8 +372,14 @@ export function UnifiedAutomationDashboard({
           accessibilityLabel={convergenceCount ? `판단 이력, 확인할 상태 ${convergenceCount}건` : '판단 이력'}
           onPress={onOpenHistory} size="compact" style={styles.shortcut} variant="secondary"
         />
-        {onNavigateTab ? <PrimaryButton label="수동 전투" onPress={() => onNavigateTab('battle')}
-          size="compact" style={styles.shortcut} variant="secondary" /> : null}
+        <PrimaryButton
+          accessibilityLabel={recentManualBattleName ? `최근 수동 전투 ${recentManualBattleName} 열기` : '수동 전투'}
+          label="수동 전투"
+          onPress={onOpenManualBattle}
+          size="compact"
+          style={styles.shortcut}
+          variant="secondary"
+        />
       </View>
 
       <SectionCard
@@ -387,7 +406,7 @@ export function UnifiedAutomationDashboard({
               );
               return (
                 <Fragment key={entry.id}>
-                  {index > 0 ? <CardDivider /> : null}
+                  {index > 0 ? <CardDivider style={styles.controlDivider} /> : null}
                   <EntryRow
                     active={isCurrentEntry}
                     entry={entry}
@@ -665,7 +684,7 @@ function entrySummary(entry: TypedAutomationEntryResponse): string {
 
 const styles = StyleSheet.create({
   stack: { gap: theme.layout.sectionGap },
-  hero: { gap: theme.spacing.md },
+  hero: { gap: theme.spacing.lg },
   warningHero: { borderColor: theme.colors.warningBorder },
   dangerHero: { borderColor: theme.colors.danger },
   heroHeader: {
@@ -782,6 +801,13 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.regular,
     fontVariant: ['tabular-nums'],
   },
+  preparationTime: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
   warningCard: {
     backgroundColor: theme.colors.warningSoft,
     borderColor: theme.colors.warningBorder,
@@ -795,8 +821,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     paddingHorizontal: theme.layout.cardPadding,
     paddingVertical: theme.spacing.sm,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
   },
   warningToggleHint: {
     color: theme.colors.warning,
@@ -811,7 +837,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
-    minHeight: theme.control.touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     padding: theme.layout.cardPadding,
   },
   convergenceCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
@@ -824,6 +851,7 @@ const styles = StyleSheet.create({
   warningList: {
     borderTopColor: theme.colors.warningBorder,
     borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: theme.control.touchGap,
   },
   warningBlock: {
     backgroundColor: theme.colors.warningSoft,
@@ -841,8 +869,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     paddingHorizontal: theme.layout.cardPadding,
     paddingVertical: theme.spacing.md,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
   },
   warningCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
   warningSource: {
@@ -865,7 +893,7 @@ const styles = StyleSheet.create({
   },
   captchaButton: { marginTop: theme.spacing.xs },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', width: '100%' },
-  actionCell: { padding: theme.spacing.xs },
+  actionCell: { padding: theme.control.touchGap / 2 },
   actionButton: { paddingHorizontal: theme.spacing.sm },
   controlHint: {
     color: theme.colors.textMuted,
@@ -873,7 +901,7 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.regular,
   },
-  shortcuts: { flexDirection: 'row', gap: theme.spacing.sm },
+  shortcuts: { flexDirection: 'row', gap: theme.control.touchGap },
   shortcut: { flex: 1, paddingHorizontal: theme.spacing.sm },
   pressed: { opacity: 0.78 },
   entryCountMeta: {
@@ -887,14 +915,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.layout.cardPadding,
     paddingBottom: theme.spacing.sm,
   },
+  controlDivider: { marginVertical: theme.control.touchGap / 2 },
   emptyState: { padding: theme.layout.cardPadding, gap: theme.spacing.sm },
   summaryRow: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
   },
   summaryRowPressed: { opacity: 0.78 },
   entryIndex: {

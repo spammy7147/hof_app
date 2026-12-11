@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react-native';
 import type { ReactNode, Ref } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { theme } from '../styles/theme';
 
@@ -65,14 +65,13 @@ export function ScreenHeader({
   );
 }
 
-const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.md,
-    minHeight: touch,
+    minHeight: theme.control.touchTarget,
   },
   chrome: {
     paddingHorizontal: theme.layout.screenPadding,
@@ -82,8 +81,8 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.borderSubtle,
   },
   backButton: {
-    minWidth: touch,
-    minHeight: touch,
+    minWidth: theme.control.touchTarget,
+    minHeight: theme.control.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: theme.radius.sm,
@@ -114,7 +113,7 @@ const styles = StyleSheet.create({
   rightSlot: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: theme.control.touchGap,
     flexShrink: 0,
   },
 });

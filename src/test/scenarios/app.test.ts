@@ -185,6 +185,9 @@ it('홈에서 보류와 전투 관문을 확인하고 판단 이력과 전투 �
   assert.equal(statsReads, 0);
   assert.equal(ui.screen.queryByRole('tab', { name: '데이터' }), null);
   await user.press(ui.screen.getByRole('button', { name: '돌아가기' }));
+  assert.ok(await ui.screen.findByRole('tab', { name: '홈', selected: true }));
+  assert.equal(statsReads, 0);
+  await user.press(ui.screen.getByRole('tab', { name: '데이터' }));
   assert.ok(await ui.screen.findByRole('header', { name: '데이터' }));
   await ui.waitFor(() => assert.equal(statsReads, 1));
   await user.press(ui.screen.getByRole('tab', { name: '홈' }));
@@ -193,6 +196,10 @@ it('홈에서 보류와 전투 관문을 확인하고 판단 이력과 전투 �
   await ui.waitFor(() => assert.equal(logReads, 2));
   assert.equal(statsReads, 1);
   assert.equal(ui.screen.queryByRole('tab', { name: '데이터' }), null);
+  const closeLogs = back.mock.calls.filter(({ arguments: [event] }) => event === 'hardwareBackPress').at(-1)?.arguments[1];
+  assert.ok(closeLogs);
+  await ui.act(() => assert.equal(closeLogs(), true));
+  assert.ok(await ui.screen.findByRole('tab', { name: '홈', selected: true }));
   assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh', '/api/captcha/current/prepare']);
 });
 
@@ -276,8 +283,9 @@ it('홈 명단 반영을 기다리는 동안 Funds와 Time, 저장 목록을 보
   const user = ui.userEvent.setup();
   await user.press(ui.screen.getByRole('tab', { name: '캐릭' }));
   assert.ok(await ui.screen.findByText('저장된 캐릭터'));
-  await user.type(ui.screen.getByLabelText('캐릭터 검색'), '없는 캐릭터');
-  assert.equal(ui.screen.queryByText('저장된 캐릭터'), null);
+  await ui.fireEvent.changeText(ui.screen.getByLabelText('캐릭터 검색'), '없는 캐릭터');
+  assert.ok(ui.screen.getByText('저장된 캐릭터'));
+  assert.ok(await ui.screen.findByText('“없는 캐릭터” 검색 결과가 없습니다.'));
   await user.press(ui.screen.getByRole('button', { name: '검색어 지우기' }));
   assert.ok(ui.screen.getByText('저장된 캐릭터'));
   await ui.waitFor(() => assert.equal(observationReads, 2), { timeout: 2_000 });
@@ -1021,7 +1029,7 @@ it('마을 전체 뷰는 카테고리별 그룹과 최근 방문을 표시하고
   assert.ok(ui.screen.getByRole('header', { name: '최근 방문' }));
 
   await user.type(ui.screen.getByLabelText('마을 메뉴 검색'), '재봉');
-  assert.equal(ui.screen.queryByRole('header', { name: '최근 방문' }), null);
+  await ui.waitFor(() => assert.ok(!ui.screen.queryByRole('header', { name: '최근 방문' })));
   assert.ok(ui.screen.getByRole('button', { name: '클라리스의 재봉실 열기' }));
   assert.ok(ui.screen.getByRole('button', { name: '작업장-재봉틀 열기' }));
 

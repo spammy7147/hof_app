@@ -1,6 +1,6 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useCallback, useEffect, useRef, useState, type ElementRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppAlert as Alert } from '../../../platform/AppAlert';
 import { ChevronDown, ChevronRight, ChevronUp, Fish, GripVertical, House, Map, Plus, ScrollText, Shield, Swords, Trash2, Users } from 'lucide-react-native';
 import ReanimatedSwipeable, {
@@ -254,7 +254,7 @@ export function UnifiedAutomationSettings({
         <Text style={styles.helper}>자동화 항목은 100개, 맵은 유형별 전체 묶음 합계 100개까지 저장할 수 있어요.</Text>
         <Text style={styles.helper}>항목을 왼쪽으로 밀면 삭제할 수 있어요.</Text>
       </View> : null}
-      {reordering ? <Text style={styles.savingText}>우선순위 저장 중</Text> : null}
+      {reordering ? <Text style={styles.savingText}>판단 순서 저장 중</Text> : null}
 
       <AutomationAddSheet
         entries={entries}
@@ -485,7 +485,6 @@ function AutomationTypeIcon({ type }: { type: AutomationType }) {
   return <Fish {...iconProps} />;
 }
 
-const reorderButtonTouch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   stack: { gap: theme.layout.sectionGap },
@@ -574,8 +573,8 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.sm,
     borderWidth: 1,
     justifyContent: 'center',
-    minHeight: reorderButtonTouch,
-    minWidth: reorderButtonTouch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
   },
   announcementRow: {
     backgroundColor: theme.colors.surfaceAlt,

@@ -38,6 +38,27 @@ it('전송이 취소에 응답하지 않아도 수동 전투 대기와 전역 �
   assert.equal(send.mock.callCount(), 1);
 });
 
+it('캡차 준비·답안·자동 인식 POST는 응답이 없어도 기한에 취소되고 늦은 인증 실패로 재전송되지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const late = Promise.withResolvers<Response>();
+  const send = t.mock.method(globalThis, 'fetch', (_url: RequestInfo | URL, _init?: RequestInit) => late.promise);
+
+  const operations = [
+    api.prepareCurrentCaptcha(),
+    api.submitCaptchaAnswer(17, { answer: 'test', preparationVersion: 1 }),
+    api.retryCaptchaAutomatically(17),
+  ];
+  const expired = operations.map((operation) => assert.rejects(operation, /캡차 요청 확인 시간이 지났습니다/));
+  t.mock.timers.tick(30_000);
+  await Promise.all(expired);
+  assert.equal(send.mock.callCount(), 3);
+  assert.ok(send.mock.calls.every(({ arguments: [, init] }) => init?.signal?.aborted));
+
+  late.resolve(new Response(null, { status: 401 }));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(send.mock.callCount(), 3);
+});
+
 it('새 로그인 세대로 전환하면 끝나지 않은 요청을 취소하고 늦은 인증 오류의 재전송을 막는다', async (t) => {
   const oldResponse = Promise.withResolvers<Response>();
   const paths: string[] = [];
@@ -294,7 +315,7 @@ for (const failure of ['응답 유실', 'UNKNOWN 응답']) {
   });
 }
 
-it('수동 전투에 캡차가 필요하면 조회 오류에서 복구하고, 제출 중 취소하면 늦은 인증 성공에도 전투를 재개하지 않는다', async (t) => {
+it('캡차를 취소하거나 대기 건이 사라지면 수동 전투를 재전송하지 않는다', async (t) => {
   const { map, characters, presets } = battleFixtures();
   const challenge = {
     id: 17, accountId: 1, status: 'READY', prompt: '보안문자를 확인하세요.',
@@ -317,7 +338,8 @@ it('수동 전투에 캡차가 필요하면 조회 오류에서 복구하고, �
       preparations += 1;
       if (preparations === 1) return Response.json({ message: '일시적 서버 오류' }, { status: 503 });
       if (preparations === 2) return Response.json(challenge);
-      return Response.json({ code: 'RESOURCE_NOT_FOUND', message: '대기 중인 캡차가 없습니다.' }, { status: 404 });
+      if (preparations === 3) return Response.json({ code: 'RESOURCE_NOT_FOUND', message: '대기 중인 캡차가 없습니다.' }, { status: 404 });
+      return Response.json(null);
     }
     if (path === '/api/captcha/17/answer') return answer.promise;
   });
@@ -350,10 +372,17 @@ it('수동 전투에 캡차가 필요하면 조회 오류에서 복구하고, �
   assert.equal(ui.screen.queryByText('대기 중인 캡차가 없습니다.'), null);
   await ui.act(async () => { answer.resolve(Response.json({ ...challenge, status: 'SOLVED' })); });
   assert.ok(await ui.screen.findByText('대기 중인 캡차가 없습니다.'));
+  await ui.fireEvent(ui.screen.getByLabelText('캡차 입력'), 'requestClose');
+  assert.equal(ui.screen.queryByLabelText('캡차 입력'), null);
+  await user.press(ui.screen.getByRole('button', { name: '홈으로 돌아가기' }));
+  await user.press(ui.screen.getByRole('tab', { name: '전투' }));
+  await user.press(await ui.screen.findByRole('button', { name: '1회 전투', disabled: false }));
+  assert.ok(await ui.screen.findByText('대기 중인 캡차가 없습니다. 수동 전투를 다시 시작해 주세요.'));
+  assert.ok(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
   assert.deepEqual(writes.filter(({ path }) => path.startsWith('/api/captcha') || path === '/api/battles/run').map(({ path }) => path), [
     '/api/battles/run', '/api/captcha/current/prepare', '/api/captcha/current/prepare', '/api/captcha/17/answer', '/api/captcha/current/prepare',
+    '/api/battles/run', '/api/captcha/current/prepare',
   ]);
-  await ui.fireEvent(ui.screen.getByLabelText('캡차 입력'), 'requestClose');
   assert.equal(ui.screen.queryByLabelText('캡차 입력'), null);
 });
 
@@ -370,7 +399,7 @@ it('홈을 확인하는 동안 끝난 수동 전투 결과와 맵 선택이 전�
   });
   const user = ui.userEvent.setup();
   await openAuthenticatedApp();
-  await user.press(ui.screen.getByRole('tab', { name: '전투' }));
+  await user.press(await ui.screen.findByRole('button', { name: '수동 전투' }));
   await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
   await user.press(await ui.screen.findByRole('button', { name: /연습 지역/ }));
   await user.press(await ui.screen.findByRole('button', { name: /시나리오 전장/, disabled: false }));
@@ -385,8 +414,14 @@ it('홈을 확인하는 동안 끝난 수동 전투 결과와 맵 선택이 전�
   await ui.act(async () => { run.resolve(Response.json(battleVictory)); });
   await user.press(ui.screen.getByRole('tab', { name: '전투' }));
   assert.ok(await ui.screen.findByText('전투 승리'));
-  await user.press(ui.screen.getByRole('button', { name: '최근 전투 시나리오 전장 선택' }));
   assert.ok(await ui.screen.findByRole('button', { name: '1회 전투', disabled: false }));
+  await user.press(ui.screen.getByRole('button', { name: /시나리오 전장/, expanded: true }));
+  assert.equal(ui.screen.queryByRole('button', { name: '1회 전투' }), null);
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  await user.press(await ui.screen.findByRole('button', { name: '최근 수동 전투 시나리오 전장 열기' }));
+  assert.ok(await ui.screen.findByText('전투 승리'));
+  await user.press(ui.screen.getByRole('button', { name: '최근 전투 시나리오 전장 선택' }));
+  assert.ok(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
 });
 
 it('마을에서 선택한 전투 대상이 사라지면 목록을 다시 확인해 열 수 있다', async (t) => {

@@ -1,10 +1,30 @@
 import { Search, X } from 'lucide-react-native';
-import { useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type ViewStyle,
 } from 'react-native';
 
 import { theme } from '../styles/theme';
+
+const SEARCH_DEBOUNCE_MS = 150;
+
+export function useDebouncedSearch() {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('');
+
+  useEffect(() => {
+    if (!query.trim()) return;
+    const timer = setTimeout(() => setFilter(query), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  function changeQuery(value: string) {
+    setQuery(value);
+    if (!value.trim()) setFilter('');
+  }
+
+  return { query, filter, changeQuery };
+}
 
 type SearchInputProps = {
   accessibilityLabel: string;
@@ -53,7 +73,6 @@ export function SearchInput({ accessibilityLabel, onChangeText, placeholder, ref
   );
 }
 
-const clearTarget = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   field: {
@@ -83,8 +102,8 @@ const styles = StyleSheet.create({
   clearButton: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: clearTarget,
-    minWidth: clearTarget,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     borderRadius: theme.radius.md,
   },
   pressed: {

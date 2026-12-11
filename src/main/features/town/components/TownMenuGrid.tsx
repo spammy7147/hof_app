@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Image } from 'expo-image';
 import {
   Dimensions,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -145,16 +144,14 @@ function EmptyMenuList() {
   );
 }
 
-const townTouch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
-const tileGap = Platform.OS === 'android' ? theme.spacing.lg : theme.layout.rowGap;
 
 const styles = StyleSheet.create({
   grid: {
-    gap: tileGap,
+    gap: theme.control.touchGap,
   },
   row: {
     flexDirection: 'row',
-    gap: tileGap,
+    gap: theme.control.touchGap,
   },
   cell: {
     flex: 1,
@@ -168,8 +165,8 @@ const styles = StyleSheet.create({
   },
   card: {
     flex: 1,
-    minHeight: townTouch,
-    minWidth: townTouch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { RefreshCw } from "lucide-react-native";
 
 import { ScreenHeader } from "./ScreenHeader";
@@ -123,7 +123,6 @@ export function extractPrimaryStatValues(
   return values;
 }
 
-const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   preview: {
@@ -145,8 +144,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.radius.sm,
-    minHeight: touch,
-    minWidth: touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
   },
   iconButtonPressed: {
     backgroundColor: theme.colors.surfacePressed,

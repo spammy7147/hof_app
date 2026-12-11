@@ -17,7 +17,7 @@ type UseCaptchaGateOptions = {
 };
 
 type CaptchaOperation = 'prepare' | 'submit' | 'autoSolve';
-type OperationFlight = { generation: number; settled: Promise<void> };
+type OperationFlight = { generation: number; settled: Promise<void>; controller: AbortController };
 
 const NO_PENDING_CAPTCHA = '대기 중인 캡차가 없습니다.';
 
@@ -57,24 +57,41 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
     pending?.resolve();
   }, [clearModal]);
 
+  const finishWithoutChallenge = useCallback(() => {
+    if (pendingResumeRef.current) {
+      rejectPending(new Error(`${NO_PENDING_CAPTCHA} 수동 전투를 다시 시작해 주세요.`));
+      clearModal();
+    } else {
+      setCaptcha(null);
+    }
+    return false;
+  }, [clearModal, rejectPending]);
+
   const runOperation = useCallback(async (
     kind: CaptchaOperation,
-    execute: (isCurrent: () => boolean) => Promise<boolean>,
+    execute: (isCurrent: () => boolean, signal: AbortSignal) => Promise<boolean>,
   ): Promise<boolean> => {
     if (operationRef.current !== null) return false;
     const generation = modalGeneration.current;
     const isCurrent = () => modalGeneration.current === generation;
     let settle: () => void = () => undefined;
     const settled = new Promise<void>((resolve) => { settle = resolve; });
-    const flight = { generation, settled };
+    const controller = new AbortController();
+    const flight = { generation, settled, controller };
     operationRef.current = flight;
     setOperation(kind);
     setMessage(null);
     setErrorMessage(null);
     try {
-      return await execute(isCurrent);
+      return await execute(isCurrent, controller.signal);
     } catch (error) {
-      if (isCurrent()) setErrorMessage(describeError(error));
+      if (isCurrent()) {
+        // 계정 부재와 대기 건 없음은 같은 HTTP 상태를 사용한다.
+        if (error instanceof BackendApiError && error.statusCode === 404 && error.message === NO_PENDING_CAPTCHA) {
+          return finishWithoutChallenge();
+        }
+        setErrorMessage(describeError(error));
+      }
       return false;
     } finally {
       if (operationRef.current === flight) {
@@ -83,7 +100,7 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       }
       settle();
     }
-  }, [describeError]);
+  }, [describeError, finishWithoutChallenge]);
 
   /** 인증 시작과 새로고침은 같은 준비 요청으로 직렬화한다. */
   const open = useCallback(async (options?: { blocking?: boolean }) => {
@@ -106,22 +123,16 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       if (modalGeneration.current !== generation) return;
     }
 
-    await runOperation('prepare', async (isCurrent) => {
+    await runOperation('prepare', async (isCurrent, signal) => {
       setCaptcha(null);
-      try {
-        const preparedCaptcha = await api.prepareCurrentCaptcha();
-        if (!isCurrent()) return false;
-        if (preparedCaptcha == null) return true;
-        if (isCaptchaResolved(preparedCaptcha)) resolveChallenge();
-        else setCaptcha(preparedCaptcha);
-        return true;
-      } catch (error) {
-        // 준비 API는 대기 건 없음과 계정 부재에 같은 오류 코드를 사용한다.
-        if (error instanceof BackendApiError && error.statusCode === 404 && error.message === NO_PENDING_CAPTCHA) return true;
-        throw error;
-      }
+      const preparedCaptcha = await api.prepareCurrentCaptcha(signal);
+      if (!isCurrent()) return false;
+      if (preparedCaptcha == null) return finishWithoutChallenge();
+      if (isCaptchaResolved(preparedCaptcha)) resolveChallenge();
+      else setCaptcha(preparedCaptcha);
+      return true;
     });
-  }, [api, authenticated, rejectPending, resolveChallenge, runOperation]);
+  }, [api, authenticated, finishWithoutChallenge, rejectPending, resolveChallenge, runOperation]);
 
   /** 이미 대기 중인 전투가 있으면 같은 Promise를 반환해 중복 retry 흐름을 만들지 않는다. */
   const waitForResolution = useCallback((): Promise<void> => {
@@ -140,7 +151,7 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
 
   const close = useCallback(() => {
     rejectPending(new Error('수동 전투를 취소했습니다.'));
-    // 이미 전송한 인증 요청은 완료까지 직렬화하되, 닫힌 모달이나 취소한 전투에 결과를 적용하지 않는다.
+    // 전송한 인증 요청은 응답 또는 API 기한까지 직렬화하고, 닫힌 모달에는 결과를 적용하지 않는다.
     clearModal();
   }, [clearModal, rejectPending]);
 
@@ -160,12 +171,13 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       return false;
     }
 
-    return runOperation('submit', async (isCurrent) => {
+    return runOperation('submit', async (isCurrent, signal) => {
       const response = await api.submitCaptchaAnswer(captcha.id, {
         answer: trimmedAnswer,
         preparationVersion: captcha.preparationVersion,
-      });
+      }, signal);
       if (!isCurrent()) return false;
+      if (response == null) return finishWithoutChallenge();
       if (isCaptchaPending(response)) {
         setCaptcha(response);
         setMessage('캡차 인증이 아직 완료되지 않았습니다. 다시 입력하세요.');
@@ -177,7 +189,7 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       }
       return false;
     });
-  }, [api, authenticated, captcha, resolveChallenge, runOperation]);
+  }, [api, authenticated, captcha, finishWithoutChallenge, resolveChallenge, runOperation]);
 
   /** 수동 입력으로 전환된 현재 challenge에 대해 자동 인식 횟수를 새로 시작한다. */
   const retryAutomatic = useCallback(async (): Promise<void> => {
@@ -190,9 +202,10 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       return;
     }
 
-    await runOperation('autoSolve', async (isCurrent) => {
-      const response = await api.retryCaptchaAutomatically(captcha.id);
+    await runOperation('autoSolve', async (isCurrent, signal) => {
+      const response = await api.retryCaptchaAutomatically(captcha.id, signal);
       if (!isCurrent()) return false;
+      if (response == null) return finishWithoutChallenge();
       if (isCaptchaResolved(response)) {
         resolveChallenge();
         return true;
@@ -201,18 +214,20 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
       setMessage('자동 인식을 완료하지 못했습니다. 직접 입력하거나 다시 시도해 주세요.');
       return false;
     });
-  }, [api, authenticated, captcha, resolveChallenge, runOperation]);
+  }, [api, authenticated, captcha, finishWithoutChallenge, resolveChallenge, runOperation]);
 
   /** 로그아웃 시 모달 상태와 대기 중 전투를 모두 종료한다. */
   const reset = useCallback((error: unknown) => {
     rejectPending(error);
     clearModal();
+    operationRef.current?.controller.abort();
     operationRef.current = null;
     setOperation(null);
   }, [clearModal, rejectPending]);
 
   useEffect(() => () => {
     modalGeneration.current += 1;
+    operationRef.current?.controller.abort();
     operationRef.current = null;
     const pending = pendingResumeRef.current;
     pendingResumeRef.current = null;

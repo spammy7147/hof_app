@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, Switch, type SwitchProps, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, type SwitchProps, View } from 'react-native';
 
 import { theme } from '../styles/theme';
 
@@ -40,14 +40,13 @@ export function CompactSwitch({
   );
 }
 
-const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   target: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: touch,
-    minWidth: touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     flexShrink: 0,
   },
 });

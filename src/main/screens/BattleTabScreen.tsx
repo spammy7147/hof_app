@@ -44,12 +44,16 @@ import type {
   HofCharacter,
 } from '../types/api';
 
+export type RecentManualBattle = FishingBattleTarget & { name: string };
+
 type BattleTabScreenProps = {
   active?: boolean;
   authenticated: boolean;
   battle: BattleResource;
   characters: HofCharacter[];
   partyPresetCatalog: PartyPresetCatalogResource;
+  recentBattles: readonly RecentManualBattle[];
+  onBattleCompleted: (battle: RecentManualBattle) => void;
   initialTarget?: FishingBattleTarget | null;
   onInitialTargetConsumed?: () => void;
 };
@@ -105,6 +109,8 @@ export function BattleTabScreen({
   battle,
   characters,
   partyPresetCatalog,
+  recentBattles,
+  onBattleCompleted,
   initialTarget,
   onInitialTargetConsumed,
 }: BattleTabScreenProps) {
@@ -128,7 +134,6 @@ export function BattleTabScreen({
   const wasActive = useRef(active);
   const [runErrorsByMapKey, setRunErrorsByMapKey] = useState<Record<string, string>>({});
   const [resultsByMapKey, setResultsByMapKey] = useState<Record<string, BattleResultResponse>>({});
-  const [recentBattles, setRecentBattles] = useState<(FishingBattleTarget & { name: string })[]>([]);
   const [targetNavigation, setTargetNavigation] = useState<TargetNavigation | null>(null);
   const [jumpMapKey, setJumpMapKey] = useState<string | null>(null);
   const listRef = useRef<FlatList<BattleTreeRow>>(null);
@@ -410,10 +415,7 @@ export function BattleTabScreen({
         ...request,
       });
       if (!mounted.current) return;
-      setRecentBattles((current) => [
-        target,
-        ...current.filter((recent) => recent.categoryId !== target.categoryId || recent.mapCode !== target.mapCode),
-      ].slice(0, 3));
+      onBattleCompleted(target);
       setResultsByMapKey((current) => ({
         ...current,
         [mapKey]: result,
@@ -438,7 +440,7 @@ export function BattleTabScreen({
       runPending.current = false;
       if (mounted.current) setRunningBattle(null);
     }
-  }, [authenticated, categoriesToConfirm, characters, loadingCategories, mapErrorsByCategory, onRunBattle, refreshMapsAfterBattle]);
+  }, [authenticated, categoriesToConfirm, characters, loadingCategories, mapErrorsByCategory, onBattleCompleted, onRunBattle, refreshMapsAfterBattle]);
 
   /**
    * FlatList가 바로 그릴 수 있도록 카테고리/상태/그룹/맵을 하나의 row 배열로 평탄화한다.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Info, Settings } from 'lucide-react-native';
 
 import { describeHomePass } from '../domain/captchaPassMaintenance';
@@ -170,7 +170,6 @@ export function HomeStatusSummary({
   );
 }
 
-const iconTarget = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   container: {
@@ -209,8 +208,8 @@ const styles = StyleSheet.create({
     borderRadius: theme.radius.md,
     borderWidth: 1,
     justifyContent: 'center',
-    minHeight: iconTarget,
-    minWidth: iconTarget,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
   },
   iconButtonActive: {
     backgroundColor: theme.colors.primarySoft,

@@ -1,3 +1,8 @@
+import { Platform } from 'react-native';
+
+const standardTouch = 44;
+const android = Platform.OS === 'android';
+
 /** Standard Dark Operations Hub (Slate Pulse) 디자인 토큰 및 최대 밀도 기준. 화면별 색상·글자·여백·반경·조작 높이는 이 토큰을 사용한다. */
 export const theme = {
   colors: {
@@ -79,8 +84,9 @@ export const theme = {
     display: 26,
   },
   control: {
-    touch: 44,
-    touchAndroid: 48,
+    touch: standardTouch,
+    touchTarget: android ? 48 : standardTouch,
+    touchGap: android ? 8 : 4,
     denseRow: 46,
     input: 48,
     primary: 48,

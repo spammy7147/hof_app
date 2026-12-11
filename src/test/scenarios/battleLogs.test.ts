@@ -162,6 +162,7 @@ it('상세 조회 중인 카드만 진행을 표시하고 필터 변경이나 �
 });
 
 it('이전 통계를 보존한 갱신 실패와 날짜 빠른 조회를 구분한다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-11T15:00:00Z') });
   let refreshed = false;
   const dateRequests: string[] = [];
   serveBattleLogs(t, () => page([], null), {
@@ -183,7 +184,7 @@ it('이전 통계를 보존한 갱신 실패와 날짜 빠른 조회를 구분�
   await user.press(ui.screen.getByRole('button', { name: '통계 보기' }));
   await user.press(await ui.screen.findByRole('button', { name: /조회 날짜 .* 오늘 변경/ }));
   const today = dateRequests[0];
-  assert.ok(today);
+  assert.equal(today, '2026-12-12');
   assert.ok(ui.screen.getByRole('button', { name: '오늘' }));
   assert.ok(ui.screen.getByRole('button', { name: '2일 전' }));
   await user.press(ui.screen.getByRole('button', { name: '어제' }));

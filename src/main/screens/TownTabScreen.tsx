@@ -2,7 +2,6 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import {
   BackHandler,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -13,7 +12,7 @@ import {
 
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { SearchInput } from '../components/SearchInput';
+import { SearchInput, useDebouncedSearch } from '../components/SearchInput';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import {
   DEFAULT_TOWN_CATEGORY_ID,
@@ -86,7 +85,7 @@ function assertNever(value: never): never {
 /** 승인된 모든 마을 기능을 한 화면에서 검색하고 상세로 여는 단일 shell이다. */
 export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
   const [categoryId, setCategoryId] = useState<TownCategoryFilterId>(DEFAULT_TOWN_CATEGORY_ID);
-  const [query, setQuery] = useState('');
+  const { query, filter, changeQuery } = useDebouncedSearch();
   const [recentMenuIds, setRecentMenuIds] = useState<TownMenuId[]>([]);
   const [listWidth, setListWidth] = useState(0);
   const [internalMenuId, setInternalMenuId] = useState<TownMenuId | null>(null);
@@ -98,10 +97,10 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   const lastOpenedSourceRef = useRef<'grid' | 'recent'>('grid');
   const pendingFocusRestore = useRef<TownMenuId | null>(null);
 
-  const visibleMenus = useMemo(() => searchTownMenus(query, categoryId), [categoryId, query]);
+  const visibleMenus = useMemo(() => searchTownMenus(filter, categoryId), [categoryId, filter]);
   const groupedMenus = useMemo(() => groupTownMenusByCategory(visibleMenus), [visibleMenus]);
   const recentMenus = useMemo(() => resolveRecentTownMenus(recentMenuIds), [recentMenuIds]);
-  const isAllUnfiltered = categoryId === 'all' && query.trim().length === 0;
+  const isAllUnfiltered = categoryId === 'all' && filter.trim().length === 0;
   const selectedCategoryLabel = useMemo(
     () => TOWN_CATEGORIES.find((category) => category.id === categoryId)?.label ?? null,
     [categoryId],
@@ -264,7 +263,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
 
       <SearchInput
         accessibilityLabel="마을 메뉴 검색"
-        onChangeText={setQuery}
+        onChangeText={changeQuery}
         placeholder="메뉴명 검색"
         value={query}
       />
@@ -323,7 +322,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         <Text style={styles.resultTitle}>
           {isAllUnfiltered
             ? '전체 시설'
-            : query.trim().length > 0
+            : filter.trim().length > 0
               ? '검색 결과'
               : (selectedCategoryLabel ?? '선택한 시설')}
         </Text>
@@ -364,7 +363,6 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   return renderContent?.(list, false) ?? list;
 }
 
-const townRecentTouch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   recovery: {
@@ -430,11 +428,11 @@ const styles = StyleSheet.create({
   recentStrip: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.sm,
+    gap: theme.control.touchGap,
   },
   recentChip: {
-    minHeight: townRecentTouch,
-    minWidth: townRecentTouch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,

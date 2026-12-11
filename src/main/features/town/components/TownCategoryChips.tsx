@@ -15,6 +15,7 @@ import {
   TOWN_CATEGORIES,
   type TownCategoryFilterId,
 } from '../../../domain/townMenus';
+import { useRovingWebFocus } from '../../../platform/webAccessibility';
 import { theme } from '../../../styles/theme';
 
 type TownCategoryChipsProps = {
@@ -22,7 +23,7 @@ type TownCategoryChipsProps = {
   onSelectCategory: (categoryId: TownCategoryFilterId) => void;
 };
 
-const ALL_CATEGORY = { id: 'all' as const, label: '전체' };
+const CATEGORY_FILTERS = [{ id: 'all' as const, label: '전체' }, ...TOWN_CATEGORIES];
 const OVERFLOW_EPSILON = 4;
 
 /** 좁은 모바일·사이드패널 화면에서도 숨겨진 마을 분류를 인지하고 이동할 수 있는 가로 칩 목록이다. */
@@ -36,6 +37,10 @@ export function TownCategoryChips({
   const [containerWidth, setContainerWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
   const [scrollX, setScrollX] = useState(0);
+  const keyboard = useRovingWebFocus(
+    CATEGORY_FILTERS.findIndex(({ id }) => id === selectedCategoryId),
+    (index) => onSelectCategory(CATEGORY_FILTERS[index].id),
+  );
 
   const maxScrollX = Math.max(0, contentWidth - containerWidth);
   const hasOverflow = contentWidth > containerWidth + OVERFLOW_EPSILON;
@@ -101,7 +106,9 @@ export function TownCategoryChips({
       ) : null}
 
       <ScrollView
+        {...keyboard.groupProps}
         accessibilityLabel="마을 메뉴 분류"
+        accessibilityRole="tablist"
         contentContainerStyle={styles.content}
         horizontal
         onContentSizeChange={handleContentSizeChange}
@@ -113,15 +120,21 @@ export function TownCategoryChips({
         showsHorizontalScrollIndicator
         style={styles.scroller}
       >
-        {[ALL_CATEGORY, ...TOWN_CATEGORIES].map((category) => {
+        {CATEGORY_FILTERS.map((category, index) => {
           const selected = selectedCategoryId === category.id;
+          const keyboardProps = keyboard.itemProps(index, 'tab');
           return (
             <Pressable
+              {...keyboardProps}
               accessibilityLabel={`${category.label} 분류`}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
+              aria-selected={keyboardProps.tabIndex == null ? undefined : selected}
               key={category.id}
-              onFocus={() => scrollChipIntoView(category.id)}
+              onFocus={() => {
+                keyboardProps.onFocus?.();
+                scrollChipIntoView(category.id);
+              }}
               onLayout={(event) => {
                 const { x, width } = event.nativeEvent.layout;
                 chipLayoutsRef.current[category.id] = { x, width };
@@ -157,20 +170,20 @@ const styles = StyleSheet.create({
   wrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: theme.control.touchGap,
   },
   scroller: {
     flex: 1,
     minWidth: 0,
   },
   content: {
-    gap: theme.spacing.sm,
+    gap: theme.control.touchGap,
     paddingBottom: theme.spacing.xs,
     paddingRight: theme.spacing.md,
   },
   scrollCueButton: {
-    minWidth: theme.control.touch,
-    minHeight: theme.control.touch,
+    minWidth: theme.control.touchTarget,
+    minHeight: theme.control.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -179,8 +192,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surfaceAlt,
   },
   chip: {
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,

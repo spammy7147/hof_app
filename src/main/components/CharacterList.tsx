@@ -4,7 +4,6 @@ import {
   Image,
   Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,7 +15,7 @@ import { focusAccessibilityTarget, getAccessibilityFocusTarget } from "../platfo
 import { AppModal } from "./AppModal";
 import { FormField, ThemedTextInput } from "./FormField";
 import { PrimaryButton } from "./PrimaryButton";
-import { SearchInput } from "./SearchInput";
+import { SearchInput, useDebouncedSearch } from "./SearchInput";
 import { SegmentedControl } from "./SegmentedControl";
 import {
   displayCharacterName,
@@ -59,7 +58,7 @@ export function CharacterList({
   const [lifecycle, setLifecycle] = useState<"ACTIVE" | "MISSING" | "ARCHIVED">(
     "ACTIVE",
   );
-  const [query, setQuery] = useState("");
+  const { query, filter, changeQuery } = useDebouncedSearch();
   const listRef = useRef<FlatList<HofCharacter>>(null);
   const lifecycleRef = useRef<View>(null);
   const searchInputRef = useRef<TextInput>(null);
@@ -109,9 +108,9 @@ export function CharacterList({
           (character.lifecycle ?? "ACTIVE") === lifecycle &&
           `${character.name} ${character.job}`
             .toLowerCase()
-            .includes(query.toLowerCase()),
+            .includes(filter.toLowerCase()),
       ),
-    [characters, lifecycle, query],
+    [characters, lifecycle, filter],
   );
   const orderedCharacters = useMemo(
     () => sortCharactersByRosterOrder(visibleCharacters),
@@ -308,7 +307,7 @@ export function CharacterList({
       ) : null}
       <SearchInput
         accessibilityLabel="캐릭터 검색"
-        onChangeText={setQuery}
+        onChangeText={changeQuery}
         placeholder="이름·직업 검색"
         ref={searchInputRef}
         style={styles.search}
@@ -335,15 +334,15 @@ export function CharacterList({
         style={styles.list}
         ListEmptyComponent={
           <View style={styles.empty}>
-            {query.trim() && lifecycleCount > 0 ? (
+            {filter.trim() && lifecycleCount > 0 ? (
               <>
-                <Text style={styles.emptyText}>“{query}” 검색 결과가 없습니다.</Text>
+                <Text style={styles.emptyText}>“{filter}” 검색 결과가 없습니다.</Text>
                 <PrimaryButton
                   label="검색어 지우기"
                   accessibilityLabel="캐릭터 검색어 지우기"
                   size="compact"
                   variant="secondary"
-                  onPress={() => setQuery("")}
+                  onPress={() => changeQuery("")}
                 />
               </>
             ) : <Text style={styles.emptyText}>{EMPTY_LIFECYCLE[lifecycle]}</Text>}
@@ -382,7 +381,7 @@ export function CharacterList({
         title="새 HOF ID 연결"
         visible={linkTarget != null}
       >
-        <FormField label="새 HOF 캐릭터 ID" hint="HOF 캐릭터 목록에 표시되는 ID를 입력하세요. 예) 202">
+        <FormField error={linkError} label="새 HOF 캐릭터 ID" hint="HOF 캐릭터 목록에 표시되는 ID를 입력하세요. 예) 202">
           <ThemedTextInput
             autoCapitalize="none"
             autoCorrect={false}
@@ -394,13 +393,6 @@ export function CharacterList({
             value={newHofCharacterId}
           />
         </FormField>
-        {linkError ? (
-          <ScrollView style={styles.linkErrorScroll} keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.modalText, styles.dangerText]}>
-              {linkError}
-            </Text>
-          </ScrollView>
-        ) : null}
       </AppModal>
       <AppModal
         footer={
@@ -647,9 +639,6 @@ const styles = StyleSheet.create({
   rowAction: {
     flex: 1,
   },
-  dangerText: {
-    color: theme.colors.danger,
-  },
   modalText: {
     fontSize: theme.fontSize.body,
     color: theme.colors.textMuted,
@@ -658,11 +647,6 @@ const styles = StyleSheet.create({
   },
   linkCard: {
     maxHeight: "90%",
-  },
-  linkErrorScroll: {
-    flexGrow: 0,
-    flexShrink: 1,
-    maxHeight: 160,
   },
   modalActions: {
     flex: 1,

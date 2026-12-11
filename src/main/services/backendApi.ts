@@ -112,6 +112,7 @@ export class ManualResultUnconfirmedError extends Error {
 // HOF의 단건 HTTP 제한 90초에 서버 준비와 응답 처리 여유를 둔다.
 const MANUAL_MUTATION_TIMEOUT_MS = 120_000;
 const DISPLAY_TIMEOUT_MS = 15_000;
+const CAPTCHA_ACTION_TIMEOUT_MS = 30_000;
 const AUTH_REFRESH_TIMEOUT_MS = 15_000;
 
 export class SessionRecoveryMutationBlockedError extends Error {
@@ -492,36 +493,32 @@ export class BackendApiClient {
   }
 
   /** 사용자가 인증을 시작하는 순간 최신 HOF 캡차 form과 이미지를 준비한다. */
-  async prepareCurrentCaptcha(): Promise<CaptchaChallengeResponse> {
-    const captcha = await this.request<CaptchaChallengeResponse>(
-      '/api/captcha/current/prepare',
-      { method: 'POST' },
-    );
-    return normalizeCaptchaChallenge(captcha, this.baseUrl);
+  prepareCurrentCaptcha(signal?: AbortSignal): Promise<CaptchaChallengeResponse | null> {
+    return this.requestCaptchaAction('/api/captcha/current/prepare', signal);
   }
 
   /** 수동 입력으로 넘겨진 캡차의 자동 인식 시도 횟수를 새로 시작한다. */
-  async retryCaptchaAutomatically(challengeId: number): Promise<CaptchaChallengeResponse | null> {
-    const captcha = await this.request<CaptchaChallengeResponse | null>(
-      `/api/captcha/${challengeId}/auto-solve`,
-      { method: 'POST' },
-    );
-    return normalizeCaptchaChallenge(captcha, this.baseUrl);
+  retryCaptchaAutomatically(challengeId: number, signal?: AbortSignal): Promise<CaptchaChallengeResponse | null> {
+    return this.requestCaptchaAction(`/api/captcha/${challengeId}/auto-solve`, signal);
   }
 
   /**
    * 사용자가 입력한 캡차 답을 백엔드로 제출한다.
    */
-  async submitCaptchaAnswer(
+  submitCaptchaAnswer(
     challengeId: number,
     request: SubmitCaptchaAnswerRequest,
-  ): Promise<CaptchaChallengeResponse> {
-    const captcha = await this.request<CaptchaChallengeResponse>(
-      `/api/captcha/${challengeId}/answer`,
-      {
-        method: 'POST',
-        body: JSON.stringify(request),
-      },
+    signal?: AbortSignal,
+  ): Promise<CaptchaChallengeResponse | null> {
+    return this.requestCaptchaAction(`/api/captcha/${challengeId}/answer`, signal, JSON.stringify(request));
+  }
+
+  private async requestCaptchaAction(path: string, signal?: AbortSignal, body?: string): Promise<CaptchaChallengeResponse | null> {
+    const captcha = await this.withRequestDeadline(
+      (ownedSignal) => this.request<CaptchaChallengeResponse | null>(path, { method: 'POST', body, signal: ownedSignal }),
+      CAPTCHA_ACTION_TIMEOUT_MS,
+      '캡차 요청 확인 시간이 지났습니다. 현재 상태를 다시 확인해 주세요.',
+      signal,
     );
     return normalizeCaptchaChallenge(captcha, this.baseUrl);
   }

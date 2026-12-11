@@ -49,7 +49,7 @@ export function FormField({ label, hint, error, children, style }: FormFieldProp
       </FieldAccessibility>
       {hint ? <Text nativeID={hintId} style={styles.hint}>{hint}</Text> : null}
       {error ? (
-        <Text nativeID={errorId} accessibilityRole="alert" style={styles.error}>
+        <Text nativeID={errorId} accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>
           {error}
         </Text>
       ) : null}

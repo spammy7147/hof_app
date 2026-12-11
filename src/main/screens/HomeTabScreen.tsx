@@ -5,7 +5,6 @@ import { NestableScrollContainer } from 'react-native-draggable-flatlist';
 import type { BattleResource } from '../features/battle/useBattleResource';
 import type { CaptchaPassResource } from '../features/captcha/useCaptchaPassMaintenance';
 import type { AutomationPresetEditor } from '../domain/automationPresetEditor';
-import type { MainTabId } from '../domain/mainTabs';
 import { confirmPresetNavigation } from '../features/automation/confirmPresetNavigation';
 import type { UnifiedAutomationController } from '../domain/unifiedAutomationController';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
@@ -52,8 +51,9 @@ type HomeTabScreenProps = {
   onOpenAppSettings: () => void;
   onStatusObserved?: (status: HofObservedStatusResponse) => void;
   onDetailModeChange?: (active: boolean) => void;
-  onNavigateTab?: (tabId: MainTabId) => void;
   onOpenBattleLogs: () => void;
+  onOpenManualBattle: () => void;
+  recentManualBattleName?: string;
   passMaintenance?: CaptchaPassResource;
   townApi?: TownApi;
 };
@@ -79,8 +79,9 @@ export function HomeTabScreen({
   onOpenAppSettings,
   onStatusObserved,
   onDetailModeChange,
-  onNavigateTab,
   onOpenBattleLogs,
+  onOpenManualBattle,
+  recentManualBattleName,
   passMaintenance,
   townApi,
 }: HomeTabScreenProps) {
@@ -607,12 +608,14 @@ export function HomeTabScreen({
             convergenceUnavailable={convergenceUnavailable}
             hasPresetEditor={presetEditor != null}
             onChangeState={(action) => { void automationController.changeState(action); }}
-            onNavigateTab={onNavigateTab}
             onOpenBattleLogs={onOpenBattleLogs}
             onOpenCaptcha={onOpenCaptcha}
             onOpenHistory={openHistory}
+            onOpenLoginSettings={onOpenAppSettings}
+            onOpenManualBattle={onOpenManualBattle}
             onOpenModule={openModule}
             onOpenSettings={openSettings}
+            recentManualBattleName={recentManualBattleName}
           />
         ) : null}
 

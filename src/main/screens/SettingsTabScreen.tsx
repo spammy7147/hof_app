@@ -77,10 +77,6 @@ export function SettingsTabScreen({
           <SectionCard
             right={passMaintenance ? (
               <View style={styles.policyControl}>
-                {pendingPassAction === 'toggle' ? (
-                  <ActivityIndicator accessibilityLabel="통행증 자동 갱신 설정 변경 중"
-                    color={theme.colors.primary} size="small" />
-                ) : null}
                 <Switch
                   accessibilityLabel="통행증 자동 갱신"
                   disabled={!authenticated || passMaintenanceBusy}
@@ -89,6 +85,10 @@ export function SettingsTabScreen({
                   }}
                   value={passMaintenance.enabled}
                 />
+                {pendingPassAction === 'toggle' ? (
+                  <ActivityIndicator accessibilityLabel="통행증 자동 갱신 설정 변경 중"
+                    accessibilityLiveRegion="polite" color={theme.colors.primary} size="small" />
+                ) : null}
               </View>
             ) : <Text style={styles.mutedText}>미확인</Text>}
             title="통행증 자동 갱신"

@@ -38,7 +38,7 @@ import type {
   PartyPresetResponse,
   HofCharacter,
 } from "../types/api";
-import { BattleTabScreen } from "./BattleTabScreen";
+import { BattleTabScreen, type RecentManualBattle } from "./BattleTabScreen";
 import { DataTabScreen } from "./DataTabScreen";
 import { HomeTabScreen } from "./HomeTabScreen";
 import { confirmPresetNavigation } from "../features/automation/confirmPresetNavigation";
@@ -115,6 +115,13 @@ export function MainScreen({
     useState<MainRouteId>(DEFAULT_MAIN_TAB_ID);
   const [pendingBattleTarget, setPendingBattleTarget] =
     useState<FishingBattleTarget | null>(null);
+  const [recentBattles, setRecentBattles] = useState<RecentManualBattle[]>([]);
+  const recordBattle = useCallback((battle: RecentManualBattle) => {
+    setRecentBattles((current) => [
+      battle,
+      ...current.filter((recent) => recent.categoryId !== battle.categoryId || recent.mapCode !== battle.mapCode),
+    ].slice(0, 3));
+  }, []);
   const consumePendingBattleTarget = useCallback(
     () => setPendingBattleTarget(null),
     [],
@@ -125,10 +132,8 @@ export function MainScreen({
   const selectedCharacter = characterHub.selectedCharacter;
   const [automationEditorOpen, setAutomationEditorOpen] = useState(false);
   const [dataLogOpen, setDataLogOpen] = useState(false);
-  const [battleLogSource, setBattleLogSource] = useState<"home" | "data" | null>(null);
-  const changeBattleLogsOpen = useCallback((open: boolean) => {
-    setBattleLogSource(open ? "data" : null);
-  }, []);
+  const [dataBattleLogsOpen, setDataBattleLogsOpen] = useState(false);
+  const [homeBattleLogsOpen, setHomeBattleLogsOpen] = useState(false);
   const [townDetailOpen, setTownDetailOpen] = useState(false);
   const isCharacterDetailOpen =
     activeTabId === "characters" && selectedCharacter != null;
@@ -136,7 +141,7 @@ export function MainScreen({
   const showBottomTabs =
     activeTabId !== "settings" &&
     !automationEditorOpen &&
-    !(activeTabId === "data" && (dataLogOpen || battleLogSource === "home")) &&
+    !(activeTabId === "data" && (dataLogOpen || homeBattleLogsOpen)) &&
     !townDetailFullScreen &&
     !isCharacterDetailOpen;
 
@@ -144,6 +149,15 @@ export function MainScreen({
     setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]));
     setActiveTabId(tab);
   }, []);
+
+  const changeBattleLogsOpen = useCallback((open: boolean) => {
+    if (!open && homeBattleLogsOpen) {
+      setHomeBattleLogsOpen(false);
+      activateTab("home");
+      return;
+    }
+    setDataBattleLogsOpen(open);
+  }, [activateTab, homeBattleLogsOpen]);
 
   const navigateToTab = useCallback((tab: MainTabId) => {
     const navigate = () => activateTab(tab);
@@ -202,14 +216,19 @@ export function MainScreen({
     },
     onAutomationEditorModeChange: setAutomationEditorOpen,
     onDataLogModeChange: setDataLogOpen,
-    battleLogsOpen: battleLogSource !== null,
+    battleLogsOpen: homeBattleLogsOpen || dataBattleLogsOpen,
     onBattleLogsOpenChange: changeBattleLogsOpen,
     onOpenBattleLogs: () => confirmPresetNavigation(automationController.presetEditor, () => {
-      setBattleLogSource("home");
+      setHomeBattleLogsOpen(true);
       activateTab("data");
     }),
+    recentBattles,
+    onBattleCompleted: recordBattle,
+    onOpenManualBattle: () => confirmPresetNavigation(automationController.presetEditor, () => {
+      setPendingBattleTarget(recentBattles[0] ?? null);
+      activateTab("battle");
+    }),
     onTownDetailOpenChange: setTownDetailOpen,
-    onNavigateTab: navigateToTab,
   };
 
   const insets = useSafeAreaInsets();
@@ -320,7 +339,9 @@ type RenderActiveTabArgs = CharacterSyncControls & {
   onBattleLogsOpenChange: (open: boolean) => void;
   onOpenBattleLogs: () => void;
   onTownDetailOpenChange: (open: boolean) => void;
-  onNavigateTab: (tab: MainTabId) => void;
+  recentBattles: readonly RecentManualBattle[];
+  onBattleCompleted: (battle: RecentManualBattle) => void;
+  onOpenManualBattle: () => void;
   townApi?: TownApi;
   resolveCaptcha?: () => Promise<void>;
   onOpenFishingBattle: (target: FishingBattleTarget) => void;
@@ -373,7 +394,9 @@ function renderActiveTab({
   battleLogsOpen,
   onBattleLogsOpenChange,
   onOpenBattleLogs,
-  onNavigateTab,
+  recentBattles,
+  onBattleCompleted,
+  onOpenManualBattle,
   passMaintenance,
 }: RenderActiveTabArgs) {
   const selectedCharacter = characterHub.selectedCharacter;
@@ -391,8 +414,9 @@ function renderActiveTab({
           onOpenAppSettings={onOpenAppSettings}
           onStatusObserved={onStatusObserved}
           onDetailModeChange={onAutomationEditorModeChange}
-          onNavigateTab={onNavigateTab}
           onOpenBattleLogs={onOpenBattleLogs}
+          onOpenManualBattle={onOpenManualBattle}
+          recentManualBattleName={recentBattles[0]?.name}
           passMaintenance={passMaintenance}
           townApi={townApi}
         />
@@ -405,6 +429,8 @@ function renderActiveTab({
           authenticated={authenticated}
           characters={characters}
           partyPresetCatalog={partyPresetCatalog}
+          recentBattles={recentBattles}
+          onBattleCompleted={onBattleCompleted}
           initialTarget={pendingBattleTarget}
           onInitialTargetConsumed={consumePendingBattleTarget}
         />

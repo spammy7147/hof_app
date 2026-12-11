@@ -79,12 +79,11 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    gap: theme.spacing.xs,
+    gap: theme.control.touchGap,
     backgroundColor: theme.colors.header,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
@@ -93,8 +92,8 @@ const styles = StyleSheet.create({
   },
   item: {
     flex: 1,
-    minHeight: touch,
-    minWidth: touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: theme.radius.sm,
