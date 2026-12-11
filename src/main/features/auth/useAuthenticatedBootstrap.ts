@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
-type BootstrapStatus = { characterSyncRequired: boolean };
+import type { HofStatusResponse } from '../../types/api';
 
 export type BootstrapResource<T> =
   | { kind: 'loading' }
@@ -8,7 +7,7 @@ export type BootstrapResource<T> =
   | { kind: 'error'; errorMessage: string; retryDelaySeconds: number };
 
 export type AuthenticatedBootstrap = {
-  status: BootstrapResource<BootstrapStatus>;
+  status: BootstrapResource<HofStatusResponse>;
   characters: BootstrapResource<true>;
   retryStatus: () => Promise<void>;
   retryCharacters: () => Promise<void>;
@@ -16,9 +15,9 @@ export type AuthenticatedBootstrap = {
 
 type Options = {
   generation: number;
-  loadStatus: () => Promise<BootstrapStatus>;
+  loadStatus: () => Promise<HofStatusResponse>;
   loadCharacters: () => Promise<void>;
-  startAutomaticSyncIfRequired: (required: boolean) => Promise<void>;
+  onHomeStatusReady: (status: HofStatusResponse) => Promise<void>;
   describeError: (error: unknown) => string;
 };
 
@@ -33,7 +32,7 @@ export function useAuthenticatedBootstrap(options: Options): AuthenticatedBootst
   const characterAttemptRef = useRef(0);
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const characterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [status, setStatus] = useState<BootstrapResource<BootstrapStatus>>({ kind: 'loading' });
+  const [status, setStatus] = useState<BootstrapResource<HofStatusResponse>>({ kind: 'loading' });
   const [characters, setCharacters] = useState<BootstrapResource<true>>({ kind: 'loading' });
 
   const clearStatusTimer = useCallback(() => {
@@ -56,7 +55,7 @@ export function useAuthenticatedBootstrap(options: Options): AuthenticatedBootst
       if (cycle !== cycleRef.current) return;
       statusAttemptRef.current = 0;
       setStatus({ kind: 'ready', value });
-      await optionsRef.current.startAutomaticSyncIfRequired(value.characterSyncRequired);
+      await optionsRef.current.onHomeStatusReady(value);
     } catch (error) {
       if (cycle !== cycleRef.current) return;
       const attempt = statusAttemptRef.current++;

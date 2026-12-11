@@ -264,7 +264,7 @@ function AuthenticatedApp({
     stopCharacterSync,
     resumeCharacterSync,
     loadSavedCharacters,
-    startAutomaticSyncIfRequired,
+    onHomeStatusReady,
     resetCharacterSync,
   } = useCharacterSync({
     api,
@@ -341,7 +341,7 @@ function AuthenticatedApp({
     generation,
     loadStatus: refreshStatus,
     loadCharacters: loadSavedCharacters,
-    startAutomaticSyncIfRequired,
+    onHomeStatusReady,
     describeError,
   });
 

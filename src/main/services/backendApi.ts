@@ -379,6 +379,13 @@ export class BackendApiClient {
     return this.request('/api/status');
   }
 
+  /** 원본 HOF 호출 없이 서버의 명단 반영 상태를 확인한다. */
+  async isCharacterRosterObservationPending(signal: AbortSignal): Promise<boolean> {
+    const result = await this.request<{ pending?: unknown } | null>('/api/status/roster-observation', { signal });
+    if (typeof result?.pending !== 'boolean') throw new Error('캐릭터 목록 반영 상태를 확인하지 못했습니다.');
+    return result.pending;
+  }
+
   /** 기능별 town client가 인증·401 복구를 공유하며 typed 조회 DTO를 받는다. */
   fetchTownResource<TResponse>(path: TownApiPath, signal?: AbortSignal): Promise<TResponse> {
     return /^\/api\/town\/(shops\/|pantheon)/.test(path)
@@ -828,11 +835,8 @@ export class BackendApiClient {
    *
    * 상세 동기화 job을 만들지 않으므로 캐릭터별 상세 페이지는 조회하지 않는다.
    */
-  async syncCharacterRoster(): Promise<HofCharacter[]> {
-    return this.runManualAction(async () => {
-      await this.fetchStatus();
-      return this.listCharacters();
-    });
+  async syncCharacterRoster<T>(readObservedRoster: (status: HofStatusResponse) => Promise<T>): Promise<T> {
+    return this.runManualAction(async () => readObservedRoster(await this.fetchStatus()));
   }
 
   /**
@@ -890,8 +894,8 @@ export class BackendApiClient {
   /**
    * DB에 저장된 캐릭터 목록을 조회한다.
    */
-  async listCharacters(): Promise<HofCharacter[]> {
-    const characters = await this.request<HofCharacter[]>('/api/characters');
+  async listCharacters(signal?: AbortSignal): Promise<HofCharacter[]> {
+    const characters = await this.request<HofCharacter[]>('/api/characters', { signal });
     return characters.map(normalizeCharacter);
   }
 

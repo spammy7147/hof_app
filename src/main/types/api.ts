@@ -46,6 +46,8 @@ export type HofStatusResponse = {
   totalCharacterCount: number;
   synchronizedCharacterCount: number;
   characterSyncRequired: boolean;
+  characterRosterObservationPending?: boolean;
+  characterRosterObservationRequestedAt?: string;
   observedAt: string;
 };
 

@@ -11,9 +11,23 @@ import type { CharacterManagementObservationSink } from '../../domain/characterM
 import type {
   CharacterSyncEventResponse,
   CharacterSyncJobResponse,
+  HofCharacter,
   HofObservedStatusResponse,
+  HofStatusResponse,
 } from '../../types/api';
 import { shouldStartAutomaticCharacterSync } from '../../domain/characterSyncPolicy';
+import { pollRosterObservation, rosterObservationTime } from './rosterObservation';
+
+type RosterObservation = {
+  observedAt: number;
+  read: Promise<HofCharacter[] | null> | null;
+};
+
+type RosterPoll = {
+  controller: AbortController;
+  requestedAt: number;
+  result: Promise<HofCharacter[]>;
+};
 
 type UseCharacterSyncOptions = {
   api: BackendApiClient;
@@ -45,7 +59,14 @@ export function useCharacterSync({
   const fullSyncStartPromiseRef = useRef<Promise<void> | null>(null);
   const syncGenerationRef = useRef(0);
   const automaticSyncEvaluatedRef = useRef(false);
-  const latestRosterObservationRef = useRef<number | null>(null);
+  const latestRosterObservationRef = useRef<RosterObservation | null>(null);
+  const rosterPollRef = useRef<RosterPoll | null>(null);
+
+  const cancelRosterPoll = useCallback(() => {
+    const poll = rosterPollRef.current;
+    rosterPollRef.current = null;
+    poll?.controller.abort();
+  }, []);
 
   /** 현재 SSE와 예약된 재연결을 함께 닫아 로그아웃·unmount 이후 event 반영을 막는다. */
   const closeSubscription = useCallback(() => {
@@ -225,6 +246,55 @@ export function useCharacterSync({
     acceptRoster(incoming);
   }, [api, observations]);
 
+  const readObservedRoster = useCallback((observation: RosterObservation) => {
+    if (observation.read) return observation.read;
+    const syncGeneration = syncGenerationRef.current;
+    const acceptRoster = observations.beginRosterObservation();
+    const read = api.listCharacters(rosterPollRef.current?.controller.signal).then((characters) => {
+      if (syncGeneration !== syncGenerationRef.current || !acceptRoster(characters)) {
+        observation.read = null;
+        return null;
+      }
+      return characters;
+    });
+    observation.read = read;
+    void read.catch(() => { observation.read = null; });
+    return read;
+  }, [api, observations]);
+
+  const waitForRoster = useCallback((status: HofStatusResponse): Promise<HofCharacter[]> => {
+    const requestedAt = rosterObservationTime(status.characterRosterObservationRequestedAt);
+    if (!Number.isFinite(requestedAt)) return Promise.reject(new Error('캐릭터 목록의 관측 시각을 확인하지 못했습니다.'));
+    const existing = rosterPollRef.current;
+    if (existing) {
+      existing.requestedAt = Math.max(existing.requestedAt, requestedAt);
+      return existing.result;
+    }
+
+    const controller = new AbortController();
+    let confirmedThrough = -Infinity;
+    const result = pollRosterObservation(controller, async () => {
+      const target = rosterPollRef.current?.requestedAt ?? requestedAt;
+      if (target > confirmedThrough) {
+        const pending = await api.isCharacterRosterObservationPending(controller.signal).catch(() => null);
+        if (controller.signal.aborted || pending !== false || target !== rosterPollRef.current?.requestedAt) return null;
+        const observedAt = latestRosterObservationRef.current?.observedAt ?? -Infinity;
+        assertRosterObservationCommitted(target, observedAt);
+        confirmedThrough = observedAt;
+      }
+      const observation = latestRosterObservationRef.current;
+      if (!observation) return null;
+      const characters = await readObservedRoster(observation).catch(() => null);
+      if (observation !== latestRosterObservationRef.current || confirmedThrough < (rosterPollRef.current?.requestedAt ?? requestedAt)) return null;
+      return characters;
+    });
+    const poll = { controller, requestedAt, result };
+    rosterPollRef.current = poll;
+    const finish = () => { if (rosterPollRef.current === poll) rosterPollRef.current = null; };
+    void result.then(finish, finish);
+    return result;
+  }, [api, readObservedRoster]);
+
   /** HOF 홈 roster와 생명주기만 갱신하고 캐릭터별 상세 페이지는 조회하지 않는다. */
   const syncCharacterRoster = useCallback((): Promise<void> => {
     if (rosterSyncPromiseRef.current) return rosterSyncPromiseRef.current;
@@ -236,9 +306,17 @@ export function useCharacterSync({
     setCharacterSyncLabel('목록 동기화 중');
     const syncPromise = (async () => {
       try {
-        const incoming = await api.syncCharacterRoster();
+        const incoming = await api.syncCharacterRoster(async (status) => {
+          if (status.characterRosterObservationPending) return waitForRoster(status);
+          const observation = latestRosterObservationRef.current;
+          verifyHomeRosterCommit(status, observation);
+          const characters = await api.listCharacters();
+          if (syncGeneration === syncGenerationRef.current && acceptRoster(characters) && observation && !observation.read) {
+            observation.read = Promise.resolve(characters);
+          }
+          return characters;
+        });
         if (syncGeneration !== syncGenerationRef.current) return;
-        acceptRoster(incoming);
         setCharacterRosterResult(`목록 동기화 완료 · ${incoming.length}명 · ${new Date().toLocaleTimeString()} 확인`);
         setCharacterSyncLabel(null);
       } catch (error) {
@@ -254,27 +332,32 @@ export function useCharacterSync({
       }
     });
     return syncPromise;
-  }, [api, describeError, observations]);
+  }, [api, describeError, observations, waitForRoster]);
 
   /** 새 로그인 홈 roster가 관측되면 같은 응답 헤더로 인한 재귀 호출 없이 저장 목록을 다시 읽는다. */
   const handleRosterObservation = useCallback((status: HofObservedStatusResponse) => {
-    if (!status.characterRosterObservedAt) return;
-    const observedAt = Date.parse(status.characterRosterObservedAt);
-    if (Number.isNaN(observedAt)) return;
+    const observedAt = rosterObservationTime(status.characterRosterObservedAt);
+    if (!Number.isFinite(observedAt)) return;
     const latest = latestRosterObservationRef.current;
-    if (latest != null && observedAt <= latest) return;
+    if (latest && (observedAt < latest.observedAt || (observedAt === latest.observedAt && latest.read))) return;
 
-    latestRosterObservationRef.current = observedAt;
-    if (rosterSyncPromiseRef.current) return;
+    const observation = latest?.observedAt === observedAt ? latest : { observedAt, read: null };
+    latestRosterObservationRef.current = observation;
+    if (rosterSyncPromiseRef.current || rosterPollRef.current) return;
     const syncGeneration = syncGenerationRef.current;
-    void loadSavedCharacters().catch((error: unknown) => {
-      if (syncGeneration !== syncGenerationRef.current) return;
-      if (latestRosterObservationRef.current === observedAt) {
-        latestRosterObservationRef.current = null;
-      }
-      setCharacterRosterError(describeError(error));
-    });
-  }, [describeError, loadSavedCharacters]);
+    void readObservedRoster(observation).then(
+      (characters) => {
+        if (characters && syncGeneration === syncGenerationRef.current && latestRosterObservationRef.current === observation) {
+          setCharacterRosterError(null);
+        }
+      },
+      (error: unknown) => {
+        if (syncGeneration === syncGenerationRef.current && latestRosterObservationRef.current === observation && !rosterPollRef.current) {
+          setCharacterRosterError(describeError(error));
+        }
+      },
+    );
+  }, [describeError, readObservedRoster]);
 
   useEffect(
     () => api.subscribeHofStatus(handleRosterObservation),
@@ -286,6 +369,32 @@ export function useCharacterSync({
     automaticSyncEvaluatedRef.current = true;
     await startFullSyncJob();
   }, [startFullSyncJob]);
+
+  const onHomeStatusReady = useCallback(async (status: HofStatusResponse) => {
+    const generation = syncGenerationRef.current;
+    try {
+      if (!status.characterRosterObservationPending) {
+        verifyHomeRosterCommit(status, latestRosterObservationRef.current);
+        await startAutomaticSyncIfRequired(status.characterSyncRequired);
+        return;
+      }
+
+      const characters = await waitForRoster(status);
+      if (generation !== syncGenerationRef.current) return;
+      setCharacterRosterError(null);
+      const required = characters.some((character) => character.lifecycle === 'ACTIVE' && character.detailSyncedAt == null);
+      if (!shouldStartAutomaticCharacterSync(required, automaticSyncEvaluatedRef.current) || fullSyncStartPromiseRef.current) return;
+
+      // 대기하는 동안 화면이나 다른 클라이언트가 시작한 상세 동기화를 다시 제출하지 않는다.
+      const subscriptionGeneration = subscriptionGenerationRef.current;
+      const current = await api.fetchLatestCharacterSyncJob();
+      if (generation !== syncGenerationRef.current || subscriptionGeneration !== subscriptionGenerationRef.current) return;
+      if (current?.status === 'running' || current?.status === 'pending' || current?.status === 'stopped') return;
+      await startAutomaticSyncIfRequired(required);
+    } catch (error) {
+      if (generation === syncGenerationRef.current) setCharacterRosterError(describeError(error));
+    }
+  }, [api, describeError, startAutomaticSyncIfRequired, waitForRoster]);
 
   const checkCharacterSync = useCallback(async () => {
     const subscriptionGeneration = subscriptionGenerationRef.current;
@@ -333,6 +442,7 @@ export function useCharacterSync({
   /** 로그아웃에서 화면 목록, 진행 표시와 연결을 원자적으로 초기화한다. */
   const resetCharacterSync = useCallback(() => {
     syncGenerationRef.current += 1;
+    cancelRosterPoll();
     rosterSyncPromiseRef.current = null;
     fullSyncStartPromiseRef.current = null;
     closeSubscription();
@@ -344,14 +454,15 @@ export function useCharacterSync({
     setCharacterRosterError(null);
     automaticSyncEvaluatedRef.current = false;
     latestRosterObservationRef.current = null;
-  }, [closeSubscription]);
+  }, [cancelRosterPoll, closeSubscription]);
 
   useEffect(() => () => {
     syncGenerationRef.current += 1;
+    cancelRosterPoll();
     rosterSyncPromiseRef.current = null;
     fullSyncStartPromiseRef.current = null;
     closeSubscription();
-  }, [closeSubscription]);
+  }, [cancelRosterPoll, closeSubscription]);
 
   return {
     characterSyncLabel,
@@ -366,9 +477,20 @@ export function useCharacterSync({
     stopCharacterSync,
     resumeCharacterSync,
     loadSavedCharacters,
-    startAutomaticSyncIfRequired,
+    onHomeStatusReady,
     resetCharacterSync,
   };
 }
 
 const RECONNECT_DELAY_MS = 1200;
+
+function verifyHomeRosterCommit(status: HofStatusResponse, observation: RosterObservation | null): void {
+  const requestedAt = status.characterRosterObservationRequestedAt;
+  if (requestedAt != null) assertRosterObservationCommitted(rosterObservationTime(requestedAt), observation?.observedAt);
+}
+
+function assertRosterObservationCommitted(requestedAt: number, observedAt = -Infinity): void {
+  if (!Number.isFinite(requestedAt) || observedAt < requestedAt) {
+    throw new Error('캐릭터 목록을 반영하지 못했습니다. 목록 동기화를 다시 시도해 주세요.');
+  }
+}
