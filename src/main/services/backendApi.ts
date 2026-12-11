@@ -345,7 +345,7 @@ export class BackendApiClient {
     this.pendingLogoutToken = null;
     this.cancelManualMutation = undefined;
     this.manualActionEpoch = null;
-    await this.tokenStorage.removePendingLogout?.().catch(() => undefined);
+    await this.tokenStorage.removePendingLogout?.();
     await this.clearTokenState(epoch);
   }
 

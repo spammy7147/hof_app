@@ -15,7 +15,7 @@ import {
 } from '../../main/domain/battleMaps';
 
 describe('battle map utilities', () => {
-  it('전투 가능 여부에 관계없이 원본 그룹과 맵 순서를 유지한다', () => {
+  it('preserves original group and map order regardless of enabled state', () => {
     const ordered = orderBattleMaps([
       {
         categoryId: 'battle_map',
@@ -91,7 +91,7 @@ describe('battle map utilities', () => {
     );
   });
 
-  it('코드 확인 여부로 원본 맵 순서를 바꾸지 않는다', () => {
+  it('preserves original map order regardless of code resolution state', () => {
     const ordered = orderBattleMaps([
       battleMapFixture({ mapCode: null, resolved: false, name: 'Same map', keyMode: 'UNKNOWN' }),
       battleMapFixture({ mapCode: 'resolved', resolved: true, name: 'Same map' }),
@@ -100,7 +100,7 @@ describe('battle map utilities', () => {
     assert.deepEqual(ordered.map((map) => map.mapCode), [null, 'resolved']);
   });
 
-  it('사라진 맵은 제자리에 남기고 이번 조회의 전투 가능한 맵만 선택할 수 있다', () => {
+  it('keeps missing maps in place as disabled and enables only currently fetched maps', () => {
     const missing = battleMapFixture({ mapCode: 'missing', mapOrder: 0 });
     const current = battleMapFixture({ mapCode: 'current', mapOrder: 1 });
     const result = mergeBattleMapAvailability([missing, current], [{ ...current, keyCount: 5 }]);
@@ -110,7 +110,7 @@ describe('battle map utilities', () => {
     assert.ok(mergeBattleMapAvailability(result, []).every((map) => !map.enabled));
   });
 
-  it('코드를 확인한 맵은 과거 placeholder를 대체하고 새 맵도 원본 위치에 추가한다', () => {
+  it('replaces previous unresolved placeholders with resolved maps and inserts new maps in original order', () => {
     const placeholder = battleMapFixture({ mapCode: null, resolved: false, name: '같은 맵', mapOrder: 2 });
     const resolved = { ...placeholder, mapCode: 'resolved', resolved: true };
     const result = mergeBattleMapAvailability([placeholder], [resolved, battleMapFixture({ mapCode: 'new', mapOrder: 1 })]);

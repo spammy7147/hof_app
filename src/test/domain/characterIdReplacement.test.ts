@@ -6,10 +6,12 @@ import { createExecutablePartyFromPreset } from '../../main/domain/partyPresets'
 import { makeHofCharacter, makeHofCharacterDetail } from '../fixtures/api';
 import type { PartyPresetResponse } from '../../main/types/api';
 
+const FIXED_DETAIL_SYNCED_AT = '2026-10-13T00:00:00.000Z';
+const FIXED_NOW_MS = Date.parse(FIXED_DETAIL_SYNCED_AT);
+
 for (const action of ['knockback', 'linkCharacter', 'linkRosterCharacter'] as const) {
   it(`${action} 후 프리셋을 다시 선택하면 같은 캐릭터의 새 HOF ID로 파티를 구성한다`, async () => {
     let currentId = 'old-id';
-    let catalogLoads = 0;
     const preset = (): PartyPresetResponse => ({
       id: 1, accountId: 1, name: '검증 프리셋', displayOrder: 0,
       isPrimary: true, folderId: null,
@@ -20,7 +22,7 @@ for (const action of ['knockback', 'linkCharacter', 'linkRosterCharacter'] as co
     });
     const unsupported = async (): Promise<never> => { throw new Error('검증 범위 밖 호출'); };
     const catalog = new PartyPresetCatalogModule({
-      loadCatalog: async () => { catalogLoads++; return { folders: [], presets: [preset()] }; },
+      loadCatalog: async () => ({ folders: [], presets: [preset()] }),
       createPreset: unsupported, updatePreset: unsupported, makePresetPrimary: unsupported,
       reorderPresets: unsupported, deletePreset: unsupported, createFolder: unsupported,
       renameFolder: unsupported, reorderFolders: unsupported, moveFolder: unsupported,
@@ -29,7 +31,7 @@ for (const action of ['knockback', 'linkCharacter', 'linkRosterCharacter'] as co
     await catalog.activate('검증 계정');
     const roster = () => [makeHofCharacter(7, { hofCharacterId: currentId })];
     const detail = () => makeHofCharacterDetail(7, {
-      hofCharacterId: currentId, detailSyncedAt: new Date().toISOString(),
+      hofCharacterId: currentId, detailSyncedAt: FIXED_DETAIL_SYNCED_AT,
     });
     const hub = new CharacterManagementHubModule({
       loadStoredDetail: async () => detail(), refreshAuthoritativeDetail: async () => detail(),
@@ -40,7 +42,7 @@ for (const action of ['knockback', 'linkCharacter', 'linkRosterCharacter'] as co
       },
       linkCharacter: async () => { currentId = 'new-id'; return roster(); },
       reloadRelatedPresets: () => catalog.getSnapshot().actions.refresh(),
-    });
+    }, { now: () => FIXED_NOW_MS });
     hub.activate('검증 계정');
     hub.observeRoster(roster());
     await hub.getSnapshot().actions.select(roster()[0]!);
@@ -51,8 +53,6 @@ for (const action of ['knockback', 'linkCharacter', 'linkRosterCharacter'] as co
     assert.equal(hub.getSnapshot().selectedCharacter?.hofCharacterId, 'new-id');
     const cachedPreset = catalog.getSnapshot().catalog.presets[0]!;
     const party = createExecutablePartyFromPreset(cachedPreset, roster());
-    console.log(JSON.stringify({ action, catalogLoads, cachedId: cachedPreset.members[0]?.characterId,
-      selectedId: hub.getSnapshot().selectedCharacter?.hofCharacterId, partyId: party[0]?.characterId }));
     // 대조군: 서버 프리셋을 명시적으로 다시 읽으면 같은 캐릭터가 복구된다.
     await catalog.getSnapshot().actions.refresh();
     assert.equal(createExecutablePartyFromPreset(catalog.getSnapshot().catalog.presets[0]!, roster())[0]?.characterId, 'new-id');
@@ -71,7 +71,7 @@ for (const action of ['knockback', 'linkCharacter'] as const) {
       const other = makeHofCharacter(8);
       const detail = (id: number) => makeHofCharacterDetail(id, {
         hofCharacterId: id === before.id ? before.hofCharacterId : other.hofCharacterId,
-        detailSyncedAt: new Date().toISOString(),
+        detailSyncedAt: FIXED_DETAIL_SYNCED_AT,
       });
       const hub = new CharacterManagementHubModule({
         loadStoredDetail: async (id) => detail(id), refreshAuthoritativeDetail: async (id) => detail(id),
@@ -79,7 +79,7 @@ for (const action of ['knockback', 'linkCharacter'] as const) {
         executeCommand: async () => { await pending; return { type: 'Completed', characterId: 7, revision: 'next', messages: [] }; },
         linkCharacter: async () => { await pending; return [after, other]; },
         reloadRelatedPresets: async () => { reloads++; },
-      });
+      }, { now: () => FIXED_NOW_MS });
       hub.activate('first');
       hub.observeRoster([before, other]);
       await hub.getSnapshot().actions.select(before);

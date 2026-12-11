@@ -10,7 +10,7 @@ import {
 } from '../../main/domain/townMenus';
 
 describe('town menu catalog', () => {
-  it('작업장-재봉틀의 원본 경로는 workcloth이다', () => {
+  it('maps the workbase menu to the workcloth APK menu path', () => {
     assert.equal(getTownMenuById('workbase')?.apkMenu, 'workcloth');
   });
 

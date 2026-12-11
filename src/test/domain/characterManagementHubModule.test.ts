@@ -21,10 +21,13 @@ import type {
   HofCharacterDetail,
 } from '../../main/types/api';
 
+const FIXED_NOW_ISO = '2026-08-21T00:40:00.000Z';
+const FIXED_NOW_MS = Date.parse(FIXED_NOW_ISO);
+
 describe('character management hub module', () => {
-  it('같은 캐릭터를 다시 열 때 표시 자료를 유지하되 최신 상세 전 변경 권한은 만들지 않는다', async () => {
+  it('retains display preview when reopening the same character without granting mutation authority before fresh detail loads', async () => {
     const pending = deferred<HofCharacterDetail>(); let reads = 0; let commands = 0;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => ++reads === 1 ? { ...freshDetail(1), statusLines: ['STR: 100'] } : pending.promise,
       executeCommand: async () => { commands++; throw new Error('실행하면 안 됨'); },
     }));
@@ -42,13 +45,13 @@ describe('character management hub module', () => {
     assert.equal(hub.getSnapshot().readPreview, undefined);
   });
 
-  it('깊은 동기화가 새 기록을 기존 기록에 자동 연결하면 선택 상세와 프리셋 카탈로그도 갱신한다', async () => {
+  it('refreshes selected detail and related presets when deep sync auto-links a provisional record to an existing record', async () => {
     const previous = makeHofCharacter(1, { hofCharacterId: 'old-id', lifecycle: 'MISSING' });
     const provisional = makeHofCharacter(2, { hofCharacterId: 'new-id' });
     const linked: HofCharacter = { ...previous, hofCharacterId: 'new-id', lifecycle: 'ACTIVE' };
     let presetRefreshes = 0;
     const loads: number[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (id) => {
         loads.push(id);
         return { ...freshDetail(id), hofCharacterId: 'new-id' };
@@ -72,7 +75,7 @@ describe('character management hub module', () => {
   });
 
   for (const changeAt of ['during-sync', 'during-roster', 'during-presets']) {
-    it(`자동 연결 ${changeAt}에 다른 캐릭터를 선택하면 그 선택을 유지하며 프리셋은 갱신한다`, async () => {
+    it(`preserves a new character selection made ${changeAt} during auto-link while still refreshing presets`, async () => {
       const previous = makeHofCharacter(1, { hofCharacterId: 'old-id', lifecycle: 'MISSING' });
       const provisional = makeHofCharacter(2, { hofCharacterId: 'new-id' });
       const peer = makeHofCharacter(3);
@@ -80,7 +83,7 @@ describe('character management hub module', () => {
       const roster = deferred<HofCharacter[]>();
       const presets = deferred<void>();
       let presetRefreshes = 0;
-      const hub = new CharacterManagementHubModule(backend({
+      const hub = createHub(backend({
         loadStoredDetail: async (id) => ({ ...freshDetail(id), hofCharacterId: id === provisional.id ? 'new-id' : peer.hofCharacterId }),
         loadRoster: () => roster.promise,
         reloadRelatedPresets: async () => {
@@ -115,7 +118,7 @@ describe('character management hub module', () => {
     const job = recoveryJob('REQUIRED');
     let starts = 0;
     const retries: number[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => freshDetail(1),
       loadCurrentOperation: async () => job,
       deepSync: async () => { starts += 1; return { characterId: 1, progress: [] }; },
@@ -150,7 +153,7 @@ describe('character management hub module', () => {
     };
     const previews = deferred<CharacterRecoveryPreview>();
     const acceptCalls: unknown[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (id) => freshDetail(id),
       loadCurrentOperation: async () => job,
       previewRecovery: () => previews.promise,
@@ -185,7 +188,7 @@ describe('character management hub module', () => {
   it('does not publish a recovery lookup from the previous account', async () => {
     const response = deferred<CharacterOperationJob | null>();
     let oldAccount = true;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => freshDetail(1), loadCurrentOperation: () => oldAccount ? response.promise : Promise.resolve(null),
     }));
     const character = makeHofCharacter(1);
@@ -204,7 +207,7 @@ describe('character management hub module', () => {
     const archived = [makeHofCharacter(1, { lifecycle: 'ARCHIVED' }), initial[1]!];
     const restored = [initial[0]!, makeHofCharacter(2)];
     const deleted = [initial[0]!];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       archiveCharacter: async (characterId) => {
         assert.equal(characterId, 1);
         return archived;
@@ -233,7 +236,7 @@ describe('character management hub module', () => {
   it('opens a transfer by selecting the exact stable target and retaining the source in the hub', async () => {
     const source = makeHofCharacter(2, { lifecycle: 'MISSING' });
     const target = makeHofCharacter(1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
     }));
     hub.activate('account-1');
@@ -252,7 +255,7 @@ describe('character management hub module', () => {
       detailSyncedAt: '2026-08-21T00:20:00.000Z',
     });
     let refreshes = 0;
-    const hub = new CharacterManagementHubModule(
+    const hub = createHub(
       backend({
         loadStoredDetail: async () => stored,
         refreshAuthoritativeDetail: async () => {
@@ -283,9 +286,9 @@ describe('character management hub module', () => {
     const detail = makeHofCharacterDetail(1, {
       name: '상세 이름',
       revision: '2026-08-21T00:01:00Z',
-      detailSyncedAt: new Date().toISOString(),
+      detailSyncedAt: FIXED_NOW_ISO,
     });
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => detail,
     }));
     hub.activate('account-1');
@@ -309,7 +312,7 @@ describe('character management hub module', () => {
     });
     const refresh = deferred<typeof refreshed>();
     const observedNames: Array<string | null> = [];
-    const hub = new CharacterManagementHubModule(
+    const hub = createHub(
       backend({
         loadStoredDetail: async () => stored,
         refreshAuthoritativeDetail: () => refresh.promise,
@@ -331,7 +334,7 @@ describe('character management hub module', () => {
 
   it('clears selection and detail when roster authority removes or archives the selected record', async () => {
     const character = makeHofCharacter(1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => makeHofCharacterDetail(1),
     }));
     hub.activate('account-1');
@@ -348,7 +351,7 @@ describe('character management hub module', () => {
   it('publishes a roster observation and every dependent lifecycle change atomically', async () => {
     const source = makeHofCharacter(2, { lifecycle: 'MISSING' });
     const target = makeHofCharacter(1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
     }));
     hub.activate('account-1');
@@ -378,7 +381,7 @@ describe('character management hub module', () => {
       name: 'SSE 최신 이름',
       revision: '2026-08-21T00:02:00Z',
     });
-    const hub = new CharacterManagementHubModule(backend({}));
+    const hub = createHub(backend({}));
     hub.activate('account-1');
     hub.observeRoster([original]);
     const observations = hub.createObservationSink('account-1');
@@ -393,7 +396,7 @@ describe('character management hub module', () => {
   });
 
   it('rejects roster and character observations retained from a previous account', () => {
-    const hub = new CharacterManagementHubModule(backend({}));
+    const hub = createHub(backend({}));
     hub.activate('account-1');
     const stale = hub.createObservationSink('account-1');
     const publishList = stale.beginRosterObservation();
@@ -417,11 +420,11 @@ describe('character management hub module', () => {
       revision: '2026-08-21T00:02:00Z',
     });
     const roster = deferred<HofCharacter[]>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => makeHofCharacterDetail(1, {
         name: '늦은 명령 상세',
         revision: '2026-08-21T00:01:00Z',
-        detailSyncedAt: new Date().toISOString(),
+        detailSyncedAt: FIXED_NOW_ISO,
       }),
       executeCommand: async () => ({
         type: 'Completed',
@@ -448,7 +451,7 @@ describe('character management hub module', () => {
   it('keeps an archive mutation when an older list request completes later', async () => {
     const active = makeHofCharacter(1);
     const archived = makeHofCharacter(1, { lifecycle: 'ARCHIVED' });
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       archiveCharacter: async () => [archived],
     }));
     hub.activate('account-1');
@@ -467,12 +470,12 @@ describe('character management hub module', () => {
     const first = makeHofCharacter(1);
     const second = makeHofCharacter(2);
     const firstLoad = deferred<ReturnType<typeof makeHofCharacterDetail>>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: (characterId) => characterId === first.id
         ? firstLoad.promise
         : Promise.resolve(makeHofCharacterDetail(2, {
           name: '둘째 상세',
-          detailSyncedAt: new Date().toISOString(),
+          detailSyncedAt: FIXED_NOW_ISO,
         })),
     }));
     hub.activate('account-1');
@@ -490,7 +493,7 @@ describe('character management hub module', () => {
   it('invalidates a pending load when the account deactivates', async () => {
     const character = makeHofCharacter(1);
     const load = deferred<ReturnType<typeof makeHofCharacterDetail>>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: () => load.promise,
     }));
     hub.activate('account-1');
@@ -507,7 +510,7 @@ describe('character management hub module', () => {
 
   it('rejects every action retained from an older account generation', async () => {
     const calls: string[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => {
         calls.push(`load:${characterId}`);
         return freshDetail(characterId);
@@ -542,7 +545,7 @@ describe('character management hub module', () => {
   it('keeps a usable detail and reports a non-blocking warning when revalidation fails', async () => {
     let failReload = false;
     const detail = freshDetail(1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => {
         if (failReload) throw new Error('temporary load failure');
         return detail;
@@ -571,7 +574,7 @@ describe('character management hub module', () => {
   it('merges the latest roster identity into load and refresh responses that started earlier', async () => {
     const firstLoad = deferred<ReturnType<typeof makeHofCharacterDetail>>();
     const refresh = deferred<ReturnType<typeof makeHofCharacterDetail>>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: () => firstLoad.promise,
       refreshAuthoritativeDetail: () => refresh.promise,
     }));
@@ -585,7 +588,7 @@ describe('character management hub module', () => {
     firstLoad.resolve(makeHofCharacterDetail(1, {
       name: '오래된 상세',
       revision: 'revision-1',
-      detailSyncedAt: new Date().toISOString(),
+      detailSyncedAt: FIXED_NOW_ISO,
     }));
     await selection;
     assert.equal(hub.getSnapshot().detail?.name, '최신 이름');
@@ -607,13 +610,13 @@ describe('character management hub module', () => {
 
   it('executes a semantic command and reloads the selected authoritative projection', async () => {
     let stored = freshDetail(1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => stored,
       executeCommand: async () => {
         stored = makeHofCharacterDetail(1, {
           name: '명령 반영',
           revision: 'revision-2',
-          detailSyncedAt: new Date().toISOString(),
+          detailSyncedAt: FIXED_NOW_ISO,
         });
         return {
           type: 'Completed', characterId: 1, revision: 'revision-2', messages: [],
@@ -635,9 +638,9 @@ describe('character management hub module', () => {
     const character = makeHofCharacter(1, { revision: 'roster-revision' });
     const detail = makeHofCharacterDetail(1, {
       revision: 'detail-revision',
-      detailSyncedAt: new Date().toISOString(),
+      detailSyncedAt: FIXED_NOW_ISO,
     });
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => detail,
       executeCommand: async (command) => {
         commands.push(command);
@@ -700,7 +703,7 @@ describe('character management hub module', () => {
   it('does not project a late command result or reload another selected character', async () => {
     const command = deferred<CharacterCommandResult>();
     const loads: number[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => {
         loads.push(characterId);
         return freshDetail(characterId);
@@ -734,7 +737,7 @@ describe('character management hub module', () => {
     const requests: CharacterPatternApplyRequest[] = [];
     let loads = 0;
     const detail = freshDetail(1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => {
         loads += 1;
         return detail;
@@ -769,11 +772,11 @@ describe('character management hub module', () => {
     assert.equal(requests[1]?.slotName, '대회랑');
   });
 
-  it('캐릭터를 바꿔도 같은 계정의 동기화 진행과 결과를 유지하고 새 실행을 막는다', async () => {
+  it('keeps account deep-sync progress and result across character switches and blocks concurrent starts', async () => {
     let reportProgress!: (progress: CharacterDeepSyncResponse) => void;
     let syncCalls = 0;
     const completion = deferred<CharacterDeepSyncResponse>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       deepSync: (_characterId, onProgress) => {
         syncCalls += 1;
@@ -810,7 +813,7 @@ describe('character management hub module', () => {
 
   it('binds saved-pattern and identity-link actions to the selected stable record', async () => {
     const calls: string[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       loadSavedPattern: async (characterId, slotCode) => {
         calls.push(`load-pattern:${characterId}:${slotCode}`);
@@ -842,7 +845,7 @@ describe('character management hub module', () => {
 
   it('rejects every action retained from an older character selection', async () => {
     const calls: string[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => {
         calls.push(`detail:${characterId}`);
         return freshDetail(characterId);
@@ -902,9 +905,9 @@ describe('character management hub module', () => {
     const detail = makeHofCharacterDetail(1, {
       name: '명령 후 이름',
       revision: 'revision-2',
-      detailSyncedAt: new Date().toISOString(),
+      detailSyncedAt: FIXED_NOW_ISO,
     });
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async () => detail,
       executeCommand: async () => ({
         type: 'Completed', characterId: 1, revision: 'revision-2', messages: [],
@@ -924,7 +927,7 @@ describe('character management hub module', () => {
 
   it('does not project late command observations after selection changes', async () => {
     const command = deferred<CharacterCommandResult>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       executeCommand: () => command.promise,
       loadRoster: async () => [makeHofCharacter(1, { revision: 'revision-2' })],
@@ -948,7 +951,7 @@ describe('character management hub module', () => {
 
   it('does not project a late authoritative refresh after selection changes', async () => {
     const refresh = deferred<HofCharacterDetail>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       refreshAuthoritativeDetail: () => refresh.promise,
     }));
@@ -969,7 +972,7 @@ describe('character management hub module', () => {
 
   it('does not project a late identity link after the account changes', async () => {
     const link = deferred<HofCharacter[]>();
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       linkCharacter: () => link.promise,
     }));
@@ -989,12 +992,12 @@ describe('character management hub module', () => {
     assert.equal(hub.getSnapshot().selectedCharacter?.id, second.id);
   });
 
-  it('바뀐 미리보기를 재확인해야 실행하며 이전 확인창과 clear 콜백은 새 미리보기에 적용되지 않는다', async () => {
+  it('requires reconfirmation after a changed transfer preview and ignores stale execute or clear callbacks', async () => {
     const request = transferRequest(2, 1);
     const before = { ...transferPreview(2, 1), confirmationToken: 'before' };
     const after = { ...transferPreview(2, 1), confirmationToken: 'after', steps: [{ id: 'skill:new', dependsOn: [], skillValue: 'new' }] };
     const submitted: unknown[] = [];
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async () => before,
       executeTransfer: async (value) => {
@@ -1033,7 +1036,7 @@ describe('character management hub module', () => {
   it('owns a transfer preview for exact stable source and target records', async () => {
     const request = transferRequest(2, 1);
     const preview = transferPreview(2, 1);
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async (submitted) => {
         assert.deepEqual(submitted, request);
@@ -1070,7 +1073,7 @@ describe('character management hub module', () => {
     };
     const refreshedIds: number[] = [];
     let presetReloads = 0;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async () => preview,
       executeTransfer: async (submitted, onProgress) => {
@@ -1106,7 +1109,7 @@ describe('character management hub module', () => {
   it('ends a current transfer with an error when completion targets another stable record', async () => {
     let refreshes = 0;
     let presetReloads = 0;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async () => transferPreview(2, 1),
       executeTransfer: async () => ({
@@ -1144,7 +1147,7 @@ describe('character management hub module', () => {
     let reportProgress!: (progress: CharacterTransferExecutionResult) => void;
     let refreshes = 0;
     let presetReloads = 0;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async () => transferPreview(2, 1),
       executeTransfer: (_request, onProgress) => {
@@ -1179,7 +1182,7 @@ describe('character management hub module', () => {
 
   it('does not let callbacks retained from an older transfer clear or execute a newer preview', async () => {
     let executions = 0;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async (request) => transferPreview(
         request.sourceCharacterId,
@@ -1214,7 +1217,7 @@ describe('character management hub module', () => {
     const execution = deferred<CharacterTransferExecutionResult>();
     let reportProgress!: (progress: CharacterTransferExecutionResult) => void;
     let refreshes = 0;
-    const hub = new CharacterManagementHubModule(backend({
+    const hub = createHub(backend({
       loadStoredDetail: async (characterId) => freshDetail(characterId),
       previewTransfer: async () => transferPreview(2, 1),
       executeTransfer: (_request, onProgress) => {
@@ -1250,6 +1253,16 @@ function recoveryJob(recoveryStatus: CharacterOperationJob['recoveryStatus']): C
     updatedAt: '2026-09-07T00:00:00Z', finishedAt: '2026-09-07T00:00:00Z', recoveryStatus };
 }
 
+function createHub(
+  hubBackend: CharacterManagementHubBackend,
+  options: ConstructorParameters<typeof CharacterManagementHubModule>[1] = {},
+): CharacterManagementHubModule {
+  return new CharacterManagementHubModule(hubBackend, {
+    now: () => FIXED_NOW_MS,
+    ...options,
+  });
+}
+
 function backend(
   overrides: Partial<CharacterManagementHubBackend>,
 ): CharacterManagementHubBackend {
@@ -1272,7 +1285,7 @@ async function settle() {
 
 function freshDetail(characterId: number) {
   return makeHofCharacterDetail(characterId, {
-    detailSyncedAt: new Date().toISOString(),
+    detailSyncedAt: FIXED_NOW_ISO,
   });
 }
 

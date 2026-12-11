@@ -70,7 +70,7 @@ describe('adventure map catalog rows', () => {
     );
   });
 
-  it('groups missing and blank group names under 기타 with deterministic level data', () => {
+  it('groups missing and blank group names under the fallback group with deterministic level data', () => {
     const result = buildAdventureMapCatalogRows({
       catalog: [
         map('missing', '미지정', { groupName: null, recommendedLevel: null }),

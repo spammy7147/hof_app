@@ -25,7 +25,6 @@ moduleLoader._load = function loadWithReactNativeStub(
 };
 
 let backendApiModulePromise: Promise<BackendApiModule> | null = null;
-const originalFetch = globalThis.fetch;
 const originalBroadcastChannel = globalThis.BroadcastChannel;
 const extensionGlobal = globalThis as typeof globalThis & { chrome?: unknown };
 const originalChrome = extensionGlobal.chrome;
@@ -37,7 +36,6 @@ afterEach(() => {
   }
   FakeBroadcastChannel.reset();
   platformOS = 'ios';
-  globalThis.fetch = originalFetch;
   globalThis.BroadcastChannel = originalBroadcastChannel;
   extensionGlobal.chrome = originalChrome;
 });
@@ -76,7 +74,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
     }
   });
 
-  it('stores only the native refresh token and sends the access token as Bearer authorization', async () => {
+  it('stores only the native refresh token and sends the access token as Bearer authorization', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     const storage = memoryTokenStorage();
     const requests: CapturedRequest[] = [];
@@ -84,10 +82,10 @@ describe('BackendApiClient pure unit and contract tests', () => {
       tokenResponse('access-1', 'refresh-1'),
       makeStatusPayload(),
     ];
-    globalThis.fetch = (async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init: RequestInit = {}) => {
       requests.push({ url: String(url), init });
-      return mockResponse(responses.shift());
-    }) as unknown as typeof fetch;
+      return jsonResponse(responses.shift());
+    });
     const client = track(new BackendApiClient('http://backend.test', storage));
 
     await client.login({ loginId: 'hof-id', password: 'hof-password' });
@@ -99,16 +97,16 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(readHeader(requests[1]?.init.headers, 'Authorization'), 'Bearer access-1');
   });
 
-  it('uses the refresh-token body flow inside a Chrome extension web page', async () => {
+  it('uses the refresh-token body flow inside a Chrome extension web page', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     platformOS = 'web';
     extensionGlobal.chrome = { runtime: { id: 'extension-id' } };
     const storage = memoryTokenStorage();
     let loginBody: string | null = null;
-    globalThis.fetch = (async (_url: RequestInfo | URL, init: RequestInit = {}) => {
+    t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init: RequestInit = {}) => {
       loginBody = String(init.body);
-      return mockResponse(tokenResponse('access-1', 'refresh-1'));
-    }) as unknown as typeof fetch;
+      return jsonResponse(tokenResponse('access-1', 'refresh-1'));
+    });
     const client = track(new BackendApiClient('http://backend.test', storage));
 
     await client.login({ loginId: 'hof-id', password: 'hof-password' });
@@ -117,14 +115,14 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(storage.value, 'refresh-1');
   });
 
-  it('uses one single-flight refresh request for concurrent 401 responses and retries each once', async () => {
+  it('uses one single-flight refresh request for concurrent 401 responses and retries each once', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     const storage = memoryTokenStorage('refresh-old');
     const bothInitial401s = deferred<void>();
     const refreshResponse = deferred<Response>();
     let refreshCalls = 0;
     const authorizationHeaders: Array<string | null> = [];
-    globalThis.fetch = (async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init: RequestInit = {}) => {
       if (String(url).endsWith('/api/auth/refresh')) {
         refreshCalls += 1;
         return refreshResponse.promise;
@@ -133,16 +131,16 @@ describe('BackendApiClient pure unit and contract tests', () => {
       authorizationHeaders.push(authorization);
       if (authorizationHeaders.length === 2) bothInitial401s.resolve();
       return authorization === 'Bearer access-new'
-        ? mockResponse(makeStatusPayload())
-        : mockResponse({ code: 'AUTH_TOKEN_INVALID', message: '로그인이 필요합니다.' }, 401);
-    }) as unknown as typeof fetch;
+        ? jsonResponse(makeStatusPayload())
+        : jsonResponse({ code: 'AUTH_TOKEN_INVALID', message: '로그인이 필요합니다.' }, 401);
+    });
     const client = track(new BackendApiClient('http://backend.test', storage));
     const sessionEvents: unknown[] = [];
     client.subscribeSessionRefreshEvents((event) => sessionEvents.push(event));
 
     const statuses = Promise.all([client.fetchStatus(), client.fetchStatus()]);
     await bothInitial401s.promise;
-    refreshResponse.resolve(mockResponse(tokenResponse('access-new', 'refresh-new')));
+    refreshResponse.resolve(jsonResponse(tokenResponse('access-new', 'refresh-new')));
     await statuses;
 
     assert.equal(refreshCalls, 1);
@@ -151,32 +149,32 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.deepEqual(sessionEvents, [{ type: 'refresh-succeeded' }]);
   });
 
-  it('recovers a web refresh grace conflict (409) from the token broadcast by another tab', async () => {
+  it('recovers a web refresh grace conflict (409) from the token broadcast by another tab', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     platformOS = 'web';
-    globalThis.BroadcastChannel = FakeBroadcastChannel as unknown as typeof BroadcastChannel;
+    globalThis.BroadcastChannel = FakeBroadcastChannel;
     const firstRefreshResponse = deferred<Response>();
     const secondRefreshRequested = deferred<void>();
     let refreshCalls = 0;
 
-    globalThis.fetch = (async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init: RequestInit = {}) => {
       const requestUrl = String(url);
       if (requestUrl.endsWith('/api/auth/login')) {
-        return mockResponse(tokenResponse('access-old'));
+        return jsonResponse(tokenResponse('access-old'));
       }
       if (requestUrl.endsWith('/api/auth/refresh')) {
         refreshCalls += 1;
         if (refreshCalls === 1) return firstRefreshResponse.promise;
         secondRefreshRequested.resolve();
-        return mockResponse({
+        return jsonResponse({
           code: 'REFRESH_RETRY_REQUIRED',
           message: '다른 요청에서 로그인 정보가 갱신되었습니다.',
         }, 409);
       }
       return readHeader(init.headers, 'Authorization') === 'Bearer access-new'
-        ? mockResponse(makeStatusPayload())
-        : mockResponse({ code: 'AUTH_TOKEN_INVALID', message: '로그인이 필요합니다.' }, 401);
-    }) as unknown as typeof fetch;
+        ? jsonResponse(makeStatusPayload())
+        : jsonResponse({ code: 'AUTH_TOKEN_INVALID', message: '로그인이 필요합니다.' }, 401);
+    });
 
     const firstTab = track(new BackendApiClient('http://backend.test', memoryTokenStorage()));
     const secondTab = track(new BackendApiClient('http://backend.test', memoryTokenStorage()));
@@ -185,7 +183,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
 
     const statuses = Promise.all([firstTab.fetchStatus(), secondTab.fetchStatus()]);
     await secondRefreshRequested.promise;
-    firstRefreshResponse.resolve(mockResponse(tokenResponse('access-new')));
+    firstRefreshResponse.resolve(jsonResponse(tokenResponse('access-new')));
     const [firstStatus, secondStatus] = await statuses;
 
     assert.equal(refreshCalls, 2);
@@ -193,13 +191,13 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(secondStatus.playerName, '공민이');
   });
 
-  it('blocks authenticated mutations while session recovery is waiting but allows GET reads', async () => {
+  it('blocks authenticated mutations while session recovery is waiting but allows GET reads', async (t) => {
     const { BackendApiClient, SessionRecoveryMutationBlockedError } = await loadBackendApi();
     let fetchCalls = 0;
-    globalThis.fetch = (async () => {
+    t.mock.method(globalThis, 'fetch', async () => {
       fetchCalls += 1;
-      return mockResponse({ entries: [] });
-    }) as unknown as typeof fetch;
+      return jsonResponse({ entries: [] });
+    });
     const client = track(new BackendApiClient('http://backend.test'));
     client.setSessionMutationsBlocked(true);
 
@@ -217,41 +215,41 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(fetchCalls, 1);
   });
 
-  it('discards stale refresh results finishing after logout or after a new login starts', async () => {
+  it('discards stale refresh results finishing after logout or after a new login starts', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
 
     const logoutStorage = memoryTokenStorage('refresh-old');
     const refreshForLogout = deferred<Response>();
-    globalThis.fetch = (async (url: RequestInfo | URL) => {
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
       if (String(url).endsWith('/api/auth/refresh')) return refreshForLogout.promise;
-      if (String(url).endsWith('/api/auth/logout')) return mockResponse(null, 204);
+      if (String(url).endsWith('/api/auth/logout')) return jsonResponse(null, 204);
       throw new Error(`Unexpected request: ${String(url)}`);
-    }) as unknown as typeof fetch;
+    });
     const logoutClient = track(new BackendApiClient('http://backend.test', logoutStorage));
     const restoringBeforeLogout = logoutClient.restoreSession();
     await logoutClient.logout();
-    refreshForLogout.resolve(mockResponse(tokenResponse('stale-access', 'stale-refresh')));
+    refreshForLogout.resolve(jsonResponse(tokenResponse('stale-access', 'stale-refresh')));
     await restoringBeforeLogout;
     assert.equal(logoutClient.getAccessToken(), null);
     assert.equal(logoutStorage.value, null);
 
     const reloginStorage = memoryTokenStorage('refresh-old');
     const refreshForRelogin = deferred<Response>();
-    globalThis.fetch = (async (url: RequestInfo | URL) => {
+    fetchMock.mock.mockImplementation(async (url: RequestInfo | URL) => {
       if (String(url).endsWith('/api/auth/refresh')) return refreshForRelogin.promise;
-      if (String(url).endsWith('/api/auth/login')) return mockResponse(tokenResponse('new-access', 'new-refresh'));
+      if (String(url).endsWith('/api/auth/login')) return jsonResponse(tokenResponse('new-access', 'new-refresh'));
       throw new Error(`Unexpected request: ${String(url)}`);
-    }) as unknown as typeof fetch;
+    });
     const reloginClient = track(new BackendApiClient('http://backend.test', reloginStorage));
     const restoringBeforeLogin = reloginClient.restoreSession();
     await reloginClient.login({ loginId: 'new-account', password: 'password' });
-    refreshForRelogin.resolve(mockResponse(tokenResponse('stale-access', 'stale-refresh')));
+    refreshForRelogin.resolve(jsonResponse(tokenResponse('stale-access', 'stale-refresh')));
     await restoringBeforeLogin;
     assert.equal(reloginClient.getAccessToken(), 'new-access');
     assert.equal(reloginStorage.value, 'new-refresh');
   });
 
-  it('does not publish observed status headers or refresh events from an expired auth epoch', async () => {
+  it('does not publish observed status headers or refresh events from an expired auth epoch', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     const client = track(new BackendApiClient('http://backend.test', memoryTokenStorage('old-refresh')));
     const firstResponse = deferred<Response>();
@@ -260,16 +258,16 @@ describe('BackendApiClient pure unit and contract tests', () => {
     client.subscribeHofStatus((status) => observed.push(status));
     client.subscribeSessionRefreshEvents((event) => refreshEvents.push(event));
 
-    globalThis.fetch = (async (url: RequestInfo | URL) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
       if (String(url).endsWith('/api/auth/login')) {
-        return mockResponse(tokenResponse('new-access', 'new-refresh'));
+        return jsonResponse(tokenResponse('new-access', 'new-refresh'));
       }
       return firstResponse.promise;
-    }) as unknown as typeof fetch;
+    });
 
     const staleRequest = client.fetchStatus();
     await client.login({ loginId: 'new-account', password: 'password' });
-    firstResponse.resolve(mockResponse(makeStatusPayload(), 200, {
+    firstResponse.resolve(jsonResponse(makeStatusPayload(), 200, {
       'X-HOF-Observed-Status': encodeURIComponent(JSON.stringify({
         playerName: '이전 계정',
         funds: 100,
@@ -286,7 +284,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.deepEqual(refreshEvents, []);
   });
 
-  it('cancels refresh before posting if local session is cleared while loading refresh token', async () => {
+  it('cancels refresh before posting if local session is cleared while loading refresh token', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     const loadStarted = deferred<void>();
     const storedToken = deferred<string | null>();
@@ -298,10 +296,10 @@ describe('BackendApiClient pure unit and contract tests', () => {
         return storedToken.promise;
       },
     }));
-    globalThis.fetch = (async (url: RequestInfo | URL) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
       requests.push(new URL(String(url)).pathname);
-      return mockResponse(tokenResponse('should-not-happen'));
-    }) as unknown as typeof fetch;
+      return jsonResponse(tokenResponse('should-not-happen'));
+    });
 
     const restoring = client.restoreSession();
     await loadStarted.promise;
@@ -313,25 +311,25 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(client.getAccessToken(), null);
   });
 
-  it('persists a failed remote logout and completes it before later session restore or login', async () => {
+  it('persists a failed remote logout and completes it before later session restore or login', async (t) => {
     const { BackendApiClient, BackendApiError } = await loadBackendApi();
     const storage = memoryTokenStorage('refresh-old');
     const calls: Array<{ path: string; body: unknown }> = [];
     let logoutAttempts = 0;
-    globalThis.fetch = (async (url: RequestInfo | URL, init: RequestInit = {}) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init: RequestInit = {}) => {
       const path = new URL(String(url)).pathname;
       const body = init.body ? JSON.parse(String(init.body)) : null;
       calls.push({ path, body });
       if (path === '/api/auth/logout') {
         logoutAttempts += 1;
         if (logoutAttempts === 1) throw new Error('network unavailable');
-        return mockResponse(null, 204);
+        return jsonResponse(null, 204);
       }
       if (path === '/api/auth/login') {
-        return mockResponse(tokenResponse('next-access', 'next-refresh'));
+        return jsonResponse(tokenResponse('next-access', 'next-refresh'));
       }
       throw new Error(`Unexpected path: ${path}`);
-    }) as unknown as typeof fetch;
+    });
     const client = track(new BackendApiClient('http://backend.test', storage));
 
     await assert.rejects(client.logout(), /network unavailable/);
@@ -355,7 +353,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(storage.pendingLogout, null);
   });
 
-  it('clears local credentials even when storage reads or pending-logout persistence fail during logout', async () => {
+  it('clears local credentials even when storage reads or pending-logout persistence fail during logout', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     let removeCalls = 0;
     const loadFailingStorage = {
@@ -363,7 +361,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
       async save(): Promise<void> {},
       async remove(): Promise<void> { removeCalls += 1; },
     };
-    globalThis.fetch = (async () => mockResponse(null, 204)) as unknown as typeof fetch;
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => jsonResponse(null, 204));
     const clientA = track(new BackendApiClient('http://backend.test', loadFailingStorage));
     await clientA.logout();
     assert.equal(clientA.getAccessToken(), null);
@@ -378,29 +376,29 @@ describe('BackendApiClient pure unit and contract tests', () => {
       async savePendingLogout(): Promise<void> { throw new Error('write failed'); },
       async removePendingLogout(): Promise<void> {},
     };
-    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    fetchMock.mock.mockImplementation(async (_url: RequestInfo | URL, init?: RequestInit) => {
       logoutBody = JSON.parse(String(init?.body));
-      return mockResponse(null, 204);
-    }) as unknown as typeof fetch;
+      return jsonResponse(null, 204);
+    });
     const clientB = track(new BackendApiClient('http://backend.test', pendingFailingStorage));
     await clientB.logout();
     assert.equal(stored, null);
     assert.deepEqual(logoutBody, { refreshToken: 'refresh-old' });
   });
 
-  it('ignores late web token broadcasts after logout or disposal', async () => {
+  it('ignores late web token broadcasts after logout or disposal', async (t) => {
     const { BackendApiClient } = await loadBackendApi();
     platformOS = 'web';
-    globalThis.BroadcastChannel = FakeBroadcastChannel as unknown as typeof BroadcastChannel;
+    globalThis.BroadcastChannel = FakeBroadcastChannel;
     let loginCount = 0;
-    globalThis.fetch = (async (url: RequestInfo | URL) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
       if (String(url).endsWith('/api/auth/login')) {
         loginCount += 1;
-        return mockResponse(tokenResponse(`access-${loginCount}`));
+        return jsonResponse(tokenResponse(`access-${loginCount}`));
       }
-      if (String(url).endsWith('/api/auth/logout')) return mockResponse(null, 204);
+      if (String(url).endsWith('/api/auth/logout')) return jsonResponse(null, 204);
       throw new Error(`Unexpected request: ${String(url)}`);
-    }) as unknown as typeof fetch;
+    });
 
     const firstTab = track(new BackendApiClient('http://backend.test', memoryTokenStorage()));
     const secondTab = track(new BackendApiClient('http://backend.test', memoryTokenStorage()));
@@ -416,14 +414,14 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(secondTab.getAccessToken(), 'access-3');
   });
 
-  it('blocks duplicate manual actions and publishes busy state transitions until settlement', async () => {
+  it('blocks duplicate manual actions and publishes busy state transitions until settlement', async (t) => {
     const { BackendApiClient, ManualActionBusyError } = await loadBackendApi();
     const pending = deferred<Response>();
     let fetchCalls = 0;
-    globalThis.fetch = (async () => {
+    t.mock.method(globalThis, 'fetch', async () => {
       fetchCalls += 1;
       return pending.promise;
-    }) as unknown as typeof fetch;
+    });
     const client = track(new BackendApiClient('http://backend.test'));
     const states: boolean[] = [];
     const unsubscribe = client.subscribeManualActionState((state) => states.push(state));
@@ -436,13 +434,13 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(fetchCalls, 1);
     assert.deepEqual(states, [false, true]);
 
-    pending.resolve(mockResponse({ status: 'SUCCESS', messages: [] }));
+    pending.resolve(jsonResponse({ status: 'SUCCESS', messages: [] }));
     await first;
     assert.deepEqual(states, [false, true, false]);
     unsubscribe();
   });
 
-  it('preserves backward compatibility when API responses add unknown fields or omit optional fields', async () => {
+  it('preserves backward compatibility when API responses add unknown fields or omit optional fields', async (t) => {
     const { BackendApiClient, parseObservedHofStatusHeader } = await loadBackendApi();
 
     // 1. Extra unknown fields in JSON response + omitted optional fields in observed status header
@@ -461,16 +459,16 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(parseObservedHofStatusHeader(encodeURIComponent(JSON.stringify({ playerName: '공민이' }))), null);
 
     const observed: unknown[] = [];
-    globalThis.fetch = (async (url: RequestInfo | URL) => {
+    t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL) => {
       const path = new URL(String(url)).pathname;
       if (path === '/api/status') {
-        return mockResponse({
+        return jsonResponse({
           ...makeStatusPayload(),
           futureBanner: 'v2-extra',
         }, 200, { 'X-HOF-Observed-Status': observedHeader });
       }
       if (path === '/api/quests') {
-        return mockResponse([
+        return jsonResponse([
           {
             questKey: 'quest-omitted-rewards',
             name: '보상 누락 퀘스트',
@@ -494,7 +492,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
         ]);
       }
       if (path === '/api/app-releases/android/latest') {
-        return mockResponse({
+        return jsonResponse({
           updateAvailable: true,
           extraReleaseHint: 'ignore-me',
           release: {
@@ -511,10 +509,10 @@ describe('BackendApiClient pure unit and contract tests', () => {
         });
       }
       if (path === '/api/captcha/current') {
-        return mockResponse(makeCaptchaChallenge({ imageUrl: '//cdn.example/captcha.png' }));
+        return jsonResponse(makeCaptchaChallenge({ imageUrl: '//cdn.example/captcha.png' }));
       }
       throw new Error(`Unexpected path: ${path}`);
-    }) as unknown as typeof fetch;
+    });
 
     const client = track(new BackendApiClient('https://backend.test/'));
     client.subscribeHofStatus((status) => observed.push(status));
@@ -534,16 +532,16 @@ describe('BackendApiClient pure unit and contract tests', () => {
     assert.equal(captcha?.imageUrl, 'https://cdn.example/captcha.png');
   });
 
-  it('falls back safely on malformed, non-JSON, empty, or partial error payloads and parses Retry-After', async () => {
+  it('falls back safely on malformed, non-JSON, empty, or partial error payloads and parses Retry-After', async (t) => {
     const { BackendApiClient, BackendApiError } = await loadBackendApi();
     const client = track(new BackendApiClient('http://backend.test'));
 
     // Standard JSON error + numeric Retry-After
-    globalThis.fetch = (async () => mockResponse(
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => jsonResponse(
       { code: 'RATE_LIMITED', message: '잠시 후 다시 시도해 주세요.', extra: true },
       429,
       { 'Retry-After': '37' },
-    )) as unknown as typeof fetch;
+    ));
     await assert.rejects(
       client.fetchStatus(),
       (error: unknown) => {
@@ -557,12 +555,10 @@ describe('BackendApiClient pure unit and contract tests', () => {
     );
 
     // Non-JSON HTML/plain error payload + invalid Retry-After
-    globalThis.fetch = (async () => ({
-      ok: false,
+    fetchMock.mock.mockImplementation(async () => new Response('<html>Bad Gateway</html>', {
       status: 502,
-      headers: new Headers({ 'Retry-After': 'not-a-valid-header' }),
-      text: async () => '<html>Bad Gateway</html>',
-    }) as Response) as unknown as typeof fetch;
+      headers: { 'Retry-After': 'not-a-valid-header' },
+    }));
     await assert.rejects(
       client.fetchStatus(),
       (error: unknown) => {
@@ -576,10 +572,10 @@ describe('BackendApiClient pure unit and contract tests', () => {
     );
 
     // JSON object with blank code/message and non-string fields
-    globalThis.fetch = (async () => mockResponse(
+    fetchMock.mock.mockImplementation(async () => jsonResponse(
       { code: '   ', message: 12345 },
       500,
-    )) as unknown as typeof fetch;
+    ));
     await assert.rejects(
       client.fetchStatus(),
       (error: unknown) => {
@@ -592,7 +588,7 @@ describe('BackendApiClient pure unit and contract tests', () => {
     );
 
     // Empty body on 503
-    globalThis.fetch = (async () => mockResponse(null, 503)) as unknown as typeof fetch;
+    fetchMock.mock.mockImplementation(async () => jsonResponse(null, 503));
     await assert.rejects(
       client.fetchStatus(),
       (error: unknown) => {
@@ -661,13 +657,15 @@ function tokenResponse(accessToken: string, refreshToken?: string) {
   };
 }
 
-function mockResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: new Headers(headers),
-    text: async () => (body == null ? '' : JSON.stringify(body)),
-  } as Response;
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  headers: HeadersInit = {},
+): Response {
+  if (body == null) {
+    return new Response(null, { status, headers });
+  }
+  return Response.json(body, { status, headers });
 }
 
 function memoryTokenStorage(initialValue: string | null = null) {
@@ -706,12 +704,14 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-class FakeBroadcastChannel {
+class FakeBroadcastChannel extends EventTarget implements BroadcastChannel {
   private static readonly channels = new Map<string, Set<FakeBroadcastChannel>>();
   readonly name: string;
-  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  onmessage: ((this: BroadcastChannel, ev: MessageEvent) => unknown) | null = null;
+  onmessageerror: ((this: BroadcastChannel, ev: MessageEvent) => unknown) | null = null;
 
   constructor(name: string) {
+    super();
     this.name = name;
     const peers = FakeBroadcastChannel.channels.get(name) ?? new Set<FakeBroadcastChannel>();
     peers.add(this);
@@ -719,13 +719,25 @@ class FakeBroadcastChannel {
   }
 
   postMessage(message: unknown): void {
+    const event = new MessageEvent('message', { data: message });
     for (const peer of FakeBroadcastChannel.channels.get(this.name) ?? []) {
-      if (peer !== this) peer.onmessage?.({ data: message } as MessageEvent<unknown>);
+      if (peer !== this) {
+        peer.onmessage?.call(peer, event);
+        peer.dispatchEvent(event);
+      }
     }
   }
 
   close(): void {
     FakeBroadcastChannel.channels.get(this.name)?.delete(this);
+  }
+
+  ref(): this {
+    return this;
+  }
+
+  unref(): this {
+    return this;
   }
 
   static reset(): void {
