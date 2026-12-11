@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { sessionRecoveryDelaySeconds } from './sessionRecovery';
+
+export { sessionRecoveryDelaySeconds };
+
 export type SessionRefreshEvent =
   | { type: 'refresh-succeeded' }
   | { type: 'refresh-failed'; error: unknown };
@@ -42,7 +46,6 @@ type SessionApiError = {
   message?: unknown;
 };
 
-const RECOVERY_DELAYS_SECONDS = [1, 2, 5, 10, 30, 60] as const;
 const CREDENTIAL_INVALID_CODES = new Set(['AUTH_TOKEN_INVALID', 'REFRESH_TOKEN_REUSED']);
 
 /** 인증 복원과 로그인 세대의 시작·복구·종료를 직렬화한다. */
@@ -171,14 +174,6 @@ export function useAppSessionLifecycle(api: SessionLifecycleClient): AppSessionL
     endForAccountSwitch: endSession,
     retryRecovery,
   };
-}
-
-export function sessionRecoveryDelaySeconds(
-  retryAttempt: number,
-  retryAfter: number | null,
-): number {
-  if (retryAfter != null && Number.isFinite(retryAfter) && retryAfter >= 0) return Math.ceil(retryAfter);
-  return RECOVERY_DELAYS_SECONDS[Math.min(Math.max(0, retryAttempt), RECOVERY_DELAYS_SECONDS.length - 1)] ?? 60;
 }
 
 function isCredentialInvalid(error: unknown): boolean {
