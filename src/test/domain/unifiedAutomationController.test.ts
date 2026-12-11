@@ -13,6 +13,36 @@ import type {
 } from '../../main/types/api';
 
 describe('typed unified automation controller', () => {
+  it('keeps a failed lifecycle command visible while polling fails and recovers', async () => {
+    const retry = deferred<TypedAutomationAggregateResponse>();
+    const stop = deferred<TypedAutomationAggregateResponse>();
+    let polls = 0;
+    const controller = new UnifiedAutomationController(apiStub({
+      fetch: async () => {
+        polls++;
+        if (polls === 2) throw new Error('조회 실패');
+        return polls === 3 ? retry.promise : aggregate([]);
+      },
+      changeState: () => stop.promise,
+    }));
+    await controller.load();
+
+    const stopping = controller.changeState('stop');
+    assert.equal(controller.getSnapshot().actionSaving, 'stop');
+    stop.reject(new Error('정지 실패'));
+    await stopping;
+    assert.equal(controller.getSnapshot().actionSaving, null);
+
+    await controller.load();
+    const refreshing = controller.load();
+    assert.equal(controller.getSnapshot().loadError, '조회 실패');
+    assert.equal(controller.getSnapshot().controlError, '정지 실패');
+    retry.resolve(aggregate([]));
+    await refreshing;
+    assert.equal(controller.getSnapshot().loadError, null);
+    assert.equal(controller.getSnapshot().controlError, '정지 실패');
+  });
+
   it('saves colosseum activation without changing other automation settings', async () => {
     const calls: unknown[] = [];
     const quest = entry(1, 'QUEST', 0);

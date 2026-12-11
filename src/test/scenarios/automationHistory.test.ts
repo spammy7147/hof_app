@@ -158,8 +158,9 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
   assert.ok(ui.screen.getByLabelText('결과 확인 상태 불러오는 중'));
   await user.press(ui.screen.getByRole('button', { name: /새 행동 판단 허용/ }));
-  const [title, , buttons] = alert.mock.calls[0].arguments;
-  assert.equal(title, '자동화 보류 해제');
+  const [title, message, buttons] = alert.mock.calls[0].arguments;
+  assert.equal(title, '새 행동 판단 허용');
+  assert.match(message ?? '', /낚시 시작\n대상 범위 · 낚시\n허용 전 확인 · 최신 HOF 화면에서/);
   const confirm = buttons?.find((button) => button.text === '새 판단 허용')?.onPress;
   assert.ok(confirm);
   await ui.act(() => confirm());
@@ -204,7 +205,7 @@ it('화면을 나갔다 다시 열면 이전 화면에서 시작한 응답을 �
   assert.ok(ui.screen.getByLabelText('결과 확인 상태 불러오는 중'));
   await user.press(ui.screen.getByRole('button', { name: '통합 자동화로' }));
   reopened = true;
-  await user.press(await ui.screen.findByRole('button', { name: '기록' }));
+  await user.press(await ui.screen.findByRole('button', { name: '판단 이력 열기' }));
   assert.ok(await ui.screen.findByText('다시 연 화면 판단'));
   assert.ok(await ui.screen.findByText('다시 연 화면 상태'));
 
@@ -273,7 +274,7 @@ async function openHistory() {
   await refreshTokenStorage.save('stored-session');
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
-  await user.press(await ui.screen.findByRole('button', { name: '기록' }));
+  await user.press(await ui.screen.findByRole('button', { name: '판단 이력 열기' }));
   return user;
 }
 

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   estimateActionTime,
   formatActionTime,
+  describeTimeObservation,
   formatFunds,
   formatPlayerDisplayName,
   formatStatusBarFunds,
@@ -13,6 +14,14 @@ import {
 import type { HofObservedStatusResponse, HofStatusResponse } from '../../main/types/api';
 
 describe('hof status utilities', () => {
+  it('labels stale Time independently of its estimated value', () => {
+    const observedAt = '2026-07-08T10:00:00Z';
+    const now = Date.parse(observedAt);
+    assert.match(describeTimeObservation(observedAt, now), /^추정 · \d{2}:\d{2}$/);
+    assert.match(describeTimeObservation(observedAt, now + 60_000), /^추정 · 오래됨 · \d{2}:\d{2}$/);
+    assert.equal(describeTimeObservation('invalid', now), '관측 시각 미확인');
+  });
+
   it('estimates action time from the observed value without passing the maximum', () => {
     const observedAt = Date.parse('2026-07-08T10:00:00.000Z');
 

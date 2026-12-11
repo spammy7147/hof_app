@@ -42,6 +42,8 @@ import { BattleLogDetailScreen } from './BattleLogDetailScreen';
 type DataTabScreenProps = {
   authenticated: boolean;
   battle: BattleResource;
+  battleLogsOpen: boolean;
+  onBattleLogsOpenChange: (open: boolean) => void;
   onFullScreenChange?: (open: boolean) => void;
 };
 
@@ -73,6 +75,8 @@ const LOG_FILTER_OPTIONS = LOG_FILTERS.map((option) => ({
 export function DataTabScreen({
   authenticated,
   battle,
+  battleLogsOpen,
+  onBattleLogsOpenChange,
   onFullScreenChange,
 }: DataTabScreenProps) {
   const { loadLogs: onLoadBattleLogs, loadStats: onLoadBattleStats } = battle;
@@ -80,7 +84,6 @@ export function DataTabScreen({
   const [stats, setStats] = useState<BattleStatsResponse | null>(() => (authenticated ? battle.peekStats?.() ?? null : null));
   const [isStatsLoading, setIsStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState<string | null>(null);
-  const [logScreenOpen, setLogScreenOpen] = useState(false);
   const [adventureStatsOpen, setAdventureStatsOpen] = useState(false);
 
   const loadStats = useCallback(async () => {
@@ -99,13 +102,28 @@ export function DataTabScreen({
     }
   }, [authenticated, onLoadBattleStats]);
 
+  const lastAutoStatsLoad = useRef<typeof loadStats | null>(null);
   useEffect(() => {
+    if (battleLogsOpen || lastAutoStatsLoad.current === loadStats) return;
+    lastAutoStatsLoad.current = loadStats;
     void loadStats();
-  }, [loadStats]);
+  }, [battleLogsOpen, loadStats]);
   useEffect(() => {
-    onFullScreenChange?.(logScreenOpen || adventureStatsOpen);
+    onFullScreenChange?.(adventureStatsOpen);
     return () => onFullScreenChange?.(false);
-  }, [adventureStatsOpen, logScreenOpen, onFullScreenChange]);
+  }, [adventureStatsOpen, onFullScreenChange]);
+
+  if (battleLogsOpen) {
+    return (
+      <BattleLogScreen
+        authenticated={authenticated}
+        onBack={() => onBattleLogsOpenChange(false)}
+        peek={battle.peekLogs}
+        onLoadBattleLogs={onLoadBattleLogs}
+        onLoadBattleLogHtml={battle.loadLogHtml}
+      />
+    );
+  }
 
   if (adventureStatsOpen) {
     return (
@@ -114,18 +132,6 @@ export function DataTabScreen({
         onBack={() => setAdventureStatsOpen(false)}
         onLoad={onLoadBattleStats}
         peek={battle.peekStats}
-      />
-    );
-  }
-
-  if (logScreenOpen) {
-    return (
-      <BattleLogScreen
-        authenticated={authenticated}
-        onBack={() => setLogScreenOpen(false)}
-        peek={battle.peekLogs}
-        onLoadBattleLogs={onLoadBattleLogs}
-        onLoadBattleLogHtml={battle.loadLogHtml}
       />
     );
   }
@@ -169,7 +175,7 @@ export function DataTabScreen({
           <Text style={styles.sectionTitle}>전투 로그</Text>
           <Text style={styles.description}>전체 기록을 결과별로 확인하고 상세 링크를 복사합니다.</Text>
         </View>
-        <PrimaryButton label="로그 보기" onPress={() => setLogScreenOpen(true)} />
+        <PrimaryButton label="로그 보기" onPress={() => onBattleLogsOpenChange(true)} />
       </SectionCard>
     </ScrollView>
   );

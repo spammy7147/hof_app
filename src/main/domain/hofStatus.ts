@@ -62,6 +62,16 @@ export function formatActionTime(time: ActionTimeValue): string {
   return `${time.current}/${time.max}`;
 }
 
+const staleObservationMs = 60_000;
+const observationClock = new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+export function describeTimeObservation(observedAt: string, nowMs: number): string {
+  const observedMs = Date.parse(observedAt);
+  if (!Number.isFinite(observedMs)) return '관측 시각 미확인';
+  const freshness = nowMs - observedMs >= staleObservationMs ? '추정 · 오래됨' : '추정';
+  return `${freshness} · ${observationClock.format(observedMs)}`;
+}
+
 /** 자동화가 관측한 더 최신 표시값만 전체 계정 상태에 병합한다. */
 export function mergeObservedHofStatus(
   current: HofStatusResponse | null,

@@ -53,6 +53,28 @@ export function describeCaptchaPassMaintenance(
   };
 }
 
+export function describeHomePass(state: CaptchaPassMaintenanceResponse | null, nowMs: number): {
+  label: string;
+  tone: 'neutral' | 'success' | 'warning';
+} {
+  if (!state) return { label: '미확인', tone: 'neutral' };
+  const { lifecycleState, lastResult, passState } = state;
+  const remaining = currentRemainingSeconds(state, nowMs);
+  if (passState === 'VALID') {
+    if (remaining == null || remaining <= 0) return { label: '재확인 중', tone: 'neutral' };
+    const countdown = formatRemaining(remaining);
+    return { label: countdown.replace(/ \d+초$/, ''), tone: 'success' };
+  }
+  if (lifecycleState === 'MANUAL_INPUT_REQUIRED') return { label: '직접 인증', tone: 'warning' };
+  const cause = lifecycleState === 'OCR_CONFIGURATION_REQUIRED' || lifecycleState === 'HOF_LOGIN_REQUIRED'
+    ? lifecycleState : lastResult;
+  if (cause === 'OCR_CONFIGURATION_REQUIRED' || cause === 'HOF_LOGIN_REQUIRED') {
+    return { label: describeLastResult(cause), tone: 'warning' };
+  }
+  if (passState === 'REQUIRED' || cause === 'MANUAL_REQUIRED') return { label: '직접 인증', tone: 'warning' };
+  return { label: '미확인', tone: 'neutral' };
+}
+
 function currentRemainingSeconds(
   state: CaptchaPassMaintenanceResponse,
   nowMs: number,

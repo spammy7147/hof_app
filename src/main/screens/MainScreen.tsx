@@ -123,6 +123,7 @@ export function MainScreen({
   const selectedCharacter = characterHub.selectedCharacter;
   const [automationEditorOpen, setAutomationEditorOpen] = useState(false);
   const [dataLogOpen, setDataLogOpen] = useState(false);
+  const [battleLogsOpen, setBattleLogsOpen] = useState(false);
   const [townDetailOpen, setTownDetailOpen] = useState(false);
   const isCharacterDetailOpen =
     activeTabId === "characters" && selectedCharacter != null;
@@ -130,7 +131,7 @@ export function MainScreen({
   const showBottomTabs =
     activeTabId !== "settings" &&
     !automationEditorOpen &&
-    !dataLogOpen &&
+    !(activeTabId === "data" && (dataLogOpen || battleLogsOpen)) &&
     !townDetailFullScreen &&
     !isCharacterDetailOpen;
 
@@ -194,6 +195,12 @@ export function MainScreen({
     },
     onAutomationEditorModeChange: setAutomationEditorOpen,
     onDataLogModeChange: setDataLogOpen,
+    battleLogsOpen,
+    onBattleLogsOpenChange: setBattleLogsOpen,
+    onOpenBattleLogs: () => confirmPresetNavigation(automationController.presetEditor, () => {
+      setBattleLogsOpen(true);
+      setActiveTabId("data");
+    }),
     onTownDetailOpenChange: setTownDetailOpen,
     onNavigateTab: navigateToTab,
   };
@@ -290,6 +297,9 @@ type RenderActiveTabArgs = CharacterSyncControls & {
   setCharacterSubTabId: (tabId: CharacterSubTabId) => void;
   onAutomationEditorModeChange: (active: boolean) => void;
   onDataLogModeChange: (active: boolean) => void;
+  battleLogsOpen: boolean;
+  onBattleLogsOpenChange: (open: boolean) => void;
+  onOpenBattleLogs: () => void;
   onTownDetailOpenChange: (open: boolean) => void;
   onNavigateTab: (tab: MainTabId) => void;
   townApi?: TownApi;
@@ -341,6 +351,9 @@ function renderActiveTab({
   pendingBattleTarget,
   consumePendingBattleTarget,
   onDataLogModeChange,
+  battleLogsOpen,
+  onBattleLogsOpenChange,
+  onOpenBattleLogs,
   onNavigateTab,
   passMaintenance,
 }: RenderActiveTabArgs) {
@@ -360,8 +373,7 @@ function renderActiveTab({
           onStatusObserved={onStatusObserved}
           onDetailModeChange={onAutomationEditorModeChange}
           onNavigateTab={onNavigateTab}
-          characterCount={characters.length}
-          battleCategoryCount={battle.categories.length}
+          onOpenBattleLogs={onOpenBattleLogs}
           passMaintenance={passMaintenance}
           townApi={townApi}
         />
@@ -422,6 +434,7 @@ function renderActiveTab({
                   />
                 ) : (
                   <PartyPresetList
+                    active={characterTabActive && !selectedCharacter}
                     authenticated={authenticated}
                     characters={characters}
                     partyPresetCatalog={partyPresetCatalog}
@@ -455,6 +468,8 @@ function renderActiveTab({
         <DataTabScreen
           authenticated={authenticated}
           battle={battle}
+          battleLogsOpen={battleLogsOpen}
+          onBattleLogsOpenChange={onBattleLogsOpenChange}
           onFullScreenChange={onDataLogModeChange}
         />
       );

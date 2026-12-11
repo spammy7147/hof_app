@@ -355,10 +355,9 @@ function AutomationEntryRow({
           <View style={styles.rowCopy}>
             <View style={styles.rowTitleLine}>
               <Text numberOfLines={1} style={styles.rowTitle}>{displayName}</Text>
-              {!draftMode ? <Text style={[styles.statusChip, !item.ready && styles.warningChip]}>
-                {item.ready ? '준비됨' : '확인 필요'}
+              {!draftMode || warning ? <Text style={[styles.statusChip, (warning || !item.ready) && styles.warningChip]}>
+                {warning ? '경고' : item.ready ? '준비됨' : '확인 필요'}
               </Text> : null}
-              {warning ? <Text style={[styles.statusChip, styles.warningChip]}>경고</Text> : null}
             </View>
             <Text numberOfLines={1} style={styles.rowMeta}>{summary}</Text>
             {warning ? (

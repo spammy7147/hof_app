@@ -18,6 +18,7 @@ type Props = {
   lifecycle: TypedAutomationRuntimeResponse['lifecycle'];
   onRefresh: () => void;
   onPause: () => void;
+  pausePending: boolean;
   onDeleted: () => void;
 };
 
@@ -124,7 +125,7 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
   );
 }
 
-export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, onDeleted, children }: Props) {
+export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, pausePending, onDeleted, children }: Props) {
   const state = useSyncExternalStore(editor.subscribe, editor.getSnapshot, editor.getSnapshot);
   const draft = useSyncExternalStore(editor.draft.subscribe, editor.draft.getSnapshot, editor.draft.getSnapshot);
   const mounted = useRef(false);
@@ -240,11 +241,12 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
               : lifecycle === 'RUNNING' ? '저장은 실행 중에도 가능해요. 구성 전체 교체는 일시정지 후 적용해 주세요.'
               : lifecycle === 'DRAINING' ? '진행 중인 행동을 마무리하고 있어요. 잠시 후 새로고침해 주세요.'
               : !state.name.trim() ? '이름을 입력하고 ‘새 프리셋 저장’을 눌러 주세요.' : '저장 후 자동화에 적용하면 실행 설정이 바뀌어요.'}</Text>
-            {lifecycle === 'RUNNING' && !canApplyLive ? <Pressable accessibilityRole="button" accessibilityLabel="자동화 일시정지" disabled={busy}
-              onPress={onPause} style={({ pressed }) => [styles.pauseButton, busy && styles.disabled, pressed && styles.pressed]}>
-              <Pause color={theme.colors.primary} size={14} /><Text style={styles.link}>일시정지</Text>
-            </Pressable> : null}
-            {lifecycle === 'DRAINING' ? <Pressable accessibilityRole="button" accessibilityLabel="자동화 실행 상태 새로고침" disabled={busy}
+            {pausePending || (lifecycle === 'RUNNING' && !canApplyLive) ? (
+              <PrimaryButton accessibilityLabel="자동화 일시정지" disabled={busy}
+                icon={<Pause color={theme.colors.primary} size={14} />} label="일시정지" loading={pausePending}
+                onPress={onPause} size="compact" variant="secondary" />
+            ) : null}
+            {lifecycle === 'DRAINING' && !pausePending ? <Pressable accessibilityRole="button" accessibilityLabel="자동화 실행 상태 새로고침" disabled={busy}
               onPress={onRefresh} style={({ pressed }) => [styles.pauseButton, busy && styles.disabled, pressed && styles.pressed]}>
               <RefreshCw color={theme.colors.primary} size={14} /><Text style={styles.link}>상태 확인</Text>
             </Pressable> : null}

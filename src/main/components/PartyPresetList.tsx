@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Download, FolderCog, GripVertical, Plus, Save, Star, Trash2 } from 'lucide-react-native';
 import type { ElementRef, ReactNode, Ref } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { FlatList } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import DraggableFlatList, { type RenderItemParams } from 'react-native-draggable-flatlist';
@@ -39,6 +39,7 @@ import type {
 } from '../types/api';
 
 type PartyPresetListProps = {
+  active?: boolean;
   authenticated: boolean;
   characters: HofCharacter[];
   partyPresetCatalog: PartyPresetCatalogResource;
@@ -50,6 +51,7 @@ type NewPresetDraft = { name: string; party: BattlePartyMember[]; folderId: numb
 
 /** 캐릭터 탭의 저장 파티 프리셋을 편집하고 정렬한다. */
 export function PartyPresetList({
+  active = true,
   authenticated,
   characters,
   partyPresetCatalog,
@@ -74,6 +76,14 @@ export function PartyPresetList({
   const [catalogQuery, setCatalogQuery] = useState('');
   const [expandedFolderIds, setExpandedFolderIds] = useState<PartyPresetExpandedFolderIds>(() => new Set());
   const [folderEditMode, setFolderEditMode] = useState(false);
+  useEffect(() => {
+    if (!active || !folderEditMode) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setFolderEditMode(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [active, folderEditMode]);
   const [isDragging, setIsDragging] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loadingPatterns, setLoadingPatterns] = useState(false);

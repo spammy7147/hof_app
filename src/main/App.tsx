@@ -1,6 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LoginScreen } from "./screens/LoginScreen";
 import { MainScreen } from "./screens/MainScreen";
@@ -444,23 +445,22 @@ function AuthenticatedBootstrapRecovery({
   onRetryStatus: () => Promise<void>;
   onRetryCharacters: () => Promise<void>;
 }) {
+  const { top } = useSafeAreaInsets();
   return (
-    <View accessibilityRole="alert" style={styles.bootstrapRecovery}>
+    <View accessibilityRole="alert" style={[styles.bootstrapRecovery, { top: top + theme.spacing.md }]}>
       <Text style={styles.bootstrapRecoveryTitle}>일부 정보를 준비하지 못했습니다.</Text>
       {status.kind === "error" ? (
         <View style={styles.bootstrapRecoveryRow}>
           <Text style={styles.bootstrapRecoveryMessage}>상태 · {status.errorMessage}</Text>
-          <Pressable accessibilityRole="button" onPress={() => { void onRetryStatus(); }}>
-            <Text style={styles.bootstrapRecoveryAction}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton label="다시 시도" accessibilityLabel="상태 다시 시도"
+            onPress={() => { void onRetryStatus(); }} size="compact" variant="secondary" />
         </View>
       ) : null}
       {characters.kind === "error" ? (
         <View style={styles.bootstrapRecoveryRow}>
           <Text style={styles.bootstrapRecoveryMessage}>캐릭터 · {characters.errorMessage}</Text>
-          <Pressable accessibilityRole="button" onPress={() => { void onRetryCharacters(); }}>
-            <Text style={styles.bootstrapRecoveryAction}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton label="다시 시도" accessibilityLabel="캐릭터 다시 시도"
+            onPress={() => { void onRetryCharacters(); }} size="compact" variant="secondary" />
         </View>
       ) : null}
     </View>
@@ -495,7 +495,6 @@ const styles = StyleSheet.create({
     padding: theme.spacing.md,
     position: "absolute",
     right: theme.spacing.md,
-    top: theme.spacing.md,
     zIndex: 10,
   },
   bootstrapRecoveryTitle: {
@@ -516,12 +515,6 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.regular,
-  },
-  bootstrapRecoveryAction: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.caption,
-    lineHeight: theme.lineHeight.caption,
-    fontWeight: theme.fontWeight.semibold,
   },
   sessionRecoveryOverlay: {
     ...StyleSheet.absoluteFill,

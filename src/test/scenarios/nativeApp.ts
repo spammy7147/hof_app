@@ -34,14 +34,15 @@ function scrollView({ ref, children, ...props }: Record<string, unknown> & { ref
 function flatList<T>({ data, keyExtractor, renderItem, ListHeaderComponent, ListFooterComponent, ListEmptyComponent }: {
   data: T[];
   keyExtractor: (item: T, index: number) => string;
-  renderItem: (info: { item: T; index: number }) => React.ReactNode;
+  renderItem: (info: { item: T; index: number; getIndex: () => number; drag: () => void; isActive: boolean }) => React.ReactNode;
   ListHeaderComponent?: React.ReactNode;
   ListFooterComponent?: React.ReactNode;
   ListEmptyComponent?: React.ReactNode;
 }) {
   return React.createElement('ScrollView', null, ListHeaderComponent,
     data.length === 0 ? ListEmptyComponent : data.map((item, index) =>
-      React.createElement(React.Fragment, { key: keyExtractor(item, index) }, renderItem({ item, index }))),
+      React.createElement(React.Fragment, { key: keyExtractor(item, index) },
+        renderItem({ item, index, getIndex: () => index, drag() {}, isActive: false }))),
     ListFooterComponent);
 }
 
@@ -85,13 +86,16 @@ const nativeModules: Record<string, unknown> = {
     },
     AppState: appState,
     BackHandler: backHandler,
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 1, fontScale: 1 }),
   },
   'react-native-safe-area-context': {
     SafeAreaProvider: 'View', SafeAreaView: 'View', useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
   },
   'react-native-gesture-handler': { GestureHandlerRootView: 'View', GestureDetector: 'View' },
   'react-native-gesture-handler/ReanimatedSwipeable': 'View',
-  'react-native-draggable-flatlist': { __esModule: true, default: 'FlatList', NestableScrollContainer: 'ScrollView' },
+  'react-native-draggable-flatlist': {
+    __esModule: true, default: 'FlatList', NestableDraggableFlatList: flatList, NestableScrollContainer: scrollView,
+  },
   'lucide-react-native': new Proxy({}, { get: () => 'Icon' }),
   'expo-image': { Image: 'Image' },
   'expo-clipboard': {},

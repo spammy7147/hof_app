@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { CompactSwitch as Switch } from '../components/CompactSwitch';
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -11,6 +11,7 @@ import {
 } from '../domain/captchaPassMaintenance';
 import type { CaptchaPassResource } from '../features/captcha/useCaptchaPassMaintenance';
 import { theme } from '../styles/theme';
+import { AppAlert } from '../platform/AppAlert';
 
 type SettingsTabScreenProps = {
   authenticated: boolean;
@@ -33,7 +34,8 @@ export function SettingsTabScreen({
   passMaintenance: pass,
 }: SettingsTabScreenProps) {
   const passMaintenance = pass?.state ?? null;
-  const passMaintenanceBusy = pass?.busy ?? false;
+  const pendingPassAction = pass?.pendingAction ?? null;
+  const passMaintenanceBusy = pendingPassAction != null;
   const passMaintenanceError = pass?.errorMessage ?? null;
   const onRefreshPassMaintenance = pass?.refresh;
   const onTogglePassMaintenance = pass?.updateEnabled;
@@ -49,13 +51,20 @@ export function SettingsTabScreen({
     : describeCaptchaPassMaintenance(passMaintenance, nowMs);
   const manualAvailable = pass?.manualAvailable ?? false;
 
+  function confirmLogout() {
+    AppAlert.alert('로그아웃할까요?', '마지막 로그인 세션이면 자동화와 통행증 자동 갱신이 인증 일시중단됩니다.', [
+      { text: '취소', style: 'cancel', isPreferred: true },
+      { text: '로그아웃', style: 'destructive', onPress: onLogout },
+    ], { cancelable: true });
+  }
+
   return (
     <View style={styles.container}>
       <ScreenHeader
         chrome
         backAccessibilityLabel="홈으로 돌아가기"
         onBack={onBack}
-        title="설정"
+        title="앱 설정"
       />
 
       <ScrollView
@@ -66,16 +75,22 @@ export function SettingsTabScreen({
       >
         <View style={styles.contentColumn}>
           <SectionCard
-            right={
-              <Switch
-                accessibilityLabel="통행증 자동 갱신"
-                disabled={!authenticated || passMaintenanceBusy || passMaintenance == null}
-                onValueChange={(enabled) => {
-                  void onTogglePassMaintenance?.(enabled).catch(() => undefined);
-                }}
-                value={passMaintenance?.enabled ?? true}
-              />
-            }
+            right={passMaintenance ? (
+              <View style={styles.policyControl}>
+                {pendingPassAction === 'toggle' ? (
+                  <ActivityIndicator accessibilityLabel="통행증 자동 갱신 설정 변경 중"
+                    color={theme.colors.primary} size="small" />
+                ) : null}
+                <Switch
+                  accessibilityLabel="통행증 자동 갱신"
+                  disabled={!authenticated || passMaintenanceBusy}
+                  onValueChange={(enabled) => {
+                    void onTogglePassMaintenance?.(enabled).catch(() => undefined);
+                  }}
+                  value={passMaintenance.enabled}
+                />
+              </View>
+            ) : <Text style={styles.mutedText}>미확인</Text>}
             title="통행증 자동 갱신"
           >
             <Text style={styles.mutedText}>
@@ -86,7 +101,7 @@ export function SettingsTabScreen({
 
             <View style={styles.statusGroup}>
               <Text style={styles.groupTitle}>핵심 상태</Text>
-              <StatusRow label="정책" value={passDescription?.policyLabel ?? '불러오는 중'} />
+              <StatusRow label="정책" value={passDescription?.policyLabel ?? '정책 미확인'} />
               <StatusRow label="유지 상태" value={passDescription?.lifecycleLabel ?? '상태 미확인'} />
               <StatusRow label="통행증" value={passDescription?.stateLabel ?? '미확인'} />
               <StatusRow label="남은 시간" value={passDescription?.remainingLabel ?? '확인되지 않음'} />
@@ -128,6 +143,7 @@ export function SettingsTabScreen({
               <PrimaryButton
                 disabled={!authenticated || passMaintenanceBusy}
                 label="상태 새로고침"
+                loading={pendingPassAction === 'refresh'}
                 onPress={() => {
                   void onRefreshPassMaintenance?.().catch(() => undefined);
                 }}
@@ -146,7 +162,7 @@ export function SettingsTabScreen({
             </View>
           </SectionCard>
 
-          <PrimaryButton label="로그아웃" onPress={onLogout} variant="danger" />
+          <PrimaryButton label="로그아웃" onPress={confirmLogout} variant="danger" />
         </View>
       </ScrollView>
     </View>
@@ -190,6 +206,7 @@ const styles = StyleSheet.create({
   statusGroup: {
     gap: theme.spacing.sm,
   },
+  policyControl: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
   groupTitle: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
