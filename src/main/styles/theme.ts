@@ -39,14 +39,6 @@ export const theme = {
 
     // Single modal/sheet overlay scrim
     overlay: 'rgba(5, 7, 10, 0.72)',
-
-    // Expand-phase compatibility aliases (retained until screen migration completes)
-    accentGreen: '#5CCB98',
-    accentBlue: '#7BA4F0',
-    accentAmber: '#E5B55C',
-    accentAmberDark: 'rgba(229, 181, 92, 0.38)',
-    statusGreen: '#5CCB98',
-    buttonText: '#12100B',
   },
   spacing: {
     hairline: 1,

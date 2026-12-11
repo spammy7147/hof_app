@@ -17,11 +17,11 @@ export const AppAlert = {
       border: `1px solid ${theme.colors.border}`, borderRadius: `${theme.radius.md}px`,
       padding: `${theme.layout.cardPadding}px`, width: 'min(360px, calc(100vw - 12px))',
       boxSizing: 'border-box', maxHeight: 'calc(100dvh - 32px)', overflow: 'auto',
-      fontFamily: 'system-ui, sans-serif', boxShadow: '0 16px 48px #0008',
+      fontFamily: 'system-ui, sans-serif', boxShadow: `0 16px 48px ${theme.colors.overlay}`,
     });
     const style = document.createElement('style');
     style.textContent = `#${id}::backdrop { background: ${theme.colors.overlay}; }
-      #${id} button:focus-visible { outline: 2px solid ${theme.colors.accentBlue}; outline-offset: 3px; }`;
+      #${id} button:focus-visible { outline: 2px solid ${theme.colors.primary}; outline-offset: 3px; }`;
     const heading = document.createElement('h2');
     heading.id = `${id}-title`;
     heading.textContent = title;

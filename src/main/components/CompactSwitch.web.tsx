@@ -24,9 +24,9 @@ export function CompactSwitch({ value = false, disabled, onValueChange, style, .
         }}
       >
         <span aria-hidden style={{ position: 'relative', width: 36, height: 20, borderRadius: 10,
-          background: typeof track === 'string' ? track : value ? theme.colors.accentGreen : theme.colors.border }}>
+          background: typeof track === 'string' ? track : value ? theme.colors.primary : theme.colors.border }}>
           <span style={{ position: 'absolute', top: 0, left: value ? 16 : 0, width: 20, height: 20, borderRadius: '50%',
-            background: typeof props.thumbColor === 'string' ? props.thumbColor : theme.colors.buttonText }} />
+            background: typeof props.thumbColor === 'string' ? props.thumbColor : theme.colors.primaryInk }} />
         </span>
       </button>
     </View>

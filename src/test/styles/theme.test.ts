@@ -26,7 +26,7 @@ describe('Obsidian Guild Ledger theme tokens', () => {
     assert.equal(theme.colors.overlay, 'rgba(5, 7, 10, 0.72)');
   });
 
-  it('exposes Guild Gold primary accent, semantic status tints, and refined legacy aliases without acid neon', () => {
+  it('exposes Guild Gold primary accent and semantic status tints without legacy aliases or acid neon', () => {
     assert.equal(theme.colors.primary, '#E5B55C');
     assert.equal(theme.colors.primaryPressed, '#CFA047');
     assert.equal(theme.colors.primaryInk, '#12100B');
@@ -42,13 +42,11 @@ describe('Obsidian Guild Ledger theme tokens', () => {
     assert.equal(theme.colors.info, '#7BA4F0');
     assert.equal(theme.colors.infoSoft, 'rgba(123, 164, 240, 0.13)');
 
-    // Expand-phase compatibility aliases mapped to the new palette
-    assert.equal(theme.colors.accentGreen, '#5CCB98');
-    assert.equal(theme.colors.statusGreen, '#5CCB98');
-    assert.equal(theme.colors.accentAmber, '#E5B55C');
-    assert.equal(theme.colors.accentAmberDark, 'rgba(229, 181, 92, 0.38)');
-    assert.equal(theme.colors.accentBlue, '#7BA4F0');
-    assert.equal(theme.colors.buttonText, '#12100B');
+    // Contract phase: expand-phase compatibility aliases are removed
+    const colorKeys = Object.keys(theme.colors);
+    for (const legacyKey of ['accentGreen', 'statusGreen', 'accentAmber', 'accentAmberDark', 'accentBlue', 'buttonText']) {
+      assert.equal(colorKeys.includes(legacyKey), false, `legacy alias ${legacyKey} should be removed`);
+    }
 
     const colorValues = Object.values(theme.colors).map((value) => value.toLowerCase());
     assert.equal(colorValues.includes('#7dff7b'), false);
