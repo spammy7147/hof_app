@@ -307,6 +307,7 @@ export function useCharacterSync({
     const syncPromise = (async () => {
       try {
         const incoming = await api.syncCharacterRoster(async (status) => {
+          if (syncGeneration !== syncGenerationRef.current) return [];
           if (status.characterRosterObservationPending) return waitForRoster(status);
           const observation = latestRosterObservationRef.current;
           verifyHomeRosterCommit(status, observation);

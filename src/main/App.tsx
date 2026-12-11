@@ -341,7 +341,9 @@ function AuthenticatedApp({
     generation,
     loadStatus: refreshStatus,
     loadCharacters: loadSavedCharacters,
-    onHomeStatusReady,
+    onHomeStatusReady: async (nextStatus) => {
+      if (activeGeneration.current) await onHomeStatusReady(nextStatus);
+    },
     describeError,
   });
 
