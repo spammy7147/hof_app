@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { theme } from '../../../styles/theme';
 import type { TownApi } from '../api/townApi';
 import { TownItemList } from './TownItemList';
-import { theme } from '../../../styles/theme';
 
 const subscribeToNothing = () => () => undefined;
 
@@ -26,25 +27,48 @@ export function TownReadPreview({ api, path, virtualized, children }: {
   const showingPreview = !verified;
   const failed = read?.status === 'error' && !read.awaitingCaptcha;
   const visibleRows = virtualized ? snapshot.rows : snapshot.rows.slice(0, 12);
-  return <View style={styles.container}>
-    {showingPreview ? <View style={styles.container} accessibilityLabel="이전 조회 자료">
-      <Text accessibilityLiveRegion="polite" style={styles.hint}>이전 목록 표시 중 · 최신 확인 전에는 실행할 수 없습니다.</Text>
-      <Text style={styles.hint}>마지막 확인 {new Date(snapshot.verifiedAt).toLocaleTimeString()}</Text>
-      {snapshot.notices.map((notice, index) => <Text key={index} style={styles.hint}>{notice}</Text>)}
-      <Text style={failed ? styles.error : styles.hint}>{read?.awaitingCaptcha ? 'HOF 인증을 기다리는 중...' : failed ? read.error : '최신 정보를 확인하는 중...'}</Text>
-      {failed ? <Pressable accessibilityRole="button" accessibilityLabel="최신 정보 다시 확인" onPress={() => setAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.retryText}>다시 확인</Text></Pressable> : null}
-      {snapshot.totalRows > visibleRows.length ? <Text style={styles.hint}>이전 목록 일부입니다. 전체 목록은 최신 확인 후 표시합니다.</Text> : null}
-      {virtualized ? <TownItemList rows={visibleRows} selectionMode="none" emptyMessage="지난 조회에서 표시할 항목이 없었습니다." /> : <View>{visibleRows.map((row) => <Text key={row.id} style={styles.hint}>{row.label}</Text>)}</View>}
-    </View> : null}
-    <View style={showingPreview ? styles.hidden : styles.container} pointerEvents={showingPreview ? 'none' : 'auto'} accessibilityElementsHidden={showingPreview} importantForAccessibility={showingPreview ? 'no-hide-descendants' : 'auto'}>
-      <Fragment key={attempt}>{children}</Fragment>
+  return (
+    <View style={styles.container}>
+      {showingPreview ? (
+        <View style={styles.container} accessibilityLabel="이전 조회 자료">
+          <Text accessibilityLiveRegion="polite" style={styles.hint}>이전 목록 표시 중 · 최신 확인 전에는 실행할 수 없습니다.</Text>
+          <Text style={styles.hint}>마지막 확인 {new Date(snapshot.verifiedAt).toLocaleTimeString()}</Text>
+          {snapshot.notices.map((notice, index) => <Text key={index} style={styles.hint}>{notice}</Text>)}
+          <Text style={failed ? styles.error : styles.hint}>{read?.awaitingCaptcha ? 'HOF 인증을 기다리는 중...' : failed ? read.error : '최신 정보를 확인하는 중...'}</Text>
+          {failed ? (
+            <PrimaryButton
+              label="다시 확인"
+              accessibilityLabel="최신 정보 다시 확인"
+              size="compact"
+              onPress={() => setAttempt((value) => value + 1)}
+              style={styles.retry}
+            />
+          ) : null}
+          {snapshot.totalRows > visibleRows.length ? <Text style={styles.hint}>이전 목록 일부입니다. 전체 목록은 최신 확인 후 표시합니다.</Text> : null}
+          {virtualized ? <TownItemList rows={visibleRows} selectionMode="none" emptyMessage="지난 조회에서 표시할 항목이 없었습니다." /> : <View>{visibleRows.map((row) => <Text key={row.id} style={styles.hint}>{row.label}</Text>)}</View>}
+        </View>
+      ) : null}
+      <View style={showingPreview ? styles.hidden : styles.container} pointerEvents={showingPreview ? 'none' : 'auto'} accessibilityElementsHidden={showingPreview} importantForAccessibility={showingPreview ? 'no-hide-descendants' : 'auto'}>
+        <Fragment key={attempt}>{children}</Fragment>
+      </View>
     </View>
-  </View>;
+  );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, minHeight: 0, gap: theme.spacing.sm }, hidden: { display: 'none' },
-  hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body },
-  retry: { alignSelf: 'flex-start', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.sm, padding: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  retryText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '800' },
+  container: { flex: 1, minHeight: 0, gap: theme.spacing.sm },
+  hidden: { display: 'none' },
+  hint: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.textMuted,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+  },
+  error: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.danger,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  retry: { alignSelf: 'flex-start' },
 });

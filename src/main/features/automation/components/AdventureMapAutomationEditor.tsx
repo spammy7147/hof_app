@@ -1,10 +1,13 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppAlert as Alert } from '../../../platform/AppAlert';
-import { ArrowLeft, ChevronRight, Save } from 'lucide-react-native';
+import { ChevronRight, Save } from 'lucide-react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
+import { ThemedTextInput } from '../../../components/FormField';
 import { scrollFocusedInputIntoView } from '../../../components/keyboardAwareScroll';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { ScreenHeader } from '../../../components/ScreenHeader';
 
 import { useAdventureMapGroupEditing } from './useMapGroupEditing';
 
@@ -391,21 +394,25 @@ export function AdventureMapAutomationEditor({
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable accessibilityLabel="모험맵 자동화 뒤로" disabled={busy} onPress={requestBack} style={styles.iconButton}><ArrowLeft color={theme.colors.text} size={21} /></Pressable>
-        <View style={styles.copy}>
-          <Text style={styles.title}>모험맵 자동화</Text>
-        </View>
-        <Switch accessibilityLabel="모험맵 자동화 사용" disabled={controlsDisabled} value={draft.enabled} onValueChange={(enabled) => updateEditableDraft((current) => ({ ...current, enabled }))} />
-      </View>
-      <TextInput
+      <ScreenHeader
+        backAccessibilityLabel="모험맵 자동화 뒤로"
+        onBack={requestBack}
+        right={(
+          <Switch
+            accessibilityLabel="모험맵 자동화 사용"
+            disabled={controlsDisabled}
+            onValueChange={(enabled) => updateEditableDraft((current) => ({ ...current, enabled }))}
+            value={draft.enabled}
+          />
+        )}
+        title="모험맵 자동화"
+      />
+      <ThemedTextInput
         accessibilityLabel="모험맵 묶음 이름"
         editable={!controlsDisabled}
         maxLength={100}
         onChangeText={setGroupName}
         placeholder="묶음 이름 (선택)"
-        placeholderTextColor={theme.colors.textMuted}
-        style={styles.search}
         value={groupName}
       />
       <View style={styles.refreshBand}>
@@ -421,7 +428,15 @@ export function AdventureMapAutomationEditor({
       {mapState.error ? <ResourceWarning label="모험맵" onRetry={loadMaps} /> : null}
       {presetState.error ? <ResourceWarning label="프리셋" onRetry={partyPresetCatalog.retry} /> : presetState.loading ? <Text style={styles.muted}>프리셋 불러오는 중</Text> : null}
       <AutomationMapEditorTabs activeTab={activeTab} compact onChange={setActiveTab} selectedCount={draft.maps.length} />
-      {activeTab === 'CATALOG' ? <TextInput accessibilityLabel="모험맵 검색" editable={!controlsDisabled} onChangeText={(nextQuery) => { queryRef.current = nextQuery; setQuery(nextQuery); }} placeholder="추가할 모험맵 이름, 그룹, 추천 레벨 검색" placeholderTextColor={theme.colors.textMuted} style={styles.search} value={query} /> : null}
+      {activeTab === 'CATALOG' ? (
+        <ThemedTextInput
+          accessibilityLabel="모험맵 검색"
+          editable={!controlsDisabled}
+          onChangeText={(nextQuery) => { queryRef.current = nextQuery; setQuery(nextQuery); }}
+          placeholder="추가할 모험맵 이름, 그룹, 추천 레벨 검색"
+          value={query}
+        />
+      ) : null}
       <NestableScrollContainer
         contentContainerStyle={styles.content}
         keyboardDismissMode="interactive"
@@ -456,7 +471,16 @@ export function AdventureMapAutomationEditor({
       />
       {errors.length > 0 || nameInvalid ? <Text accessibilityRole="alert" style={styles.problem}>{nameInvalid ? '묶음 이름은 100자 이하여야 합니다.' : errors[0]}</Text> : null}
       <View style={styles.footer}>
-        <Pressable accessibilityLabel="모험맵 자동화 저장" disabled={saveDisabled} onPress={() => save()} style={[styles.saveButton, saveDisabled && styles.disabled]}>{busy ? <ActivityIndicator color={theme.colors.buttonText} size="small" /> : <Save color={theme.colors.buttonText} size={17} />}<Text style={styles.saveText}>저장</Text></Pressable>
+        <PrimaryButton
+          accessibilityLabel="모험맵 자동화 저장"
+          disabled={saveDisabled}
+          icon={<Save color={theme.colors.primaryInk} size={17} />}
+          label="저장"
+          loading={busy}
+          onPress={() => { void save(); }}
+          style={styles.saveButton}
+          variant="primary"
+        />
       </View>
     </View>
   );
@@ -505,27 +529,82 @@ function buildAdventureCardSummary(setting: AdventureMapAutomationDraft['maps'][
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, gap: theme.spacing.hairline, paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.sm },
+  screen: { flex: 1, gap: theme.spacing.sm, paddingHorizontal: theme.layout.screenPadding, paddingVertical: theme.spacing.sm },
   scroller: { flex: 1 },
-  header: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  copy: { flex: 1 },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  refreshBand: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, justifyContent: 'center', paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.hairline },
-  refreshText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900', lineHeight: theme.lineHeight.caption },
-  content: { gap: theme.spacing.xs, paddingBottom: theme.spacing.lg },
-  sectionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900', marginTop: theme.spacing.xs },
-  search: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  mapName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
-  compactSummary: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, lineHeight: theme.lineHeight.compact },
-  muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  problem: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  iconButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  choice: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, },
-  choiceLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: '700' },
-  choiceText: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.caption, fontWeight: '800' },
+  refreshBand: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.md,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+  },
+  refreshText: {
+    color: theme.colors.success,
+    fontSize: theme.fontSize.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+    lineHeight: theme.lineHeight.caption,
+  },
+  content: { gap: theme.spacing.sm, paddingBottom: theme.spacing.lg },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    marginTop: theme.spacing.xs,
+  },
+  mapName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  compactSummary: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  muted: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  problem: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  choice: {
+    alignItems: 'center',
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  choiceLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+  },
+  choiceText: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
   warning: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, justifyContent: 'space-between' },
   footer: { flexDirection: 'row', gap: theme.spacing.sm },
-  saveButton: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, flex: 1, flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.input, justifyContent: 'center', minWidth: theme.control.touch, },
-  saveText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: '900' },
+  saveButton: { flex: 1 },
   disabled: { opacity: 0.45 },
 });

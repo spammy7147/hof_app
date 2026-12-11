@@ -1,9 +1,13 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useAutomationEditorBack } from '../useAutomationEditorBack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppAlert as Alert } from '../../../platform/AppAlert';
-import { ArrowLeft, Save, Trash2 } from 'lucide-react-native';
+import { Save, Trash2 } from 'lucide-react-native';
+
+import { ThemedTextInput } from '../../../components/FormField';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { ScreenHeader } from '../../../components/ScreenHeader';
 
 import {
   addUserQuestMap,
@@ -496,23 +500,20 @@ export function QuestAutomationEditor({
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable accessibilityLabel="퀘스트 자동화 뒤로" accessibilityRole="button" disabled={busy} onPress={requestBack} style={styles.iconButton}>
-          <ArrowLeft color={theme.colors.text} size={21} />
-        </Pressable>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title}>퀘스트 자동화</Text>
-          <Text style={styles.subtitle}>선택한 반복 퀘스트 설정은 목록에서 잠시 사라져도 유지돼요.</Text>
-        </View>
-        {draft ? (
+      <ScreenHeader
+        backAccessibilityLabel="퀘스트 자동화 뒤로"
+        onBack={() => { if (!busy) requestBack(); }}
+        right={draft ? (
           <Switch
             accessibilityLabel="퀘스트 자동화 사용"
             disabled={busy}
             onValueChange={(enabled) => updateDraft((current) => ({ ...current, enabled }))}
             value={draft.enabled}
           />
-        ) : null}
-      </View>
+        ) : undefined}
+        subtitle="선택한 반복 퀘스트 설정은 목록에서 잠시 사라져도 유지돼요."
+        title="퀘스트 자동화"
+      />
 
       <View style={styles.tabs}>
         {TABS.map((tab) => {
@@ -532,13 +533,11 @@ export function QuestAutomationEditor({
         })}
       </View>
 
-      <TextInput
+      <ThemedTextInput
         accessibilityLabel="퀘스트 검색"
         editable={!busy}
         onChangeText={setQuery}
         placeholder="퀘스트명 또는 미션 검색"
-        placeholderTextColor={theme.colors.textMuted}
-        style={styles.search}
         value={query}
       />
 
@@ -571,10 +570,10 @@ export function QuestAutomationEditor({
       {refreshWarning ? (
         <View style={styles.warningRow}>
           <Text style={styles.problem}>새 서버 설정이 있어요. 편집 중인 변경은 유지했습니다.</Text>
-          <Pressable
+          <PrimaryButton
             accessibilityLabel="서버 설정으로 다시 불러오기"
-            accessibilityRole="button"
             disabled={busy}
+            label="다시 불러오기"
             onPress={() => {
               const nextDraft = buildQuestAutomationDraft(entry, snapshots, catalog);
               deselectedCacheRef.current = {};
@@ -587,25 +586,28 @@ export function QuestAutomationEditor({
               setDraft(nextDraft);
               setRefreshWarning(false);
             }}
-            style={styles.secondaryButton}
-          >
-            <Text style={styles.secondaryButtonText}>다시 불러오기</Text>
-          </Pressable>
+            size="compact"
+            variant="secondary"
+          />
         </View>
       ) : null}
 
       {questLoading ? (
         <View style={styles.centerState}>
-          <ActivityIndicator color={theme.colors.accentGreen} />
+          <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.muted}>퀘스트 불러오는 중</Text>
         </View>
       ) : questError ? (
         <View style={styles.centerState}>
           <Text style={styles.problem}>퀘스트를 불러오지 못했어요.</Text>
           <Text style={styles.muted}>{questError}</Text>
-          <Pressable accessibilityLabel="퀘스트 다시 불러오기" accessibilityRole="button" onPress={() => loadQuests()} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton
+            accessibilityLabel="퀘스트 다시 불러오기"
+            label="다시 시도"
+            onPress={() => { void loadQuests(); }}
+            size="compact"
+            variant="secondary"
+          />
         </View>
       ) : (
         <FlatList
@@ -663,14 +665,24 @@ export function QuestAutomationEditor({
       ) : null}
 
       <View style={styles.footer}>
-        <Pressable accessibilityLabel="퀘스트 자동화 삭제" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={confirmDelete} style={[styles.deleteButton, busy && styles.disabled]}>
-          <Trash2 color={theme.colors.danger} size={17} />
-          <Text style={styles.deleteText}>삭제</Text>
-        </Pressable>
-        <Pressable accessibilityLabel="퀘스트 자동화 저장" accessibilityRole="button" accessibilityState={{ busy, disabled: saveDisabled }} disabled={saveDisabled} onPress={() => save()} style={[styles.saveButton, saveDisabled && styles.disabled]}>
-          {busy ? <ActivityIndicator color={theme.colors.buttonText} size="small" /> : <Save color={theme.colors.buttonText} size={17} />}
-          <Text style={styles.saveText}>저장</Text>
-        </Pressable>
+        <PrimaryButton
+          accessibilityLabel="퀘스트 자동화 삭제"
+          disabled={busy}
+          icon={<Trash2 color={theme.colors.danger} size={17} />}
+          label="삭제"
+          onPress={confirmDelete}
+          variant="danger"
+        />
+        <PrimaryButton
+          accessibilityLabel="퀘스트 자동화 저장"
+          disabled={saveDisabled}
+          icon={<Save color={theme.colors.primaryInk} size={17} />}
+          label="저장"
+          loading={busy}
+          onPress={() => { void save(); }}
+          style={styles.saveButton}
+          variant="primary"
+        />
       </View>
     </View>
   );
@@ -692,9 +704,13 @@ function ResourceWarning({
   return (
     <View style={styles.warningRow}>
       <Text accessibilityLiveRegion="polite" style={styles.problem}>{copy}</Text>
-      <Pressable accessibilityLabel={retryLabel} accessibilityRole="button" onPress={() => { void onRetry(); }} style={styles.secondaryButton}>
-        <Text style={styles.secondaryButtonText}>다시 시도</Text>
-      </Pressable>
+      <PrimaryButton
+        accessibilityLabel={retryLabel}
+        label="다시 시도"
+        onPress={() => { void onRetry(); }}
+        size="compact"
+        variant="secondary"
+      />
     </View>
   );
 }
@@ -774,41 +790,108 @@ function serializeDraftSource(entry: TypedAutomationEntryResponse, snapshots: re
 function sectionLabel(section: QuestSection): string { return TABS.find((tab) => tab.section === section)?.label ?? '완료'; }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, gap: theme.spacing.sm, padding: theme.spacing.md },
-  header: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  iconButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  headerCopy: { flex: 1 },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  subtitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline },
+  screen: { flex: 1, gap: theme.spacing.sm, padding: theme.layout.screenPadding },
+  iconButton: {
+    alignItems: 'center',
+    height: theme.control.touch,
+    justifyContent: 'center',
+    width: theme.control.touch,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
   tabs: { flexDirection: 'row', gap: theme.spacing.xs },
-  tab: { alignItems: 'center', borderBottomColor: theme.colors.border, borderBottomWidth: 2, flex: 1, minHeight: theme.control.touch, justifyContent: 'center', minWidth: theme.control.touch, },
-  tabActive: { borderBottomColor: theme.colors.accentGreen },
-  tabText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  tabTextActive: { color: theme.colors.accentGreen },
-  search: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
+  tab: {
+    alignItems: 'center',
+    borderBottomColor: theme.colors.borderSubtle,
+    borderBottomWidth: 2,
+    flex: 1,
+    minHeight: theme.control.touch,
+    justifyContent: 'center',
+    minWidth: theme.control.touch,
+  },
+  tabActive: { borderBottomColor: theme.colors.primary },
+  tabText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  tabTextActive: { color: theme.colors.primary, fontWeight: theme.fontWeight.semibold },
   listContent: { gap: theme.spacing.xs, paddingBottom: theme.spacing.xs },
   questList: { flex: 1 },
   missingList: { gap: theme.spacing.sm, marginBottom: theme.spacing.sm },
-  missingCard: { borderColor: theme.colors.accentAmber },
+  missingCard: { borderColor: theme.colors.warning },
   warningRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, justifyContent: 'space-between' },
   centerState: { alignItems: 'center', gap: theme.spacing.sm, minHeight: 108, justifyContent: 'center' },
-  empty: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, padding: theme.spacing.xl, textAlign: 'center' },
-  muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  problem: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  secondaryButton: { borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, minHeight: theme.control.touch, justifyContent: 'center', paddingHorizontal: theme.spacing.lg, minWidth: theme.control.touch, },
-  secondaryButtonText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' },
-  questCard: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md + 4, borderWidth: 1, gap: theme.spacing.sm, padding: theme.spacing.md },
+  empty: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    color: theme.colors.textMuted,
+    padding: theme.spacing.xl,
+    textAlign: 'center',
+  },
+  muted: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  problem: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  questCard: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    gap: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
+  },
   questHeading: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  questCopy: { flex: 1 },
-  questName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900' },
-  undoSnackbar: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, justifyContent: 'space-between', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md },
-  undoText: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  undoButton: { alignItems: 'center', justifyContent: 'center', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, },
-  undoButtonText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900' },
+  questCopy: { flex: 1, minWidth: 0 },
+  questName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  undoSnackbar: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    justifyContent: 'space-between',
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.md,
+  },
+  undoText: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  undoButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  undoButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
   footer: { flexDirection: 'row', gap: theme.spacing.sm },
-  deleteButton: { alignItems: 'center', borderColor: theme.colors.danger, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.xs, minHeight: theme.control.input, justifyContent: 'center', paddingHorizontal: theme.spacing.lg, minWidth: theme.control.touch, },
-  deleteText: { fontSize: theme.fontSize.body, color: theme.colors.danger, fontWeight: '800' },
-  saveButton: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, flex: 1, flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.input, justifyContent: 'center', minWidth: theme.control.touch, },
-  saveText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: '900' },
+  saveButton: { flex: 1 },
   disabled: { opacity: 0.45 },
 });

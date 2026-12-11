@@ -116,9 +116,9 @@ const styles = StyleSheet.create({
   tabs: {
     minHeight: theme.control.touch,
     flexDirection: "row",
-    backgroundColor: "#111821",
+    backgroundColor: theme.colors.header,
     borderBottomWidth: 1,
-    borderBottomColor: "#2c3746",
+    borderBottomColor: theme.colors.borderSubtle,
   },
   tab: {
     flex: 1,
@@ -129,7 +129,15 @@ const styles = StyleSheet.create({
     borderBottomColor: "transparent",
     minWidth: theme.control.touch,
   },
-  tabActive: { borderBottomColor: theme.colors.accentGreen },
-  tabText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, fontWeight: "800" },
-  tabTextActive: { color: theme.colors.accentGreen },
+  tabActive: { borderBottomColor: theme.colors.primary },
+  tabText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  tabTextActive: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
 });

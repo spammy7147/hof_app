@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { SegmentedControl } from '../../../components/SegmentedControl';
 import { theme } from '../../../styles/theme';
 import type { QuestSnapshot, RecruitCharacterRequest, RecruitmentResponse, TownActionResultResponse, TownRowResponse } from '../../../types/api';
 import type { TownApi } from '../api/townApi';
@@ -48,7 +50,16 @@ function AdventureAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolveCa
 
   if (!town.data && town.status === 'loading') return <Text style={styles.hint}>퀘스트를 불러오는 중...</Text>;
   return <View style={styles.container}>
-    <View accessibilityRole="tablist" style={styles.tabs}>{(['ACTIVE', 'CLAIMABLE', 'AVAILABLE', 'WAITING'] as const).map((value) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => setTab(value)} style={[styles.tab, tab === value && styles.tabSelected]}><Text style={styles.tabText}>{tabLabel(value)} {data.filter((quest) => tabMatches(quest, value)).length}</Text></Pressable>)}</View>
+    <SegmentedControl
+      containerRole="tablist"
+      itemRole="tab"
+      value={tab}
+      onChange={setTab}
+      options={(['ACTIVE', 'CLAIMABLE', 'AVAILABLE', 'WAITING'] as const).map((value) => ({
+        value,
+        label: `${tabLabel(value)} ${data.filter((quest) => tabMatches(quest, value)).length}`,
+      }))}
+    />
     <TextInput accessibilityLabel="퀘스트명 또는 미션 검색" value={query} onChangeText={setQuery} placeholder="퀘스트명 또는 미션 검색" placeholderTextColor={theme.colors.textMuted} style={styles.input} />
     <TownItemList rows={rows} selectionMode="none" emptyMessage="해당 상태의 퀘스트가 없습니다."
       renderItemFooter={(row) => { const quest = questsByRowId.get(row.id); const mutation = questMutation(quest); return mutation ? <ActionButton label={`${quest!.name} ${mutation.action === 'accept' ? '수락' : '완료'}`} visibleLabel={mutation.action === 'accept' ? '수락' : '완료'} disabled={!town.canSubmit} onPress={() => submit(mutation)} compact /> : null; }}
@@ -200,5 +211,20 @@ function recruitmentNameWidth(value: string): number | null {
 }
 const apiKeys = new WeakMap<object, number>(); let nextApiKey = 1;
 function identifyApi(api: TownApi) { const object = api as object; const known = apiKeys.get(object); if (known != null) return known; const next = nextApiKey++; apiKeys.set(object, next); return next; }
-function ActionButton({ label, visibleLabel = label, disabled, onPress, compact = false }: { label: string; visibleLabel?: string; disabled: boolean; onPress: () => void; compact?: boolean }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}  onPress={onPress} style={[styles.button, compact && styles.compactButton, disabled && styles.disabled]}><Text style={styles.buttonText}>{visibleLabel}</Text></Pressable>; }
-const styles = StyleSheet.create({ container: { flex: 1, gap: theme.spacing.md }, title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, capacity: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '900' }, sectionLabel: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, tabs: { flexDirection: 'row', gap: theme.spacing.xs }, tab: { flex: 1, minHeight: theme.control.touch, alignItems: 'center', justifyContent: 'center', borderBottomColor: theme.colors.borderStrong, borderBottomWidth: 2, minWidth: theme.control.touch, }, tabSelected: { borderBottomColor: theme.colors.accentGreen }, tabText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, input: { fontSize: theme.fontSize.body, minHeight: theme.control.input, borderColor: theme.colors.borderStrong, borderWidth: 1, borderRadius: theme.radius.md, color: theme.colors.text, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, genderRow: { flexDirection: 'row', gap: theme.spacing.sm }, genderButton: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch, }, genderSelected: { borderColor: theme.colors.accentGreen, borderWidth: 2 }, footer: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md }, hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger }, button: { minHeight: theme.control.input, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, minWidth: theme.control.touch, }, compactButton: { minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 } });
+function ActionButton({ label, visibleLabel = label, disabled, onPress, compact = false }: { label: string; visibleLabel?: string; disabled: boolean; onPress: () => void; compact?: boolean }) {
+  return <PrimaryButton label={visibleLabel} accessibilityLabel={label} disabled={disabled} onPress={onPress} size={compact ? 'compact' : 'default'} />;
+}
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: theme.spacing.md },
+  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  capacity: { color: theme.colors.primary, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold, fontVariant: ['tabular-nums'] },
+  sectionLabel: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
+  tabText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.medium },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, minHeight: theme.control.input, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderWidth: 1, borderRadius: theme.radius.md, color: theme.colors.text, paddingHorizontal: theme.spacing.lg, minWidth: theme.control.touch },
+  genderRow: { flexDirection: 'row', gap: theme.spacing.sm },
+  genderButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flex: 1, justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch },
+  genderSelected: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.primarySoft },
+  footer: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md },
+  hint: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.textMuted, fontWeight: theme.fontWeight.regular },
+  error: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.danger, fontWeight: theme.fontWeight.medium },
+});

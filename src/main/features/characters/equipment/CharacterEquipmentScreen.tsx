@@ -2,16 +2,17 @@ import { useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Image,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import type {
-  HofCharacterEquipmentCandidate,
-} from "../../../types/api";
+
+import { AppModal } from "../../../components/AppModal";
+import { ThemedTextInput } from "../../../components/FormField";
+import { PrimaryButton } from "../../../components/PrimaryButton";
+import { ScreenHeader } from "../../../components/ScreenHeader";
+import type { HofCharacterEquipmentCandidate } from "../../../types/api";
 import { theme } from "../../../styles/theme";
 import type { CharacterManagementHubResource } from "../../../domain/characterManagementHubModule";
 
@@ -63,8 +64,8 @@ export function CharacterEquipmentScreen({
           value={`${detail.stats.costUsed ?? "-"} / ${detail.stats.costMax ?? "-"}`}
         />
       </View>
-      <View testID="equipment-preset-controls" style={styles.presetBox}>
-        <View testID="equipment-preset-grid" style={styles.presetGrid}>
+      <View style={styles.presetBox}>
+        <View style={styles.presetGrid}>
           <PresetCard slotNumber={1} actions={actions} />
           <PresetCard slotNumber={2} actions={actions} />
         </View>
@@ -92,7 +93,7 @@ export function CharacterEquipmentScreen({
                 setPart(item.slot);
                 setChosen(null);
               }}
-              style={styles.slot}
+              style={({ pressed }) => [styles.slot, pressed && styles.pressed]}
             >
               <View style={styles.icon}>
                 {item.iconUrl ? (
@@ -119,30 +120,30 @@ export function CharacterEquipmentScreen({
           );
         })}
       </View>
-      <Modal
-        visible={part !== null}
+      <AppModal
+        accessibilityLabel={`${part ?? ""} 장비`}
         animationType="slide"
-        onRequestClose={() => setPart(null)}
+        cardStyle={styles.modal}
+        onClose={() => setPart(null)}
+        presentation="fullscreen"
+        visible={part !== null}
       >
-        <View style={styles.modal}>
-          <View style={styles.head}>
-            <Pressable onPress={() => setPart(null)} style={styles.back}>
-              <Text style={styles.backText}>‹ 뒤로</Text>
-            </Pressable>
-            <Text style={styles.title}>{part} 장비</Text>
-            <View style={styles.back} />
-          </View>
-          <TextInput
+        <ScreenHeader
+          backAccessibilityLabel="장비 화면 닫기"
+          onBack={() => setPart(null)}
+          style={styles.modalHeader}
+          title={`${part ?? ""} 장비`}
+        />
+        <View style={styles.modalBody}>
+          <ThemedTextInput
             accessibilityLabel="장비 검색"
-            value={query}
             onChangeText={(value) => {
               setQuery(value);
               setChosen(null);
               scrollOffset.current = 0;
             }}
             placeholder="이름·능력치·설명 검색"
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.search}
+            value={query}
           />
           <FlatList
             ref={listRef}
@@ -155,11 +156,12 @@ export function CharacterEquipmentScreen({
             }}
             scrollEventThrottle={32}
             onContentSizeChange={() => {
-              if (scrollOffset.current > 0)
+              if (scrollOffset.current > 0) {
                 listRef.current?.scrollToOffset({
                   offset: scrollOffset.current,
                   animated: false,
                 });
+              }
             }}
             keyExtractor={(item, index) => `${item.value}-${index}`}
             renderItem={({ item }) => (
@@ -171,21 +173,21 @@ export function CharacterEquipmentScreen({
             )}
             ListHeaderComponent={
               <Pressable
+                accessibilityRole="button"
                 onPress={() => void actions.removeEquipment?.(part ?? "")}
-                style={styles.remove}
+                style={({ pressed }) => [styles.remove, pressed && styles.pressed]}
               >
                 <Text style={styles.removeText}>이 부위 해제</Text>
               </Pressable>
             }
           />
-          {chosen && (
+          {chosen ? (
             <View style={styles.compare}>
               <View style={styles.compareColumns}>
                 <View style={styles.body}>
                   <Text style={styles.compareLabel}>현재</Text>
                   <Text style={styles.name}>
-                    {detail.equipment.find((item) => item.slot === part)
-                      ?.name || "비어 있음"}
+                    {detail.equipment.find((item) => item.slot === part)?.name || "비어 있음"}
                   </Text>
                 </View>
                 <Text style={styles.arrow}>→</Text>
@@ -194,20 +196,19 @@ export function CharacterEquipmentScreen({
                   <Text style={styles.name}>{chosen.name}</Text>
                 </View>
               </View>
-              <Pressable
-                accessibilityRole="button"
+              <PrimaryButton
+                label="장착"
                 onPress={() => void actions.equipItem?.(chosen.value)}
-                style={styles.equip}
-              >
-                <Text style={styles.equipText}>장착</Text>
-              </Pressable>
+                size="compact"
+              />
             </View>
-          )}
+          ) : null}
         </View>
-      </Modal>
+      </AppModal>
     </View>
   );
 }
+
 function Stat({
   label,
   value,
@@ -222,6 +223,7 @@ function Stat({
     </View>
   );
 }
+
 function Action({
   label,
   accessibilityLabel,
@@ -242,10 +244,11 @@ function Action({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         styles.action,
         fill && styles.actionFill,
         wide && styles.actionWide,
+        pressed && styles.pressed,
       ]}
     >
       <Text style={[styles.actionText, danger && styles.danger]}>{label}</Text>
@@ -261,7 +264,7 @@ function PresetCard({
   actions: CharacterManagementHubResource["actions"];
 }) {
   return (
-    <View testID={`equipment-preset-${slotNumber}`} style={styles.presetCard}>
+    <View style={styles.presetCard}>
       <Text style={styles.presetLabel}>장비 {slotNumber}</Text>
       <Action
         label="불러오기"
@@ -278,6 +281,7 @@ function PresetCard({
     </View>
   );
 }
+
 function Candidate({
   item,
   selected,
@@ -289,8 +293,13 @@ function Candidate({
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
       onPress={onSelect}
-      style={[styles.candidate, selected && styles.candidateSelected]}
+      style={({ pressed }) => [
+        styles.candidate,
+        selected && styles.candidateSelected,
+        pressed && styles.pressed,
+      ]}
     >
       {item.iconUrl ? (
         <Image
@@ -302,45 +311,67 @@ function Candidate({
         <View style={styles.candidateImage} />
       )}
       <View style={styles.body}>
-        <Text style={styles.name}>{item.name}</Text>
+        <Text style={[styles.name, selected && styles.selectedName]}>{item.name}</Text>
         <Text style={styles.description}>{item.description}</Text>
       </View>
     </Pressable>
   );
 }
+
 const styles = StyleSheet.create({
-  screen: { gap: theme.spacing.md, paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md },
-  stats: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs },
+  screen: {
+    gap: theme.layout.sectionGap,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.spacing.md,
+  },
+  stats: { flexDirection: "row", flexWrap: "wrap", gap: theme.layout.rowGap },
   stat: {
     width: "31%",
     flexGrow: 1,
-    backgroundColor: theme.colors.surfaceAlt,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     padding: theme.spacing.sm,
   },
-  statLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  statValue: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900", marginTop: theme.spacing.hairline },
+  statLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  statValue: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
   presetBox: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: theme.spacing.xs,
+    gap: theme.layout.rowGap,
   },
-  presetGrid: { flex: 1, flexDirection: "row", gap: theme.spacing.xs },
+  presetGrid: { flex: 1, flexDirection: "row", gap: theme.layout.rowGap },
   presetCard: {
     flex: 1,
     gap: theme.spacing.xs,
     padding: theme.spacing.xs,
     borderRadius: theme.radius.md,
-    backgroundColor: "#111821",
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surface,
   },
   presetLabel: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: "900",
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
     textAlign: "center",
   },
   action: {
-    minHeight: theme.control.primary,
+    minHeight: theme.control.touch,
     minWidth: theme.control.touch,
     paddingHorizontal: theme.spacing.sm,
     alignItems: "center",
@@ -354,130 +385,166 @@ const styles = StyleSheet.create({
     alignSelf: "stretch",
     paddingHorizontal: theme.spacing.xs,
     borderWidth: 1,
-    borderColor: "#63383f",
-    backgroundColor: "#2b1d22",
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.dangerSoft,
   },
-  actionText: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: "800" },
+  actionText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
   danger: { color: theme.colors.danger },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: theme.spacing.hairline, marginTop: theme.spacing.hairline },
-  sectionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
-  sectionHint: { color: theme.colors.textMuted, fontSize: theme.fontSize.small },
-  list: { gap: theme.spacing.xs },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: theme.spacing.hairline,
+  },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  sectionHint: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  list: { gap: theme.layout.rowGap },
   slot: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     alignItems: "flex-start",
-    backgroundColor: theme.colors.surfaceAlt,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
-    padding: theme.spacing.xs,
+    padding: theme.spacing.sm,
     gap: theme.spacing.sm,
     minWidth: theme.control.touch,
   },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
   icon: {
     width: 44,
     height: 44,
-    backgroundColor: theme.colors.background,
-    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
   },
   image: { width: 44, height: 44 },
-  body: { flex: 1, gap: theme.spacing.hairline },
+  body: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
   slotHeader: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing.xs,
   },
-  slotIdentity: { flex: 1, gap: theme.spacing.hairline },
-  part: { color: theme.colors.accentGreen, fontSize: theme.fontSize.small, fontWeight: "900" },
-  name: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900" },
-  slotAction: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.caption,
-    fontWeight: "900",
+  slotIdentity: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  part: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
   },
-  description: { fontSize: theme.fontSize.body,
+  name: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  selectedName: {
+    color: theme.colors.primary,
+  },
+  slotAction: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  description: {
+    fontSize: theme.fontSize.caption,
     flexShrink: 1,
     color: theme.colors.textMuted,
     lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   modal: {
     flex: 1,
     backgroundColor: theme.colors.background,
-    padding: theme.spacing.md,
-    paddingTop: theme.spacing.xxl,
+    padding: 0,
+    gap: 0,
   },
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  modalHeader: {
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingVertical: theme.spacing.xs,
+    backgroundColor: theme.colors.header,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
   },
-  back: { minWidth: 70, minHeight: theme.control.input, justifyContent: "center" },
-  backText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
-  search: { fontSize: theme.fontSize.body,
-    minHeight: theme.control.input,
-    color: theme.colors.text,
-    backgroundColor: theme.colors.surfaceAlt,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
-    minWidth: theme.control.touch,
+  modalBody: {
+    flex: 1,
+    minHeight: 0,
+    padding: theme.layout.screenPadding,
+    gap: theme.spacing.md,
   },
   candidateList: { flex: 1 },
   remove: {
-    minHeight: theme.control.input,
-    backgroundColor: theme.colors.surfaceAlt,
+    minHeight: theme.control.touch,
+    backgroundColor: theme.colors.dangerSoft,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: theme.spacing.xs,
     minWidth: theme.control.touch,
   },
-  removeText: { fontSize: theme.fontSize.body, color: theme.colors.danger, fontWeight: "900" },
+  removeText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.danger,
+    fontWeight: theme.fontWeight.semibold,
+  },
   candidate: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     gap: theme.spacing.sm,
-    padding: theme.spacing.xs,
+    padding: theme.spacing.sm,
     borderRadius: theme.radius.md,
     borderWidth: 1,
     borderColor: "transparent",
     minWidth: theme.control.touch,
   },
   candidateSelected: {
-    borderColor: theme.colors.accentGreen,
-    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   candidateImage: {
     width: 48,
     height: 48,
     backgroundColor: theme.colors.surfaceAlt,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.sm,
   },
   compare: {
     gap: theme.spacing.sm,
-    padding: theme.spacing.md,
+    padding: theme.layout.cardPadding,
     borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.surface,
   },
   compareColumns: { flexDirection: "row", alignItems: "center", gap: theme.spacing.xs },
   compareLabel: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
   },
-  arrow: { color: theme.colors.accentGreen, fontSize: theme.fontSize.section, fontWeight: "900" },
-  equip: {
-    minHeight: theme.control.touch,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.accentGreen,
-    minWidth: theme.control.touch,
-  },
-  equipText: {
-    color: theme.colors.buttonText,
-    fontWeight: "900",
-    fontSize: theme.fontSize.body,
+  arrow: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.section,
+    fontWeight: theme.fontWeight.semibold,
   },
 });

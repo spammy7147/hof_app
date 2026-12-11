@@ -1,11 +1,13 @@
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { LoginScreen } from "./screens/LoginScreen";
 import { MainScreen } from "./screens/MainScreen";
 import { AppProviders } from "./components/AppProviders";
 import { CaptchaChallengeModal } from "./components/CaptchaChallengeModal";
+import { PrimaryButton } from "./components/PrimaryButton";
 import { BackendApiClient } from "./services/backendApi";
 import { getAppBackendApiClient } from "./services/appRuntime";
 import { useCharacterSync } from "./features/characters/useCharacterSync";
@@ -90,7 +92,7 @@ function AppContent({ api }: { api: BackendApiClient }) {
   } else {
     content = (
       <View style={styles.bootContainer}>
-        <ActivityIndicator color={theme.colors.accentGreen} />
+        <ActivityIndicator color={theme.colors.primary} />
         <Text style={styles.bootText}>
           {state.kind === "ENDING" ? "로그인 정리 중" : "로그인 상태 확인 중"}
         </Text>
@@ -137,19 +139,18 @@ function SessionRecoveryOverlay({
       style={styles.sessionRecoveryOverlay}
     >
       <View style={styles.sessionRecoveryCard}>
-        <ActivityIndicator color={theme.colors.accentGreen} />
+        <ActivityIndicator color={theme.colors.primary} />
         <Text style={styles.sessionRecoveryTitle}>{title}</Text>
         <Text style={styles.sessionRecoveryMessage}>
           {errorMessage}{"\n"}
           {retryCopy}
         </Text>
-        <Pressable
-          accessibilityRole="button"
+        <PrimaryButton
+          label="지금 다시 시도"
           onPress={() => { void onRetry(); }}
+          size="compact"
           style={styles.sessionRecoveryButton}
-        >
-          <Text style={styles.sessionRecoveryButtonText}>지금 다시 시도</Text>
-        </Pressable>
+        />
       </View>
     </View>
   );
@@ -287,7 +288,7 @@ function AuthenticatedApp({
   });
   const {
     visible: captchaModalVisible,
-    blocking: captchaModalBlocking,
+    blockingSource: captchaModalBlockingSource,
     captcha: currentCaptcha,
     message: captchaMessage,
     errorMessage: captchaErrorMessage,
@@ -305,8 +306,10 @@ function AuthenticatedApp({
     api,
     describeError,
   });
+  const waitForBattleCaptcha = useCallback(() => waitForCaptchaResolution("battle"), [waitForCaptchaResolution]);
+  const waitForTownCaptcha = useCallback(() => waitForCaptchaResolution("town"), [waitForCaptchaResolution]);
   const battle = useBattleResource({
-    api, describeError, assertActiveGeneration, waitForCaptchaResolution,
+    api, describeError, assertActiveGeneration, waitForCaptchaResolution: waitForBattleCaptcha,
   });
   useEffect(() => townApi.subscribeMutations(battle.invalidateDisplays), [townApi, battle.invalidateDisplays]);
   const captchaImageSource = currentCaptcha?.imageUrl
@@ -407,7 +410,7 @@ function AuthenticatedApp({
         onLogout={handleLogout}
         onOpenLogin={handleAccountSwitch}
         townApi={townApi}
-        resolveCaptcha={waitForCaptchaResolution}
+        resolveCaptcha={waitForTownCaptcha}
         passMaintenance={passMaintenance}
         pollingPaused={backgroundPollingPaused}
     />
@@ -433,9 +436,9 @@ function AuthenticatedApp({
         isAutoSolving={isCaptchaAutoSolving}
         message={captchaMessage}
         errorMessage={captchaErrorMessage}
-        blocking={captchaModalBlocking}
+        blockingSource={captchaModalBlockingSource}
         onRefresh={() => {
-          void openCaptchaModal({ blocking: captchaModalBlocking });
+          void openCaptchaModal();
         }}
         onAutoRetry={() => {
           void retryGlobalCaptchaAutomatically();
@@ -459,23 +462,22 @@ function AuthenticatedBootstrapRecovery({
   onRetryStatus: () => Promise<void>;
   onRetryCharacters: () => Promise<void>;
 }) {
+  const { top } = useSafeAreaInsets();
   return (
-    <View accessibilityRole="alert" style={styles.bootstrapRecovery}>
+    <View accessibilityRole="alert" style={[styles.bootstrapRecovery, { top: top + theme.spacing.md }]}>
       <Text style={styles.bootstrapRecoveryTitle}>일부 정보를 준비하지 못했습니다.</Text>
       {status.kind === "error" ? (
         <View style={styles.bootstrapRecoveryRow}>
           <Text style={styles.bootstrapRecoveryMessage}>상태 · {status.errorMessage}</Text>
-          <Pressable accessibilityRole="button" onPress={() => { void onRetryStatus(); }}>
-            <Text style={styles.bootstrapRecoveryAction}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton label="다시 시도" accessibilityLabel="상태 다시 시도"
+            onPress={() => { void onRetryStatus(); }} size="compact" variant="secondary" />
         </View>
       ) : null}
       {characters.kind === "error" ? (
         <View style={styles.bootstrapRecoveryRow}>
           <Text style={styles.bootstrapRecoveryMessage}>캐릭터 · {characters.errorMessage}</Text>
-          <Pressable accessibilityRole="button" onPress={() => { void onRetryCharacters(); }}>
-            <Text style={styles.bootstrapRecoveryAction}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton label="다시 시도" accessibilityLabel="캐릭터 다시 시도"
+            onPress={() => { void onRetryCharacters(); }} size="compact" variant="secondary" />
         </View>
       ) : null}
     </View>
@@ -497,24 +499,26 @@ const styles = StyleSheet.create({
   bootText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
   bootstrapRecovery: {
     backgroundColor: theme.colors.surface,
     borderColor: theme.colors.danger,
-    borderRadius: theme.radius.sm,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
     gap: theme.spacing.xs,
     left: theme.spacing.md,
     padding: theme.spacing.md,
     position: "absolute",
     right: theme.spacing.md,
-    top: theme.spacing.md,
     zIndex: 10,
   },
   bootstrapRecoveryTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   bootstrapRecoveryRow: {
     alignItems: "center",
@@ -526,11 +530,8 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     flex: 1,
     fontSize: theme.fontSize.caption,
-  },
-  bootstrapRecoveryAction: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.caption,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   sessionRecoveryOverlay: {
     ...StyleSheet.absoluteFill,
@@ -542,8 +543,8 @@ const styles = StyleSheet.create({
   sessionRecoveryCard: {
     alignItems: "center",
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     gap: theme.spacing.sm,
     maxWidth: 420,
@@ -553,27 +554,18 @@ const styles = StyleSheet.create({
   sessionRecoveryTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.section,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
   },
   sessionRecoveryMessage: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
     textAlign: "center",
   },
   sessionRecoveryButton: {
-    borderColor: theme.colors.accentGreen,
-    borderRadius: theme.radius.sm,
-    borderWidth: 1,
     marginTop: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.sm,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
-  },
-  sessionRecoveryButtonText: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: "800",
   },
 });

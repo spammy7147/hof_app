@@ -2,8 +2,8 @@ import { Image } from 'expo-image';
 import { useRef, type ReactElement, type ReactNode } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
-import { scrollFocusedInputIntoView } from '../../../components/keyboardAwareScroll';
 import { FixedBottomAction } from '../../../components/FixedBottomAction';
+import { scrollFocusedInputIntoView } from '../../../components/keyboardAwareScroll';
 import { theme } from '../../../styles/theme';
 import type { TownRowResponse } from '../../../types/api';
 
@@ -64,112 +64,118 @@ export function TownItemList({
   return (
     <>
       <FlatList
-      automaticallyAdjustKeyboardInsets
-      ref={listRef}
-      onFocus={(event) => scrollFocusedInputIntoView(listRef.current, event.nativeEvent.target)}
-      style={style}
-      data={displayedRows}
-      keyExtractor={(row) => row.id}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      nestedScrollEnabled
-      initialNumToRender={12}
-      windowSize={7}
-      ListHeaderComponent={header}
-      stickyHeaderIndices={stickyHeader && header != null ? [0] : undefined}
-      ListFooterComponent={footer}
-      ListEmptyComponent={emptyMessage == null ? null : <Text style={styles.empty}>{emptyMessage}</Text>}
-      renderItem={({ item }) => {
-        const isSelected = selected.has(item.id);
-        const displayOnly = selectionMode === 'none' || displayOnlyRow?.(item) === true;
-        const disabled = !item.selectable || displayOnly || !onSelectionChange || selectionDisabled;
-        const accessibilityRole = displayOnly
-          ? 'text'
-          : selectionRole?.(item) ?? (selectionMode === 'single' || selectionMode === 'grouped-single'
-            ? 'radio'
-            : selectionMode === 'multiple' ? 'checkbox' : 'text');
-        const accessibilityState = displayOnly
-          ? undefined
-          : { disabled, checked: isSelected };
-        const accessibilityLabel = item.accessibilityLabel ?? (displayOnly
-          ? item.label
-          : `${selectionMode === 'grouped-single' && item.detail ? `${item.detail} ` : ''}${item.label}${disabled ? ' 선택 불가' : ' 선택'}`);
-        const handlePress = () => {
-          if (!onSelectionChange) return;
-          if (selectionMode === 'single') {
-            onSelectionChange([item.id]);
-            return;
-          }
-          if (selectionMode === 'grouped-single' || selectionMode === 'mixed') {
-            const group = selectionGroup?.(item);
-            const withoutGroup = selectedIds.filter((id) => {
-              const selectedRow = rows.find((row) => row.id === id);
-              return selectedRow == null || selectionGroup?.(selectedRow) !== group;
-            });
-            onSelectionChange(isSelected ? withoutGroup : [...withoutGroup, item.id]);
-            return;
-          }
-          onSelectionChange(isSelected
-            ? selectedIds.filter((id) => id !== item.id)
-            : [...selectedIds, item.id]);
-        };
-        const trailing = renderTrailing?.(item);
-        const itemFooter = renderItemFooter?.(item) ?? (isSelected ? renderSelectedFooter?.(item) : null);
-        const resolvedLabelTextStyle = typeof labelTextStyle === 'function' ? labelTextStyle(item) : labelTextStyle;
-        const content = <>
-          {item.imageUrl ? <Image accessible={false} source={{ uri: item.imageUrl }} style={styles.image} /> : null}
-          <View style={styles.content}>
-            <Text style={[styles.label, resolvedLabelTextStyle]}>{item.label}</Text>
-            {item.detail ? <Text style={styles.detail}>{item.detail}</Text> : null}
-            {item.price !== null || item.quantity !== null ? (
-              <View style={styles.metadata}>
-                {item.price !== null ? <Text style={styles.meta}>${item.price.toLocaleString()}</Text> : null}
-                {item.quantity !== null ? <Text style={styles.meta}>보유 {item.quantity.toLocaleString()}</Text> : null}
+        automaticallyAdjustKeyboardInsets
+        ref={listRef}
+        onFocus={(event) => scrollFocusedInputIntoView(listRef.current, event.nativeEvent.target)}
+        style={style}
+        data={displayedRows}
+        keyExtractor={(row) => row.id}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        nestedScrollEnabled
+        initialNumToRender={12}
+        windowSize={7}
+        ListHeaderComponent={header}
+        stickyHeaderIndices={stickyHeader && header != null ? [0] : undefined}
+        ListFooterComponent={footer}
+        ListEmptyComponent={emptyMessage == null ? null : <Text style={styles.empty}>{emptyMessage}</Text>}
+        renderItem={({ item }) => {
+          const isSelected = selected.has(item.id);
+          const displayOnly = selectionMode === 'none' || displayOnlyRow?.(item) === true;
+          const disabled = !item.selectable || displayOnly || !onSelectionChange || selectionDisabled;
+          const accessibilityRole = displayOnly
+            ? 'text'
+            : selectionRole?.(item) ?? (selectionMode === 'single' || selectionMode === 'grouped-single'
+              ? 'radio'
+              : selectionMode === 'multiple' ? 'checkbox' : 'text');
+          const accessibilityState = displayOnly
+            ? undefined
+            : { disabled, checked: isSelected };
+          const accessibilityLabel = item.accessibilityLabel ?? (displayOnly
+            ? item.label
+            : `${selectionMode === 'grouped-single' && item.detail ? `${item.detail} ` : ''}${item.label}${disabled ? ' 선택 불가' : ' 선택'}`);
+          const handlePress = () => {
+            if (!onSelectionChange) return;
+            if (selectionMode === 'single') {
+              onSelectionChange([item.id]);
+              return;
+            }
+            if (selectionMode === 'grouped-single' || selectionMode === 'mixed') {
+              const group = selectionGroup?.(item);
+              const withoutGroup = selectedIds.filter((id) => {
+                const selectedRow = rows.find((row) => row.id === id);
+                return selectedRow == null || selectionGroup?.(selectedRow) !== group;
+              });
+              onSelectionChange(isSelected ? withoutGroup : [...withoutGroup, item.id]);
+              return;
+            }
+            onSelectionChange(isSelected
+              ? selectedIds.filter((id) => id !== item.id)
+              : [...selectedIds, item.id]);
+          };
+          const trailing = renderTrailing?.(item);
+          const itemFooter = renderItemFooter?.(item) ?? (isSelected ? renderSelectedFooter?.(item) : null);
+          const resolvedLabelTextStyle = typeof labelTextStyle === 'function' ? labelTextStyle(item) : labelTextStyle;
+          const content = (
+            <>
+              {item.imageUrl ? <Image accessible={false} source={{ uri: item.imageUrl }} style={styles.image} /> : null}
+              <View style={styles.content}>
+                <Text style={[styles.label, isSelected && styles.selectedLabel, resolvedLabelTextStyle]}>{item.label}</Text>
+                {item.detail ? <Text style={styles.detail}>{item.detail}</Text> : null}
+                {item.price !== null || item.quantity !== null ? (
+                  <View style={styles.metadata}>
+                    {item.price !== null ? <Text style={styles.meta}>${item.price.toLocaleString()}</Text> : null}
+                    {item.quantity !== null ? <Text style={styles.meta}>보유 {item.quantity.toLocaleString()}</Text> : null}
+                  </View>
+                ) : null}
               </View>
-            ) : null}
-          </View>
-        </>;
-        const card = (
-          <Pressable
-            accessibilityLabel={accessibilityLabel}
-            accessibilityRole={accessibilityRole}
-            accessibilityState={accessibilityState}
-            disabled={disabled}
-            onPress={handlePress}
-            style={({ pressed }) => [
-              styles.row,
-              trailing != null && styles.inlineRow,
-              showSelectionAvailability && !displayOnly && !item.selectable && styles.unavailableRow,
-              isSelected && styles.selectedRow,
-              disabled && !displayOnly && styles.disabledRow,
-              pressed && !disabled && styles.pressedRow,
-            ]}
-          >
-            {content}
-          </Pressable>
-        );
-        if (itemFooter != null) {
-          return <View style={[
-            styles.expandedRow,
-            showSelectionAvailability && !displayOnly && !item.selectable && styles.unavailableRow,
-            isSelected && styles.selectedRow,
-            disabled && !displayOnly && styles.disabledRow,
-          ]}>
+            </>
+          );
+          const card = (
             <Pressable
               accessibilityLabel={accessibilityLabel}
               accessibilityRole={accessibilityRole}
               accessibilityState={accessibilityState}
               disabled={disabled}
               onPress={handlePress}
-              style={({ pressed }) => [styles.expandedCard, pressed && styles.pressedRow]}
+              style={({ pressed }) => [
+                styles.row,
+                trailing != null && styles.inlineRow,
+                showSelectionAvailability && !displayOnly && !item.selectable && styles.unavailableRow,
+                isSelected && styles.selectedRow,
+                disabled && !displayOnly && styles.disabledRow,
+                pressed && !disabled && styles.pressedRow,
+              ]}
             >
               {content}
             </Pressable>
-            <View style={styles.selectedFooter}>{itemFooter}</View>
-          </View>;
-        }
-        return trailing == null ? card : <View style={styles.rowLayout}>{card}{trailing}</View>;
-      }}
+          );
+          if (itemFooter != null) {
+            return (
+              <View
+                style={[
+                  styles.expandedRow,
+                  showSelectionAvailability && !displayOnly && !item.selectable && styles.unavailableRow,
+                  isSelected && styles.selectedRow,
+                  disabled && !displayOnly && styles.disabledRow,
+                ]}
+              >
+                <Pressable
+                  accessibilityLabel={accessibilityLabel}
+                  accessibilityRole={accessibilityRole}
+                  accessibilityState={accessibilityState}
+                  disabled={disabled}
+                  onPress={handlePress}
+                  style={({ pressed }) => [styles.expandedCard, pressed && !disabled && styles.pressedRow]}
+                >
+                  {content}
+                </Pressable>
+                <View style={styles.selectedFooter}>{itemFooter}</View>
+              </View>
+            );
+          }
+          return trailing == null ? card : <View style={styles.rowLayout}>{card}{trailing}</View>;
+        }}
       />
       {fixedAction ? <FixedBottomAction>{fixedAction}</FixedBottomAction> : null}
     </>
@@ -180,24 +186,29 @@ const styles = StyleSheet.create({
   row: {
     alignItems: 'center',
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
     flexDirection: 'row',
     gap: theme.spacing.md,
-    marginBottom: theme.spacing.sm,
+    marginBottom: theme.layout.rowGap,
     minHeight: theme.control.touch,
-    padding: theme.spacing.md,
     minWidth: theme.control.touch,
+    padding: theme.layout.cardPadding,
   },
-  rowLayout: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, marginBottom: theme.spacing.sm },
+  rowLayout: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    marginBottom: theme.layout.rowGap,
+  },
   inlineRow: { flex: 1, marginBottom: 0 },
   expandedRow: {
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
-    marginBottom: theme.spacing.sm,
+    marginBottom: theme.layout.rowGap,
     overflow: 'hidden',
   },
   expandedCard: {
@@ -205,24 +216,56 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: theme.spacing.md,
     minHeight: theme.control.touch,
-    padding: theme.spacing.md,
     minWidth: theme.control.touch,
+    padding: theme.layout.cardPadding,
   },
   selectedFooter: {
-    borderTopColor: theme.colors.border,
-    borderTopWidth: 1,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.xs,
+    borderTopColor: theme.colors.borderSubtle,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.sm,
   },
-  selectedRow: { borderColor: theme.colors.accentGreen, borderWidth: 2 },
-  unavailableRow: { backgroundColor: theme.colors.background, borderColor: theme.colors.border },
+  selectedRow: {
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  unavailableRow: {
+    backgroundColor: theme.colors.header,
+    borderColor: theme.colors.borderSubtle,
+  },
   disabledRow: { opacity: 0.5 },
-  pressedRow: { opacity: 0.82 },
-  image: { borderRadius: theme.radius.sm, height: 44, width: 44 },
-  content: { flex: 1, gap: theme.spacing.xs },
-  label: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '700' },
-  detail: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption },
+  pressedRow: { backgroundColor: theme.colors.surfacePressed },
+  image: { borderRadius: theme.radius.sm, height: 40, width: 40 },
+  content: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  label: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  selectedLabel: {
+    color: theme.colors.primary,
+  },
+  detail: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
   metadata: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm },
-  meta: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption },
-  empty: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, padding: theme.spacing.xl, textAlign: 'center' },
+  meta: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  empty: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.textMuted,
+    fontWeight: theme.fontWeight.regular,
+    padding: theme.spacing.xl,
+    textAlign: 'center',
+  },
 });

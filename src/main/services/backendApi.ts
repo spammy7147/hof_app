@@ -109,9 +109,17 @@ export class ManualResultUnconfirmedError extends Error {
   }
 }
 
+export class RequestDeadlineError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RequestDeadlineError';
+  }
+}
+
 // HOF의 단건 HTTP 제한 90초에 서버 준비와 응답 처리 여유를 둔다.
 const MANUAL_MUTATION_TIMEOUT_MS = 120_000;
 const DISPLAY_TIMEOUT_MS = 15_000;
+const CAPTCHA_ACTION_TIMEOUT_MS = 30_000;
 const AUTH_REFRESH_TIMEOUT_MS = 15_000;
 
 export class SessionRecoveryMutationBlockedError extends Error {
@@ -349,6 +357,27 @@ export class BackendApiClient {
     await this.clearTokenState(epoch);
   }
 
+  /** 테스트 하네스에서 단일 client 인스턴스의 메모리·저장소 상태를 초기값으로 되돌린다. */
+  async resetForTest(): Promise<void> {
+    this.tokenBroadcastListeners.clear();
+    this.manualActionListeners.clear();
+    this.hofStatusListeners.clear();
+    this.sessionRefreshListeners.clear();
+    const epoch = this.beginAuthMutation();
+    this.disposed = false;
+    this.acceptsSessionTokenBroadcasts = true;
+    this.acceptsPushRegistrations = true;
+    this.sessionMutationsBlocked = false;
+    this.androidPushTargetId = null;
+    this.inFlightPushRegistrations.clear();
+    this.refreshFlight = null;
+    this.pendingLogoutToken = null;
+    this.cancelManualMutation = undefined;
+    this.manualActionEpoch = null;
+    await this.tokenStorage.removePendingLogout?.();
+    await this.clearTokenState(epoch);
+  }
+
   /** SSE 연결에서도 같은 Bearer 값을 사용할 수 있도록 현재 메모리 Access Token을 읽는다. */
   getAccessToken(): string | null {
     return this.accessToken;
@@ -505,36 +534,32 @@ export class BackendApiClient {
   }
 
   /** 사용자가 인증을 시작하는 순간 최신 HOF 캡차 form과 이미지를 준비한다. */
-  async prepareCurrentCaptcha(): Promise<CaptchaChallengeResponse> {
-    const captcha = await this.request<CaptchaChallengeResponse>(
-      '/api/captcha/current/prepare',
-      { method: 'POST' },
-    );
-    return normalizeCaptchaChallenge(captcha, this.baseUrl);
+  prepareCurrentCaptcha(signal?: AbortSignal): Promise<CaptchaChallengeResponse | null> {
+    return this.requestCaptchaAction('/api/captcha/current/prepare', signal);
   }
 
   /** 수동 입력으로 넘겨진 캡차의 자동 인식 시도 횟수를 새로 시작한다. */
-  async retryCaptchaAutomatically(challengeId: number): Promise<CaptchaChallengeResponse | null> {
-    const captcha = await this.request<CaptchaChallengeResponse | null>(
-      `/api/captcha/${challengeId}/auto-solve`,
-      { method: 'POST' },
-    );
-    return normalizeCaptchaChallenge(captcha, this.baseUrl);
+  retryCaptchaAutomatically(challengeId: number, signal?: AbortSignal): Promise<CaptchaChallengeResponse | null> {
+    return this.requestCaptchaAction(`/api/captcha/${challengeId}/auto-solve`, signal);
   }
 
   /**
    * 사용자가 입력한 캡차 답을 백엔드로 제출한다.
    */
-  async submitCaptchaAnswer(
+  submitCaptchaAnswer(
     challengeId: number,
     request: SubmitCaptchaAnswerRequest,
-  ): Promise<CaptchaChallengeResponse> {
-    const captcha = await this.request<CaptchaChallengeResponse>(
-      `/api/captcha/${challengeId}/answer`,
-      {
-        method: 'POST',
-        body: JSON.stringify(request),
-      },
+    signal?: AbortSignal,
+  ): Promise<CaptchaChallengeResponse | null> {
+    return this.requestCaptchaAction(`/api/captcha/${challengeId}/answer`, signal, JSON.stringify(request));
+  }
+
+  private async requestCaptchaAction(path: string, signal?: AbortSignal, body?: string): Promise<CaptchaChallengeResponse | null> {
+    const captcha = await this.withRequestDeadline(
+      (ownedSignal) => this.request<CaptchaChallengeResponse | null>(path, { method: 'POST', body, signal: ownedSignal }),
+      CAPTCHA_ACTION_TIMEOUT_MS,
+      '캡차 요청 확인 시간이 지났습니다. 현재 상태를 다시 확인해 주세요.',
+      signal,
     );
     return normalizeCaptchaChallenge(captcha, this.baseUrl);
   }
@@ -1169,8 +1194,9 @@ export class BackendApiClient {
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             deadline.timedOut = true;
-            controller.abort(new Error(timeoutMessage));
-            reject(new Error(timeoutMessage));
+            const error = new RequestDeadlineError(timeoutMessage);
+            controller.abort(error);
+            reject(error);
           }, timeoutMs);
         }),
       ]);
@@ -1184,7 +1210,7 @@ export class BackendApiClient {
     if (!signal) return;
     const deadline = this.requestDeadlines.get(signal);
     if (deadline && (deadline.timedOut || Date.now() >= deadline.deadlineAt)) {
-      throw new Error(deadline.message);
+      throw new RequestDeadlineError(deadline.message);
     }
     if (signal.aborted) {
       throw createAbortError();
@@ -1243,8 +1269,10 @@ export class BackendApiClient {
     try {
       return await operation();
     } finally {
-      this.manualActionEpoch = null;
-      if (epoch === this.authEpoch) this.notifyManualActionState();
+      if (this.manualActionEpoch === epoch) {
+        this.manualActionEpoch = null;
+        if (epoch === this.authEpoch) this.notifyManualActionState();
+      }
     }
   }
 

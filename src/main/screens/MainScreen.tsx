@@ -1,10 +1,13 @@
+import { AlertTriangle, Info } from "lucide-react-native";
 import { CharacterSyncControl, type CharacterSyncControls } from "../features/characters/CharacterSyncScreen";
 import {
+  Activity,
   useCallback,
+  useEffect,
   useState,
 } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { BattleResource } from "../features/battle/useBattleResource";
 import type { CaptchaPassResource } from "../features/captcha/useCaptchaPassMaintenance";
@@ -14,9 +17,15 @@ import { CharacterDetail } from "../components/CharacterDetail";
 import { CharacterList } from "../components/CharacterList";
 import { PartyPresetList } from "../components/PartyPresetList";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { ScreenHeader } from "../components/ScreenHeader";
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from "../components/SegmentedControl";
 import {
   DEFAULT_MAIN_TAB_ID,
   MainRouteId,
+  type MainTabId,
 } from "../domain/mainTabs";
 import type { PartyPresetCatalogResource } from "../domain/partyPresetCatalogModule";
 import type { CharacterManagementHubResource } from "../domain/characterManagementHubModule";
@@ -29,7 +38,7 @@ import type {
   PartyPresetResponse,
   HofCharacter,
 } from "../types/api";
-import { BattleTabScreen } from "./BattleTabScreen";
+import { BattleTabScreen, type RecentManualBattle } from "./BattleTabScreen";
 import { DataTabScreen } from "./DataTabScreen";
 import { HomeTabScreen } from "./HomeTabScreen";
 import { confirmPresetNavigation } from "../features/automation/confirmPresetNavigation";
@@ -42,6 +51,12 @@ type MainSession = {
 };
 
 type CharacterSubTabId = "characters" | "presets";
+const PERSISTENT_TABS = ["battle", "characters", "town", "data"] as const;
+
+const CHARACTER_SUB_TAB_OPTIONS: ReadonlyArray<SegmentedControlOption<CharacterSubTabId>> = [
+  { value: "characters", label: "캐릭터창" },
+  { value: "presets", label: "프리셋" },
+];
 
 type MainScreenProps = CharacterSyncControls & {
   session: MainSession | null;
@@ -102,16 +117,25 @@ export function MainScreen({
     useState<MainRouteId>(DEFAULT_MAIN_TAB_ID);
   const [pendingBattleTarget, setPendingBattleTarget] =
     useState<FishingBattleTarget | null>(null);
+  const [recentBattles, setRecentBattles] = useState<RecentManualBattle[]>([]);
+  const recordBattle = useCallback((battle: RecentManualBattle) => {
+    setRecentBattles((current) => [
+      battle,
+      ...current.filter((recent) => recent.categoryId !== battle.categoryId || recent.mapCode !== battle.mapCode),
+    ].slice(0, 3));
+  }, []);
   const consumePendingBattleTarget = useCallback(
     () => setPendingBattleTarget(null),
     [],
   );
   const [characterSubTabId, setCharacterSubTabId] =
     useState<CharacterSubTabId>("characters");
-  const [characterTabVisited, setCharacterTabVisited] = useState(false);
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<MainTabId>>(() => new Set());
   const selectedCharacter = characterHub.selectedCharacter;
   const [automationEditorOpen, setAutomationEditorOpen] = useState(false);
   const [dataLogOpen, setDataLogOpen] = useState(false);
+  const [dataBattleLogsOpen, setDataBattleLogsOpen] = useState(false);
+  const [homeBattleLogsOpen, setHomeBattleLogsOpen] = useState(false);
   const [townDetailOpen, setTownDetailOpen] = useState(false);
   const isCharacterDetailOpen =
     activeTabId === "characters" && selectedCharacter != null;
@@ -119,13 +143,45 @@ export function MainScreen({
   const showBottomTabs =
     activeTabId !== "settings" &&
     !automationEditorOpen &&
-    !dataLogOpen &&
+    !(activeTabId === "data" && (dataLogOpen || homeBattleLogsOpen)) &&
     !townDetailFullScreen &&
     !isCharacterDetailOpen;
 
+  const activateTab = useCallback((tab: MainTabId) => {
+    setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]));
+    setActiveTabId(tab);
+  }, []);
+
+  const changeBattleLogsOpen = useCallback((open: boolean) => {
+    if (!open && homeBattleLogsOpen) {
+      setHomeBattleLogsOpen(false);
+      activateTab("home");
+      return;
+    }
+    setDataBattleLogsOpen(open);
+  }, [activateTab, homeBattleLogsOpen]);
+
+  const navigateToTab = useCallback((tab: MainTabId) => {
+    const navigate = () => activateTab(tab);
+    if (activeTabId === "home" && tab !== "home") {
+      confirmPresetNavigation(automationController.presetEditor, navigate);
+    } else {
+      navigate();
+    }
+  }, [activateTab, activeTabId, automationController.presetEditor]);
+
+  useEffect(() => {
+    if (activeTabId !== "settings") return undefined;
+    const subscription = BackHandler?.addEventListener("hardwareBackPress", () => {
+      setActiveTabId("home");
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [activeTabId]);
+
   const tabArgs: RenderActiveTabArgs = {
     activeTabId,
-    characterTabActive: activeTabId === "characters",
+    tabIsActive: true,
     status,
     authenticated: session?.loggedIn === true,
     battle,
@@ -159,15 +215,40 @@ export function MainScreen({
     pollingPaused,
     onOpenFishingBattle: (target) => {
       setPendingBattleTarget(target);
-      setActiveTabId("battle");
+      activateTab("battle");
     },
     onAutomationEditorModeChange: setAutomationEditorOpen,
     onDataLogModeChange: setDataLogOpen,
+    battleLogsOpen: homeBattleLogsOpen || dataBattleLogsOpen,
+    onBattleLogsOpenChange: changeBattleLogsOpen,
+    onOpenBattleLogs: () => confirmPresetNavigation(automationController.presetEditor, () => {
+      setHomeBattleLogsOpen(true);
+      activateTab("data");
+    }),
+    recentBattles,
+    onBattleCompleted: recordBattle,
+    onOpenManualBattle: () => confirmPresetNavigation(automationController.presetEditor, () => {
+      setPendingBattleTarget(recentBattles[0] ?? null);
+      activateTab("battle");
+    }),
     onTownDetailOpenChange: setTownDetailOpen,
   };
 
+  const insets = useSafeAreaInsets();
+  const topChromeMatchesHeader =
+    (activeTabId === "home" && !automationEditorOpen) ||
+    activeTabId === "settings" ||
+    isCharacterDetailOpen;
+
   return (
-    <SafeAreaView edges={["top", "bottom"]} style={styles.safeArea}>
+    <View style={[styles.safeArea, !showBottomTabs && { paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.topInset,
+          { height: insets.top },
+          topChromeMatchesHeader && styles.topInsetHeader,
+        ]}
+      />
       <View
         accessibilityLabel={
           townDetailFullScreen
@@ -189,49 +270,58 @@ export function MainScreen({
               accessibilityRole={passMaintenance.manualAvailable ? "button" : "alert"}
               disabled={!passMaintenance.manualAvailable}
               onPress={passMaintenance.manualAvailable ? onOpenCaptcha : undefined}
-              style={styles.passWarning}
+              style={({ pressed }) => [
+                styles.passWarning,
+                pressed && passMaintenance.manualAvailable && styles.passWarningPressed,
+              ]}
             >
+              <AlertTriangle color={theme.colors.warning} size={16} strokeWidth={2} />
               <Text style={styles.passWarningText}>{passMaintenance.warning}</Text>
               {passMaintenance.manualAvailable ? <Text style={styles.passWarningAction}>직접 인증</Text> : null}
             </Pressable>
           ) : null}
-          {activeTabId !== "characters" && renderActiveTab(tabArgs)}
-          {characterTabVisited && <View style={activeTabId === "characters" ? styles.persistentTab : styles.hidden}
-            accessibilityElementsHidden={activeTabId !== "characters"}
-            importantForAccessibility={activeTabId === "characters" ? "auto" : "no-hide-descendants"}>
-            <FixedBottomActionHost>
-              {renderActiveTab({ ...tabArgs, activeTabId: "characters" })}
-            </FixedBottomActionHost>
-          </View>}
+          {(activeTabId === "home" || activeTabId === "settings") && renderActiveTab(tabArgs)}
+          {PERSISTENT_TABS.filter((tab) => visitedTabs.has(tab)).map((tab) => {
+            const active = activeTabId === tab;
+            const screen = renderActiveTab({ ...tabArgs, activeTabId: tab, tabIsActive: active });
+            return (
+              <View
+                key={tab}
+                style={active ? styles.persistentTab : styles.hidden}
+                accessibilityElementsHidden={!active}
+                importantForAccessibility={active ? "auto" : "no-hide-descendants"}
+              >
+                <FixedBottomActionHost>
+                  {tab === "town" ? (
+                    // 마을 상세 화면의 뒤로가기와 구독은 마을 탭에서만 동작한다.
+                    <Activity mode={active ? "visible" : "hidden"}>{screen}</Activity>
+                  ) : screen}
+                </FixedBottomActionHost>
+              </View>
+            );
+          })}
         </FixedBottomActionHost>
       </View>
 
       <View aria-live="polite">
         {manualActionPending ? (
           <View accessible role="progressbar" aria-label="요청 처리 중" style={styles.manualActionStatus}>
-            <ActivityIndicator aria-hidden color={theme.colors.accentGreen} size="small" />
+            <ActivityIndicator aria-hidden color={theme.colors.primary} size="small" />
             <Text style={styles.manualActionText}>요청 처리 중</Text>
           </View>
         ) : null}
       </View>
 
       {showBottomTabs ? (
-        <BottomTabBar activeTabId={activeTabId} onChangeTab={(tab) => {
-          const navigate = () => {
-            if (tab === "characters") setCharacterTabVisited(true);
-            setActiveTabId(tab);
-          };
-          if (activeTabId === "home" && tab !== "home") confirmPresetNavigation(automationController.presetEditor, navigate);
-          else navigate();
-        }} />
+        <BottomTabBar activeTabId={activeTabId} onChangeTab={navigateToTab} />
       ) : null}
-    </SafeAreaView>
+    </View>
   );
 }
 
 type RenderActiveTabArgs = CharacterSyncControls & {
   activeTabId: MainRouteId;
-  characterTabActive: boolean;
+  tabIsActive: boolean;
   status: HofStatusResponse | null;
   authenticated: boolean;
   battle: BattleResource;
@@ -248,7 +338,13 @@ type RenderActiveTabArgs = CharacterSyncControls & {
   setCharacterSubTabId: (tabId: CharacterSubTabId) => void;
   onAutomationEditorModeChange: (active: boolean) => void;
   onDataLogModeChange: (active: boolean) => void;
+  battleLogsOpen: boolean;
+  onBattleLogsOpenChange: (open: boolean) => void;
+  onOpenBattleLogs: () => void;
   onTownDetailOpenChange: (open: boolean) => void;
+  recentBattles: readonly RecentManualBattle[];
+  onBattleCompleted: (battle: RecentManualBattle) => void;
+  onOpenManualBattle: () => void;
   townApi?: TownApi;
   resolveCaptcha?: () => Promise<void>;
   onOpenFishingBattle: (target: FishingBattleTarget) => void;
@@ -265,7 +361,7 @@ type RenderActiveTabArgs = CharacterSyncControls & {
  */
 function renderActiveTab({
   activeTabId,
-  characterTabActive,
+  tabIsActive,
   status,
   authenticated,
   battle,
@@ -299,6 +395,12 @@ function renderActiveTab({
   pendingBattleTarget,
   consumePendingBattleTarget,
   onDataLogModeChange,
+  battleLogsOpen,
+  onBattleLogsOpenChange,
+  onOpenBattleLogs,
+  recentBattles,
+  onBattleCompleted,
+  onOpenManualBattle,
   passMaintenance,
   pollingPaused,
 }: RenderActiveTabArgs) {
@@ -318,16 +420,23 @@ function renderActiveTab({
           onOpenAppSettings={onOpenAppSettings}
           onStatusObserved={onStatusObserved}
           onDetailModeChange={onAutomationEditorModeChange}
+          onOpenBattleLogs={onOpenBattleLogs}
+          onOpenManualBattle={onOpenManualBattle}
+          recentManualBattleName={recentBattles[0]?.name}
+          passMaintenance={passMaintenance}
           townApi={townApi}
         />
       );
     case "battle":
       return (
         <BattleTabScreen
+          active={tabIsActive}
           battle={battle}
           authenticated={authenticated}
           characters={characters}
           partyPresetCatalog={partyPresetCatalog}
+          recentBattles={recentBattles}
+          onBattleCompleted={onBattleCompleted}
           initialTarget={pendingBattleTarget}
           onInitialTargetConsumed={consumePendingBattleTarget}
         />
@@ -342,45 +451,51 @@ function renderActiveTab({
           >
             <FixedBottomActionHost>
               <View style={styles.tabPanel}>
-                <View style={styles.sectionHeader}>
-                  <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.sectionTitle}>캐릭터</Text>
-                  <View style={styles.sectionActions}>
-                    <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.sectionMeta}>{characters.length}명</Text>
-                    <CharacterSyncControl
-                      characterHub={characterHub}
-                      characterSyncLabel={characterSyncLabel}
-                      characterSyncJob={characterSyncJob}
-                      characterSyncError={characterSyncError}
-                      characterRosterResult={characterRosterResult}
-                      characterRosterError={characterRosterError}
-                      onCheckCharacterSync={onCheckCharacterSync}
-                      onSyncCharacterRoster={onSyncCharacterRoster}
-                      onStartCharacterFullSync={onStartCharacterFullSync}
-                      onStartCharacterDeepSync={onStartCharacterDeepSync}
-                      onStopCharacterSync={onStopCharacterSync}
-                      onResumeCharacterSync={onResumeCharacterSync}
-                    />
-                  </View>
-                </View>
-                <View style={styles.characterSubTabs}>
-                  <CharacterSubTabButton
-                    active={characterSubTabId === "characters"}
-                    label="캐릭터창"
-                    onPress={() => setCharacterSubTabId("characters")}
-                  />
-                  <CharacterSubTabButton
-                    active={characterSubTabId === "presets"}
-                    label="프리셋"
-                    onPress={() => setCharacterSubTabId("presets")}
-                  />
-                </View>
+                <ScreenHeader
+                  title="캐릭터"
+                  right={(
+                    <View style={styles.sectionActions}>
+                      <Text numberOfLines={1} style={styles.sectionMeta}>{characters.length}명</Text>
+                      <CharacterSyncControl
+                        characterHub={characterHub}
+                        characterSyncLabel={characterSyncLabel}
+                        characterSyncJob={characterSyncJob}
+                        characterSyncError={characterSyncError}
+                        characterRosterResult={characterRosterResult}
+                        characterRosterError={characterRosterError}
+                        onCheckCharacterSync={onCheckCharacterSync}
+                        onSyncCharacterRoster={onSyncCharacterRoster}
+                        onStartCharacterFullSync={onStartCharacterFullSync}
+                        onStartCharacterDeepSync={onStartCharacterDeepSync}
+                        onStopCharacterSync={onStopCharacterSync}
+                        onResumeCharacterSync={onResumeCharacterSync}
+                      />
+                    </View>
+                  )}
+                />
+                <SegmentedControl
+                  itemRole="button"
+                  onChange={setCharacterSubTabId}
+                  options={CHARACTER_SUB_TAB_OPTIONS}
+                  value={characterSubTabId}
+                />
                 {characterSubTabId === "characters" ? (
                   <CharacterList
+                    authenticated={authenticated}
                     characterHub={characterHub}
-                    active={characterTabActive && !selectedCharacter}
+                    active={tabIsActive && !selectedCharacter}
+                    onSyncRoster={onSyncCharacterRoster}
+                    syncStatus={characterSyncLabel ?? characterRosterError ?? characterRosterResult}
+                    syncBusy={Boolean(characterSyncLabel)
+                      || characterSyncJob?.status === "running"
+                      || characterSyncJob?.status === "pending"
+                      || characterSyncJob?.status === "stopped"
+                      || characterHub.deepSync.status === "running"
+                      || characterHub.deepSync.recoveryBusy}
                   />
                 ) : (
                   <PartyPresetList
+                    active={tabIsActive && !selectedCharacter}
                     authenticated={authenticated}
                     characters={characters}
                     partyPresetCatalog={partyPresetCatalog}
@@ -392,7 +507,7 @@ function renderActiveTab({
           </View>
           {selectedCharacter && (
             <View style={[styles.tabPanel, styles.detailPanel]}>
-              <CharacterDetail characterHub={characterHub} active={characterTabActive} />
+              <CharacterDetail characterHub={characterHub} active={tabIsActive} />
             </View>
           )}
         </>
@@ -412,8 +527,11 @@ function renderActiveTab({
     case "data":
       return (
         <DataTabScreen
+          active={tabIsActive}
           authenticated={authenticated}
           battle={battle}
+          battleLogsOpen={battleLogsOpen}
+          onBattleLogsOpenChange={onBattleLogsOpenChange}
           onFullScreenChange={onDataLogModeChange}
         />
       );
@@ -428,41 +546,6 @@ function renderActiveTab({
         />
       );
   }
-}
-
-/**
- * 캐릭터 탭 내부의 캐릭터창/프리셋 하위 탭 버튼이다.
- */
-function CharacterSubTabButton({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.characterSubTabButton,
-        active && styles.activeCharacterSubTabButton,
-        pressed && styles.characterSubTabButtonPressed,
-      ]}
-    >
-      <Text
-        style={[
-          styles.characterSubTabText,
-          active && styles.activeCharacterSubTabText,
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
 }
 
 /**
@@ -481,7 +564,12 @@ function renderSystemMessage(
 
   return (
     <View style={styles.systemMessages}>
-      {shouldShowNotice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {shouldShowNotice ? (
+        <View style={styles.noticeBanner}>
+          <Info color={theme.colors.warning} size={16} strokeWidth={2} />
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
 
       {shouldShowAuthPanel ? (
         <View style={styles.authPanel}>
@@ -506,6 +594,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  topInset: {
+    backgroundColor: theme.colors.background,
+  },
+  topInsetHeader: {
+    backgroundColor: theme.colors.header,
+  },
   content: {
     flex: 1,
   },
@@ -515,7 +609,7 @@ const styles = StyleSheet.create({
   manualActionStatus: {
     alignItems: "center",
     backgroundColor: theme.colors.header,
-    borderTopColor: theme.colors.border,
+    borderTopColor: theme.colors.borderSubtle,
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: theme.spacing.md,
@@ -527,6 +621,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   tabPanel: {
     flex: 1,
@@ -544,20 +639,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.lg,
   },
-  notice: {
-    color: theme.colors.text,
-    borderLeftWidth: 3,
-    borderLeftColor: theme.colors.accentAmber,
-    backgroundColor: theme.colors.surface,
+  noticeBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.warningBorder,
+    borderRadius: theme.radius.lg,
+    borderWidth: 1,
     padding: theme.spacing.md,
+  },
+  noticeText: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
   passWarning: {
     alignItems: "center",
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.accentAmber,
-    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.warningBorder,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     flexDirection: "row",
     gap: theme.spacing.sm,
@@ -568,23 +672,28 @@ const styles = StyleSheet.create({
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
   },
+  passWarningPressed: {
+    opacity: 0.85,
+  },
   passWarningText: {
     color: theme.colors.text,
     flex: 1,
+    minWidth: 0,
     fontSize: theme.fontSize.body,
-    fontWeight: "700",
-    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    lineHeight: theme.lineHeight.body,
   },
   passWarningAction: {
-    color: theme.colors.accentAmber,
+    color: theme.colors.warning,
     fontSize: theme.fontSize.body,
-    fontWeight: "900",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   authPanel: {
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.md,
   },
@@ -592,66 +701,19 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
-  },
-  sectionHeader: {
-    minHeight: 32,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: theme.spacing.md,
+    fontWeight: theme.fontWeight.regular,
   },
   sectionActions: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "flex-end",
     gap: theme.spacing.sm,
   },
-  sectionTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.title,
-    fontWeight: "900",
-    lineHeight: theme.lineHeight.title,
-  },
   sectionMeta: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: "900",
-  },
-  characterSubTabs: {
-    flexDirection: "row",
-    gap: theme.spacing.xs,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.header,
-    padding: theme.spacing.xs,
-  },
-  characterSubTabButton: {
-    minHeight: theme.control.touch,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.sm,
-    minWidth: theme.control.touch,
-  },
-  activeCharacterSubTabButton: {
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    backgroundColor: theme.colors.surfaceAlt,
-  },
-  characterSubTabButtonPressed: {
-    opacity: 0.82,
-  },
-  characterSubTabText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-    fontWeight: "900",
-  },
-  activeCharacterSubTabText: {
-    color: theme.colors.accentAmber,
-  },
-  settingsPanel: {
-    gap: theme.spacing.lg,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
   },
 });

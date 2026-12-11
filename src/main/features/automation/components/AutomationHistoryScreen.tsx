@@ -1,12 +1,24 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft } from 'lucide-react-native';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type TextStyle,
+} from 'react-native';
+import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { ScreenHeader } from '../../../components/ScreenHeader';
+import { CardDivider, SectionCard } from '../../../components/SectionCard';
+import { formatCompactTimestamp } from '../../../domain/compactTime';
 import { AUTOMATION_TYPE_METADATA } from '../../../domain/typedAutomation';
 import { AppAlert } from '../../../platform/AppAlert';
+import { convergenceActionLabel } from '../../../domain/automationConvergence';
 import { theme } from '../../../styles/theme';
 import type {
-  AutomationConvergenceActionKind,
   AutomationConvergenceStatus,
   AutomationHistoryEvent,
   AutomationHistoryCycle,
@@ -18,6 +30,7 @@ type AutomationHistoryScreenProps = {
   onBack: () => void;
   load: (cursor?: number) => Promise<AutomationHistoryPage>;
   loadConvergence?: () => Promise<AutomationConvergenceStatus>;
+  entryName?: (entryId: number | null) => string | null;
   allowFreshDecision?: (attemptId: number) => Promise<AutomationConvergenceStatus>;
   allowLocalFreshDecision?: (actionId: number) => Promise<AutomationConvergenceStatus>;
 };
@@ -26,6 +39,7 @@ export function AutomationHistoryScreen({
   onBack,
   load,
   loadConvergence,
+  entryName,
   allowFreshDecision,
   allowLocalFreshDecision,
 }: AutomationHistoryScreenProps) {
@@ -113,9 +127,14 @@ export function AutomationHistoryScreen({
       if (isCurrent()) { releaseBusy.current = false; setReleasingKey(null); }
     }
   }, []);
-  const confirmRelease = (id: number, kind: 'remote' | 'local') => {
+  const confirmRelease = (id: number, kind: 'remote' | 'local', name: string, scope: string, criterion: string) => {
     if (!mounted.current || releaseBusy.current) return;
-    AppAlert.alert(kind === 'local' ? '후처리 보류 해제' : '자동화 보류 해제', '이 범위를 최신 상태에서 다시 판단합니다. 이전 행동을 다시 제출하지 않습니다.', [
+    AppAlert.alert('새 행동 판단 허용', [
+      name,
+      `대상 범위 · ${scope}`,
+      `허용 전 확인 · ${criterion || 'HOF에서 이전 행동의 결과와 최신 상태를 확인하세요.'}`,
+      '최신 상태에서 새 행동을 판단합니다. 이전 행동을 다시 제출하지 않습니다.',
+    ].join('\n'), [
       { text: '취소', style: 'cancel' },
       { text: '새 판단 허용', onPress: () => { void release(id, kind); } },
     ]);
@@ -123,130 +142,306 @@ export function AutomationHistoryScreen({
   const { cycles, nextCursor } = history;
   const loading = loadingPage != null;
   const latestEvent = cycles[0]?.events.at(-1);
-  return <View style={styles.scroller}>
-    <View style={styles.header}>
-      <Pressable accessibilityLabel="통합 자동화로" accessibilityRole="button" onPress={onBack} style={styles.back}>
-        <ArrowLeft color={theme.colors.text} size={20} />
-      </Pressable>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.title}>자동화 기록</Text>
-        <Text style={styles.subtitle}>실제 판단 순서와 실행·스킵 결과를 시간순으로 확인합니다.</Text>
-      </View>
-      <Pressable
-        accessibilityLabel="자동화 기록 새로고침"
-        accessibilityRole="button"
-        accessibilityState={{ busy: loadingPage === 'first' || convergenceLoading }}
-        disabled={releasingKey != null}
-        onPress={refresh}
-        style={styles.refreshButton}
-      >
-        <Text style={styles.refreshText}>새로고침</Text>
-      </Pressable>
-    </View>
-    <NestableScrollContainer contentContainerStyle={styles.container} style={styles.scroller}>
-    {loadConvergence ? <View accessibilityLabel="자동화 결과 확인 상태" style={styles.convergenceSection}>
-      <View style={styles.convergenceHeader}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.convergenceEyebrow}>현재 결과 확인</Text>
-          <Text style={styles.convergenceHeading}>중복 실행 방지 상태</Text>
-        </View>
-        {convergenceLoading ? <ActivityIndicator accessibilityLabel="결과 확인 상태 불러오는 중" color={theme.colors.accentGreen} /> : null}
-      </View>
-      {convergenceError ? <Text accessibilityRole="alert" style={styles.error}>{convergenceError}</Text> : null}
-      {convergence?.battleGate ? <View style={styles.gateCard}>
-        <Text style={styles.gateTitle}>전투 캡차 대기</Text>
-        <Text style={styles.convergenceMessage}>{convergence.battleGate.reason}</Text>
-        <Text style={styles.scope}>영향  {convergence.battleGate.impactScope}</Text>
-        <Text style={styles.releaseCondition}>{convergence.battleGate.releaseCondition}</Text>
-        <Text style={styles.nonBattleNotice}>다른 비전투 자동화는 계속 진행됩니다.</Text>
-      </View> : null}
-      {convergence?.items.map((item) => <View key={item.attemptId} style={styles.convergenceCard}>
-        <Text style={styles.convergenceResult}>{convergenceResultLabel(item.result)}</Text>
-        <Text style={styles.convergenceTitle}>{convergenceActionLabel(item.actionKind)}</Text>
-        <Text style={styles.scope}>영향  {item.impactScope}</Text>
-        {item.result === 'PENDING' ? <Text style={styles.observation}>관측 {item.successfulObservationCount}/5</Text> : null}
-        <Text style={styles.convergenceMessage}>{item.reasonMessage}</Text>
-        {item.reasonCode ? <Text style={styles.diagnostic}>이유 코드  {item.reasonCode}</Text> : null}
-        {item.evidenceCaseId ? <Text style={styles.diagnostic}>증거  {item.evidenceCaseId}</Text> : null}
-        <Text style={styles.releaseCondition}>{item.releaseCondition}</Text>
-        {item.nextProbeAt ? <Text style={styles.next}>다음 확인 {new Date(item.nextProbeAt).toLocaleString('ko-KR')}</Text> : null}
-        {item.canAllowFreshDecision && allowFreshDecision ? <Pressable
-          accessibilityLabel={`${convergenceActionLabel(item.actionKind)} 새 행동 판단 허용`}
-          accessibilityRole="button"
-          disabled={releasingKey != null}
-          onPress={() => confirmRelease(item.attemptId, 'remote')}
-          style={styles.releaseButton}
-        ><Text style={styles.releaseButtonText}>{releasingKey === `remote:${item.attemptId}` ? '처리 중' : '새 행동 판단 허용'}</Text></Pressable> : null}
-      </View>)}
-      {convergence?.localResults?.map((item) => <View key={`local:${item.actionId}`} style={styles.convergenceCard}>
-        <Text style={styles.convergenceResult}>{item.status === 'RESULT_HELD' ? '후처리 보류' : '후처리 재시도'}</Text>
-        <Text style={styles.convergenceTitle}>{actionLabel(item.actionKind)}</Text>
-        {item.entryDisplayName ? <Text style={styles.scope}>{item.entryDisplayName}</Text> : null}
-        {item.remoteResult === 'APPLIED' ? <Text style={styles.observation}>원격 적용 확인</Text> : null}
-        <Text style={styles.scope}>영향  {item.impactScope}</Text>
-        <Text style={styles.convergenceMessage}>{item.reasonMessage}</Text>
-        <Text style={styles.diagnostic}>이유 코드  {item.reasonCode}</Text>
-        {item.evidenceCaseId ? <Text style={styles.diagnostic}>증거  {item.evidenceCaseId}</Text> : null}
-        <Text style={styles.releaseCondition}>{item.releaseCondition}</Text>
-        {item.nextAttemptAt ? <Text style={styles.next}>다음 후처리 {new Date(item.nextAttemptAt).toLocaleString('ko-KR')}</Text> : null}
-        {item.canAllowFreshDecision && allowLocalFreshDecision ? <Pressable
-          accessibilityLabel={`${actionLabel(item.actionKind)} 후처리 보류 새 행동 판단 허용`}
-          accessibilityRole="button"
-          disabled={releasingKey != null}
-          onPress={() => confirmRelease(item.actionId, 'local')}
-          style={styles.releaseButton}
-        ><Text style={styles.releaseButtonText}>{releasingKey === `local:${item.actionId}` ? '처리 중' : '새 행동 판단 허용'}</Text></Pressable> : null}
-      </View>)}
-      {!convergenceLoading && convergence && !convergence.battleGate && convergence.items.length === 0 && !convergence.localResults?.length ? <Text style={styles.convergenceEmpty}>현재 결과를 재확인 중인 행동이 없습니다.</Text> : null}
-    </View> : null}
-    {error ? <><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => { void fetchPage(); }}><Text style={styles.link}>다시 시도</Text></Pressable></> : null}
-    {!loading && cycles.length === 0 && !error ? <Text style={styles.empty}>아직 자동화 기록이 없습니다.</Text> : null}
-    <Text style={styles.statusMessage}>1번부터 확인해 가능한 항목을 실행하고, 불가능한 항목은 스킵합니다. 실행이 끝나거나 끝까지 실행할 항목이 없으면 1번부터 반복합니다.</Text>
-    {latestEvent ? <View accessibilityLabel="최근 항목 판단" style={styles.statusSummary}>
-      <Text style={styles.statusEyebrow}>{statusSummaryLabel(latestEvent.kind)}</Text>
-      <Text style={styles.statusTitle}>{latestEvent.entryDisplayName ?? (latestEvent.type ? AUTOMATION_TYPE_METADATA[latestEvent.type].label : '시스템')}{latestEvent.actionKind ? ` · ${actionLabel(latestEvent.actionKind, latestEvent.type)}` : ''}</Text>
-      {latestEvent.targetName || latestEvent.targetKey ? <Text style={styles.target}>대상  {latestEvent.targetName ?? latestEvent.targetKey}</Text> : null}
-      <Text style={styles.statusMessage}>{displayMessage(latestEvent)}</Text>
-      <Text style={styles.statusDiagnostic}>현재 판단  {diagnosticSummary(latestEvent)}</Text>
-      <TypedWaitDiagnostic event={latestEvent} />
-      {latestEvent.nextRunAt ? <Text style={styles.next}>{nextRunLabel(latestEvent)} {new Date(latestEvent.nextRunAt).toLocaleString('ko-KR')}</Text> : null}
-    </View> : null}
-    {cycles.map((cycle) => {
-      const steps = historySteps(cycle);
-      return <View key={cycle.id} style={styles.cycle}>
-        <View style={styles.cycleHeader}><View><Text style={styles.time}>{new Date(cycle.startedAt).toLocaleString('ko-KR')}</Text><Text style={styles.cycleMeta}>판단 과정 {cycle.topLevelStepCount ?? steps.length}단계</Text></View><Text style={styles.result}>{resultLabel(cycle.result)}</Text></View>
-        {steps.map((step) => <View key={`step-${step.sequence}-${step.event.id}`} style={styles.event}>
-          <Text style={styles.sequence}>{step.sequence}</Text><View style={styles.eventCopy}>
-            <HistoryEventContent event={step.event} />
-            {step.executionEvents.length > 0 ? <View
-              accessibilityLabel={`${step.event.entryDisplayName ?? (step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화')} 사이클 실행 단계`}
-              style={styles.executionGroup}
-            >
-              <Text style={styles.executionHeading}>{step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화'} 사이클 · 실행</Text>
-              {step.executionEvents.map((event) => <View key={event.id} style={styles.executionEvent}>
-                <HistoryEventContent event={event} />
-              </View>)}
-            </View> : null}
+  const showConvergenceSection = loadConvergence != null && (
+    convergenceLoading
+    || convergenceError != null
+    || convergence?.battleGate != null
+    || (convergence?.items.length ?? 0) > 0
+    || (convergence?.localResults?.length ?? 0) > 0
+  );
+
+  return (
+    <View style={styles.scroller}>
+      <ScreenHeader
+        backAccessibilityLabel="통합 자동화로"
+        onBack={onBack}
+        right={(
+          <PrimaryButton
+            accessibilityLabel="자동화 기록 새로고침"
+            disabled={releasingKey != null}
+            label="새로고침"
+            onPress={refresh}
+            size="compact"
+            variant="secondary"
+          />
+        )}
+        style={styles.header}
+        subtitle="실제 판단 순서와 실행·스킵 결과를 시간순으로 확인합니다."
+        title="판단 이력"
+      />
+      <NestableScrollContainer contentContainerStyle={styles.container} style={styles.scroller}>
+        {showConvergenceSection ? (
+          <SectionCard
+            accessibilityLabel="자동화 결과 확인 상태"
+            right={convergenceLoading
+              ? <ActivityIndicator accessibilityLabel="결과 확인 상태 불러오는 중" color={theme.colors.primary} size="small" />
+              : undefined}
+            title="중복 실행 방지 상태"
+          >
+            {convergenceError ? <Text accessibilityRole="alert" style={styles.error}>{convergenceError}</Text> : null}
+            {convergence?.battleGate ? (
+              <>
+                <View style={styles.gateBlock}>
+                  <Text style={styles.gateTitle}>전투 관문 대기</Text>
+                  <Text style={[styles.convergenceMessage, styles.gateDetail]}>{convergence.battleGate.reason}</Text>
+                  <MetaRow label="영향" labelStyle={styles.gateDetail} value={convergence.battleGate.impactScope} valueStyle={styles.metaStrong} />
+                  <Text style={[styles.releaseCondition, styles.gateDetail]}>{convergence.battleGate.releaseCondition}</Text>
+                </View>
+                <Text style={styles.nonBattleNotice}>다른 비전투 자동화는 계속 진행됩니다.</Text>
+              </>
+            ) : null}
+            {convergence?.items.map((item) => (
+              <View key={item.attemptId} style={styles.convergenceBlock}>
+                <View style={styles.convergenceTopRow}>
+                  <Text style={styles.convergenceTitle}>{convergenceActionLabel(item.actionKind)}</Text>
+                  <Text style={styles.convergenceBadge}>{convergenceResultLabel(item.result)}</Text>
+                </View>
+                <MetaRow label="영향" value={item.impactScope} valueStyle={styles.metaStrong} />
+                {item.result === 'PENDING' ? (
+                  <MetaRow label="관측" value={`${item.successfulObservationCount}/5`} valueStyle={styles.observationValue} />
+                ) : null}
+                <Text style={styles.convergenceMessage}>{item.reasonMessage}</Text>
+                <Text style={styles.releaseCondition}>{item.releaseCondition}</Text>
+                {item.nextProbeAt ? (
+                  <MetaRow label="다음 확인" value={formatCompactTimestamp(item.nextProbeAt)} valueStyle={styles.nextValue} />
+                ) : null}
+                <DiagnosticDisclosure evidenceCaseId={item.evidenceCaseId} reasonCode={item.reasonCode} />
+                {item.canAllowFreshDecision && allowFreshDecision ? (
+                  <PrimaryButton
+                    accessibilityLabel={`${convergenceActionLabel(item.actionKind)} 새 행동 판단 허용`}
+                    disabled={releasingKey != null}
+                    label={releasingKey === `remote:${item.attemptId}` ? '처리 중' : '새 행동 판단 허용'}
+                    onPress={() => {
+                      const action = convergenceActionLabel(item.actionKind);
+                      const name = entryName?.(item.entryId);
+                      const target = cycles.flatMap((cycle) => cycle.events).find((event) =>
+                        event.entryId === item.entryId && event.targetKey === item.scopeKey && event.targetName)?.targetName;
+                      const scope = [target, item.impactScope || item.scopeKey].filter(Boolean).join(' · ');
+                      confirmRelease(item.attemptId, 'remote', name ? `${name} · ${action}` : action, scope,
+                        '최신 HOF 화면에서 이전 행동의 반영 여부와 대상이 지금 실행 가능한지 확인하세요.');
+                    }}
+                    size="compact"
+                    style={styles.releaseButton}
+                    variant="secondary"
+                  />
+                ) : null}
+              </View>
+            ))}
+            {convergence?.localResults?.map((item) => (
+              <View key={`local:${item.actionId}`} style={styles.convergenceBlock}>
+                <View style={styles.convergenceTopRow}>
+                  <Text style={styles.convergenceTitle}>{actionLabel(item.actionKind)}</Text>
+                  <Text style={styles.convergenceBadge}>{item.status === 'RESULT_HELD' ? '후처리 보류' : '후처리 재시도'}</Text>
+                </View>
+                {item.entryDisplayName ? <MetaRow label="항목" value={item.entryDisplayName} /> : null}
+                {item.remoteResult === 'APPLIED' ? <Text style={styles.observation}>원격 적용 확인</Text> : null}
+                <MetaRow label="영향" value={item.impactScope} valueStyle={styles.metaStrong} />
+                <Text style={styles.convergenceMessage}>{item.reasonMessage}</Text>
+                <Text style={styles.releaseCondition}>{item.releaseCondition}</Text>
+                {item.nextAttemptAt ? (
+                  <MetaRow label="다음 후처리" value={formatCompactTimestamp(item.nextAttemptAt)} valueStyle={styles.nextValue} />
+                ) : null}
+                <DiagnosticDisclosure evidenceCaseId={item.evidenceCaseId} reasonCode={item.reasonCode} />
+                {item.canAllowFreshDecision && allowLocalFreshDecision ? (
+                  <PrimaryButton
+                    accessibilityLabel={`${actionLabel(item.actionKind)} 후처리 보류 새 행동 판단 허용`}
+                    disabled={releasingKey != null}
+                    label={releasingKey === `local:${item.actionId}` ? '처리 중' : '새 행동 판단 허용'}
+                    onPress={() => {
+                      const action = actionLabel(item.actionKind);
+                      const name = item.entryDisplayName ?? entryName?.(item.entryId);
+                      confirmRelease(item.actionId, 'local', name ? `${name} · ${action}` : action,
+                        item.impactScope, '최신 HOF 화면에서 이미 반영된 결과를 확인하고 같은 행동을 다시 해도 안전한지 확인하세요.');
+                    }}
+                    size="compact"
+                    style={styles.releaseButton}
+                    variant="secondary"
+                  />
+                ) : null}
+              </View>
+            ))}
+          </SectionCard>
+        ) : null}
+
+        {error ? (
+          <View style={styles.errorBlock}>
+            <Text accessibilityRole="alert" style={styles.error}>{error}</Text>
+            <PrimaryButton
+              label="다시 시도"
+              onPress={() => { void fetchPage(); }}
+              size="compact"
+              variant="secondary"
+            />
           </View>
-        </View>)}
-      </View>;
-    })}
-    {loading ? <ActivityIndicator accessibilityLabel="자동화 기록 불러오는 중" color={theme.colors.accentGreen} /> : null}
-    {nextCursor != null && !loading ? <Pressable accessibilityLabel="자동화 기록 더 보기" accessibilityRole="button" onPress={() => { void fetchPage(nextCursor); }} style={styles.more}><Text style={styles.moreText}>더 보기</Text></Pressable> : null}
-  </NestableScrollContainer></View>;
+        ) : null}
+        {!loading && cycles.length === 0 && !error ? <Text style={styles.empty}>아직 자동화 기록이 없습니다.</Text> : null}
+        <Text style={styles.guideText}>1번부터 확인해 가능한 항목을 실행하고, 불가능한 항목은 스킵합니다. 실행이 끝나거나 끝까지 실행할 항목이 없으면 1번부터 반복합니다.</Text>
+
+        {latestEvent ? (
+          <SectionCard
+            accessibilityLabel="최근 항목 판단"
+            style={styles.statusSummary}
+            title={statusSummaryLabel(latestEvent.kind)}
+          >
+            <Text style={styles.statusTitle}>
+              {latestEvent.entryDisplayName ?? (latestEvent.type ? AUTOMATION_TYPE_METADATA[latestEvent.type].label : '시스템')}
+              {latestEvent.actionKind ? ` · ${actionLabel(latestEvent.actionKind, latestEvent.type)}` : ''}
+            </Text>
+            {latestEvent.targetName || latestEvent.targetKey ? (
+              <MetaRow label="대상" value={latestEvent.targetName ?? latestEvent.targetKey ?? ''} valueStyle={styles.targetValue} />
+            ) : null}
+            <Text style={styles.statusMessage}>{displayMessage(latestEvent)}</Text>
+            <MetaRow label="현재 판단" value={diagnosticSummary(latestEvent)} valueStyle={styles.statusDiagnosticValue} />
+            <TypedWaitDiagnostic event={latestEvent} />
+            {latestEvent.nextRunAt ? (
+              <MetaRow label={nextRunLabel(latestEvent)} value={formatCompactTimestamp(latestEvent.nextRunAt)} valueStyle={styles.nextValue} />
+            ) : null}
+          </SectionCard>
+        ) : null}
+
+        {cycles.map((cycle) => {
+          const steps = historySteps(cycle);
+          return (
+            <SectionCard key={cycle.id} style={styles.cycle}>
+              <View style={styles.cycleHeader}>
+                <View style={styles.cycleHeaderCopy}>
+                  <Text style={styles.time}>{formatCompactTimestamp(cycle.startedAt)}</Text>
+                  <Text style={styles.cycleMeta}>판단 과정 {cycle.topLevelStepCount ?? steps.length}단계</Text>
+                </View>
+                <Text style={[styles.resultBadge, cycle.result === 'FATAL' && styles.resultBadgeDanger]}>
+                  {resultLabel(cycle.result)}
+                </Text>
+              </View>
+              {steps.map((step) => (
+                <Fragment key={`step-${step.sequence}-${step.event.id}`}>
+                  <CardDivider />
+                  <View style={styles.event}>
+                    <Text style={styles.sequence}>{step.sequence}</Text>
+                    <View style={styles.eventCopy}>
+                      <HistoryEventContent event={step.event} />
+                      {step.executionEvents.length > 0 ? (
+                        <View
+                          accessibilityLabel={`${step.event.entryDisplayName ?? (step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화')} 사이클 실행 단계`}
+                          style={styles.executionGroup}
+                        >
+                          <Text style={styles.executionHeading}>
+                            {step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화'} 사이클 · 실행
+                          </Text>
+                          {step.executionEvents.map((event, index) => (
+                            <Fragment key={event.id}>
+                              {index > 0 ? <CardDivider /> : null}
+                              <View style={styles.executionEvent}>
+                                <HistoryEventContent event={event} />
+                              </View>
+                            </Fragment>
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                </Fragment>
+              ))}
+            </SectionCard>
+          );
+        })}
+
+        {loading ? <ActivityIndicator accessibilityLabel="자동화 기록 불러오는 중" color={theme.colors.primary} /> : null}
+        {nextCursor != null && !loading ? (
+          <PrimaryButton
+            accessibilityLabel="자동화 기록 더 보기"
+            label="더 보기"
+            onPress={() => { void fetchPage(nextCursor); }}
+            size="compact"
+            variant="secondary"
+          />
+        ) : null}
+      </NestableScrollContainer>
+    </View>
+  );
 }
+
+function MetaRow({
+  label,
+  labelStyle,
+  value,
+  valueStyle,
+}: {
+  label: string;
+  labelStyle?: StyleProp<TextStyle>;
+  value: string;
+  valueStyle?: StyleProp<TextStyle>;
+}) {
+  return (
+    <View style={styles.metaRow}>
+      <Text style={[styles.metaLabel, labelStyle]}>{label}</Text>
+      <Text style={[styles.metaValue, valueStyle]}>{value}</Text>
+    </View>
+  );
+}
+
+function DiagnosticDisclosure({
+  reasonCode,
+  evidenceCaseId,
+}: {
+  reasonCode?: string | null;
+  evidenceCaseId?: string | null;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  if (!reasonCode && !evidenceCaseId) return null;
+
+  return (
+    <View style={styles.disclosureWrapper}>
+      <Pressable
+        accessibilityLabel={expanded ? '진단 정보 접기' : '진단 정보 보기'}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((current) => !current)}
+        style={({ pressed }) => [styles.disclosureToggle, pressed && styles.pressed]}
+      >
+        {expanded
+          ? <ChevronDown color={theme.colors.textMuted} size={14} />
+          : <ChevronRight color={theme.colors.textMuted} size={14} />}
+        <Text style={styles.disclosureToggleText}>{expanded ? '진단 정보 접기' : '진단 정보 보기'}</Text>
+      </Pressable>
+      {expanded ? (
+        <View style={styles.disclosureBody}>
+          {reasonCode ? <MetaRow label="이유 코드" value={reasonCode} valueStyle={styles.diagnosticCode} /> : null}
+          {evidenceCaseId ? <MetaRow label="증거" value={evidenceCaseId} valueStyle={styles.diagnosticCode} /> : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function HistoryEventContent({ event }: { event: AutomationHistoryEvent }) {
-  return <>
-    <Text style={styles.eventTitle}>{event.entryDisplayName ?? (event.type ? AUTOMATION_TYPE_METADATA[event.type].label : '시스템')} · {event.reasonCode === 'ACTION_PREPARATION_FAILED' && event.kind === 'ACTION_FAILED' ? '준비 실패' : kindLabel(event.kind)}</Text>
-    <Text style={styles.eventTime}>기록 시각  {new Date(event.occurredAt).toLocaleString('ko-KR')}</Text>
-    {event.targetName || event.targetKey ? <View style={styles.factGroup}><Text style={styles.fact}><Text style={styles.factLabel}>대상  </Text>{event.targetName ?? event.targetKey}</Text></View> : null}
-    {event.presetName || event.presetId || event.actionKind ? <View style={styles.details}>{event.actionKind ? <Text style={styles.detailChip}>동작 {actionLabel(event.actionKind, event.type)}</Text> : null}{event.presetName || event.presetId ? <Text style={styles.detailChip}>프리셋 {event.presetName ?? `저장된 프리셋 ${event.presetId}`}</Text> : null}</View> : null}
-    <Text style={styles.message}><Text style={styles.criteria}>{messageLabel(event.kind)}  </Text>{displayMessage(event)}</Text>
-    <Text style={styles.diagnostic}>판단 내용  {diagnosticSummary(event)}</Text>
-    <TypedWaitDiagnostic event={event} />
-    {event.nextRunAt ? <Text style={styles.next}>{nextRunLabel(event)} {new Date(event.nextRunAt).toLocaleString('ko-KR')}</Text> : null}
-  </>;
+  return (
+    <View style={styles.eventContent}>
+      <View style={styles.eventTopRow}>
+        <Text style={styles.eventTitle}>
+          {event.entryDisplayName ?? (event.type ? AUTOMATION_TYPE_METADATA[event.type].label : '시스템')} · {event.reasonCode === 'ACTION_PREPARATION_FAILED' && event.kind === 'ACTION_FAILED' ? '준비 실패' : kindLabel(event.kind)}
+        </Text>
+        <Text style={styles.eventTime}>{formatCompactTimestamp(event.occurredAt)}</Text>
+      </View>
+      {event.targetName || event.targetKey ? (
+        <MetaRow label="대상" value={event.targetName ?? event.targetKey ?? ''} valueStyle={styles.metaStrong} />
+      ) : null}
+      {event.presetName || event.presetId || event.actionKind ? (
+        <View style={styles.details}>
+          {event.actionKind ? <Text style={styles.detailChip}>동작 {actionLabel(event.actionKind, event.type)}</Text> : null}
+          {event.presetName || event.presetId ? <Text style={styles.detailChip}>프리셋 {event.presetName ?? `저장된 프리셋 ${event.presetId}`}</Text> : null}
+        </View>
+      ) : null}
+      <MetaRow label={messageLabel(event.kind)} value={displayMessage(event)} />
+      <MetaRow label="판단 내용" value={diagnosticSummary(event)} />
+      <TypedWaitDiagnostic event={event} />
+      {event.nextRunAt ? (
+        <MetaRow label={nextRunLabel(event)} value={formatCompactTimestamp(event.nextRunAt)} valueStyle={styles.nextValue} />
+      ) : null}
+      <DiagnosticDisclosure reasonCode={event.reasonCode} />
+    </View>
+  );
 }
+
 function historySteps(cycle: AutomationHistoryCycle): AutomationHistoryStep[] {
   if (cycle.steps) return cycle.steps;
   const selectedIndex = cycle.events.findIndex((event) => event.kind === 'SELECTED'
@@ -281,13 +476,20 @@ function nextRunLabel(event: AutomationHistoryEvent) { return event.entryId == n
 function TypedWaitDiagnostic({ event }: { event: AutomationHistoryEvent }) {
   if (!event.diagnosticKind) return null;
   const isAlert = RAID_ALERT_DIAGNOSTICS.has(event.diagnosticKind);
-  return <View accessible={isAlert || undefined} accessibilityRole={isAlert ? 'alert' : undefined} accessibilityLiveRegion={isAlert ? 'assertive' : undefined} style={styles.typedDiagnostic}>
-    <Text style={styles.typedDiagnosticTitle}>구분  {diagnosticKindLabel(event.diagnosticKind)}</Text>
-    {event.cooldownSource ? <Text style={styles.diagnostic}>출처  {cooldownSourceLabel(event.cooldownSource)}</Text> : null}
-    {event.impactScope ? <Text style={styles.scope}>영향  {impactScopeLabel(event.impactScope)}</Text> : null}
-    {event.releaseCondition ? <Text style={styles.releaseCondition}>해제  {event.releaseCondition}</Text> : null}
-    {event.impactScope === 'RAID_ONLY' ? <Text style={styles.nonBattleNotice}>다른 자동화는 계속 진행됩니다.</Text> : null}
-  </View>;
+  return (
+    <View
+      accessible={isAlert || undefined}
+      accessibilityRole={isAlert ? 'alert' : undefined}
+      accessibilityLiveRegion={isAlert ? 'assertive' : undefined}
+      style={styles.typedDiagnostic}
+    >
+      <MetaRow label="구분" value={diagnosticKindLabel(event.diagnosticKind)} valueStyle={styles.typedDiagnosticTitle} />
+      {event.cooldownSource ? <MetaRow label="출처" value={cooldownSourceLabel(event.cooldownSource)} /> : null}
+      {event.impactScope ? <MetaRow label="영향" value={impactScopeLabel(event.impactScope)} valueStyle={styles.metaStrong} /> : null}
+      {event.releaseCondition ? <MetaRow label="해제" value={event.releaseCondition} /> : null}
+      {event.impactScope === 'RAID_ONLY' ? <Text style={styles.nonBattleNotice}>다른 자동화는 계속 진행됩니다.</Text> : null}
+    </View>
+  );
 }
 const RAID_ALERT_DIAGNOSTICS = new Set<NonNullable<AutomationHistoryEvent['diagnosticKind']>>([
   'RAID_COOLDOWN_OBSERVATION_HELD',
@@ -365,10 +567,315 @@ function reasonLabel(value: string) {
   if (value === 'ACTION_FAILED') return '실행 중 오류가 발생해 자동 재시도 대상으로 전환됨';
   return '해당 시점의 자동화 판단 결과';
 }
-function convergenceActionLabel(value: AutomationConvergenceActionKind) {
-  return ({ QUEST_ACCEPT: '퀘스트 수락', QUEST_CLAIM: '퀘스트 보상', QUEST_BATTLE: '퀘스트 전투', HOME_ACCEPT: '자택 퀘스트 수락', HOME_CLAIM: '자택 퀘스트 완료', MAP_BATTLE: '전투 맵 실행', ADVENTURE_BATTLE: '모험 맵 전투', UNION_BATTLE: '유니온 전투', FISHING_START: '낚시 시작', FISHING_CATCH: '낚기', FISHING_OBSTRUCTION_BATTLE: '낚시 방해 전투', RAID_RESET: '레이드 리셋', RAID_REGISTER: '레이드 등록', RAID_START: '레이드 시작', RAID_REWARD: '레이드 보상', RAID_REFRESH: '레이드 상태 갱신', RAID_BATTLE: '레이드 전투', RAID_CYCLE_ABORT: '레이드 사이클 종료' } as const)[value];
-}
 function convergenceResultLabel(value: AutomationConvergenceStatus['items'][number]['result']) {
   return value === 'PENDING' ? '결과 확인 중' : value === 'HELD' ? '보류된 결과' : value === 'RESULT_UNOBSERVED' ? '결과 미관측' : '확인 완료';
 }
-const styles = StyleSheet.create({ scroller: { flex: 1 }, container: { gap: theme.spacing.md, padding: theme.spacing.lg, paddingBottom: theme.spacing.xl }, header: { paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.sm, alignItems: 'center', backgroundColor: theme.colors.background, flexDirection: 'row', gap: theme.spacing.xs }, back: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44, minHeight: theme.control.touch, minWidth: theme.control.touch, }, title: { color: theme.colors.text, fontSize: theme.fontSize.title, fontWeight: '900' }, subtitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline }, convergenceSection: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.spacing.md }, convergenceHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, convergenceEyebrow: { color: theme.colors.accentBlue, fontSize: theme.fontSize.small, fontWeight: '900' }, convergenceHeading: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900', marginTop: theme.spacing.hairline }, refreshButton: { alignItems: 'center', borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, justifyContent: 'center', paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch, }, refreshText: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' }, gateCard: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.danger, borderRadius: theme.radius.md, borderWidth: 1, padding: theme.spacing.sm }, gateTitle: { color: theme.colors.danger, fontSize: theme.fontSize.body, fontWeight: '900' }, convergenceCard: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, padding: theme.spacing.sm }, convergenceResult: { color: theme.colors.accentBlue, fontSize: theme.fontSize.small, fontWeight: '900' }, convergenceTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900', marginTop: theme.spacing.hairline }, convergenceMessage: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.xs }, scope: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '700', marginTop: theme.spacing.xs }, observation: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, fontWeight: '900', marginTop: theme.spacing.xs }, releaseCondition: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline }, nonBattleNotice: { color: theme.colors.accentGreen, fontSize: theme.fontSize.small, fontWeight: '800', marginTop: theme.spacing.xs }, releaseButton: { alignItems: 'center', borderColor: theme.colors.accentBlue, borderRadius: theme.radius.md, borderWidth: 1, marginTop: theme.spacing.xs, minHeight: theme.control.touch, justifyContent: 'center', minWidth: theme.control.touch, }, releaseButtonText: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, fontWeight: '900' }, convergenceEmpty: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, paddingVertical: theme.spacing.xs, textAlign: 'center' }, statusSummary: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.accentBlue, borderRadius: theme.radius.md, borderWidth: 1, padding: theme.spacing.md }, statusEyebrow: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, fontWeight: '900' }, statusTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900', marginTop: theme.spacing.xs }, statusMessage: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.xs }, statusDiagnostic: { color: theme.colors.accentBlue, fontSize: theme.fontSize.small, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.xs }, typedDiagnostic: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.md, marginTop: theme.spacing.xs, padding: theme.spacing.xs }, typedDiagnosticTitle: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, fontWeight: '900' }, cycle: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.spacing.md }, cycleHeader: { alignItems: 'flex-start', flexDirection: 'row', justifyContent: 'space-between' }, time: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' }, cycleMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline }, result: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' }, event: { alignItems: 'flex-start', borderTopColor: theme.colors.border, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: theme.spacing.xs, paddingTop: theme.spacing.xs }, sequence: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, width: 18 }, eventCopy: { flex: 1 }, eventTitle: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' }, eventTime: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline }, target: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800', marginTop: theme.spacing.xs }, factGroup: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.hairline, marginTop: theme.spacing.xs, padding: theme.spacing.xs }, fact: { color: theme.colors.text, fontSize: theme.fontSize.caption }, factLabel: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, fontWeight: '700' }, details: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs, marginTop: theme.spacing.xs }, detailChip: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, color: theme.colors.text, fontSize: theme.fontSize.caption, paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.hairline }, criteria: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '700' }, message: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.xs }, diagnostic: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline }, executionGroup: { borderLeftColor: theme.colors.accentGreen, borderLeftWidth: 2, gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingLeft: theme.spacing.sm }, executionHeading: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900' }, executionEvent: { borderTopColor: theme.colors.border, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: theme.spacing.xs }, next: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline }, empty: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, padding: theme.spacing.xl, textAlign: 'center' }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger }, link: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: '800' }, more: { alignItems: 'center', borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, minHeight: 46, justifyContent: 'center', minWidth: theme.control.touch, }, moreText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' } });
+
+const styles = StyleSheet.create({
+  scroller: { flex: 1 },
+  header: {
+    backgroundColor: theme.colors.background,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.spacing.sm,
+  },
+  container: {
+    gap: theme.layout.sectionGap,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingBottom: theme.spacing.xl,
+  },
+  guideText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  gateBlock: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: theme.radius.sm,
+    gap: theme.spacing.xs,
+    padding: theme.layout.cardPadding,
+  },
+  gateTitle: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  gateDetail: {
+    color: theme.colors.text,
+  },
+  convergenceBlock: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
+    gap: theme.spacing.xs,
+    padding: theme.layout.cardPadding,
+  },
+  convergenceTopRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+  },
+  convergenceBadge: {
+    backgroundColor: theme.colors.infoSoft,
+    borderRadius: theme.radius.pill,
+    color: theme.colors.info,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    overflow: 'hidden',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+  },
+  convergenceTitle: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  convergenceMessage: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  observation: {
+    color: theme.colors.info,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  observationValue: {
+    color: theme.colors.info,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  releaseCondition: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  nonBattleNotice: {
+    color: theme.colors.success,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  releaseButton: { marginTop: theme.spacing.xs },
+  statusSummary: {
+    borderColor: theme.colors.primaryBorder,
+  },
+  statusTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  statusMessage: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  statusDiagnosticValue: {
+    color: theme.colors.info,
+    fontWeight: theme.fontWeight.medium,
+  },
+  targetValue: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  typedDiagnostic: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
+    gap: theme.spacing.xs,
+    padding: theme.spacing.md,
+  },
+  typedDiagnosticTitle: {
+    color: theme.colors.info,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  cycle: { gap: theme.spacing.sm },
+  cycleHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+  },
+  cycleHeaderCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  time: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  cycleMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  resultBadge: {
+    backgroundColor: theme.colors.successSoft,
+    borderRadius: theme.radius.pill,
+    color: theme.colors.success,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    overflow: 'hidden',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+  },
+  resultBadgeDanger: {
+    backgroundColor: theme.colors.dangerSoft,
+    color: theme.colors.danger,
+  },
+  event: {
+    alignItems: 'flex-start',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+  },
+  sequence: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+    width: 18,
+  },
+  eventCopy: { flex: 1, minWidth: 0, gap: theme.spacing.sm },
+  eventContent: { gap: theme.spacing.xs },
+  eventTopRow: {
+    alignItems: 'baseline',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+  },
+  eventTitle: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  eventTime: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 0,
+  },
+  metaRow: {
+    alignItems: 'flex-start',
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+  },
+  metaLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    width: 64,
+    flexShrink: 0,
+  },
+  metaValue: {
+    color: theme.colors.textSecondary,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  metaStrong: {
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.medium,
+  },
+  nextValue: {
+    color: theme.colors.info,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  details: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.xs,
+  },
+  detailChip: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.pill,
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    overflow: 'hidden',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+  },
+  disclosureWrapper: { gap: theme.spacing.xs },
+  disclosureToggle: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  disclosureToggleText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  disclosureBody: {
+    backgroundColor: theme.colors.header,
+    borderRadius: theme.radius.sm,
+    gap: theme.spacing.xs,
+    padding: theme.spacing.md,
+  },
+  diagnosticCode: {
+    color: theme.colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  executionGroup: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
+    gap: theme.spacing.sm,
+    padding: theme.spacing.md,
+  },
+  executionHeading: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  executionEvent: { gap: theme.spacing.xs },
+  empty: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    color: theme.colors.textMuted,
+    padding: theme.spacing.xl,
+    textAlign: 'center',
+  },
+  errorBlock: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: theme.radius.md,
+    gap: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
+  },
+  error: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.danger,
+  },
+  pressed: { opacity: 0.78 },
+});

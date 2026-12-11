@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AppModal } from '../../../components/AppModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import { theme } from '../../../styles/theme';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
 import type {
@@ -84,7 +86,7 @@ function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'c
   const action = <ActionButton label={title} disabled={!baseCard || !materialCard || sameCard || !validQuantity || optionsLoading || !town.canSubmit} onPress={() => baseCard && materialCard && validQuantity && void town.submit({ baseCandidateId: baseCard.id, materialCandidateId: materialCard.id, quantity }).catch(() => undefined)} />;
   const feedback = <>{data.result ?? town.result ? <TownActionResult result={(data.result ?? town.result)!} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</>;
   const optionState = <>{optionsLoading ? <Text accessibilityLiveRegion="polite" style={styles.muted}>{materialLabel} 후보를 불러오는 중...</Text> : null}{optionsError ? <><Text accessibilityRole="alert" style={styles.error}>{optionsError}</Text>{baseCard ? <ActionButton label={`${materialLabel} 다시 불러오기`} disabled={optionsLoading} onPress={() => loadOptions(baseCard.id)} /> : null}</> : null}{baseCard && !optionsLoading && options && options.materialCards.length === 0 ? <Text style={styles.muted}>{materialLabel} 후보가 없습니다.</Text> : null}</>;
-  const upgradeActionBar = <View style={styles.pairActionBar} testID="card-upgrade-controls">
+  const upgradeActionBar = <View style={styles.pairActionBar}>
     {optionState}
     <QuantityInput label={`${title} 수량`} value={quantityText} onChange={setQuantityText} min={data.minQuantity} max={selectedMaxQuantity} valid={validQuantity} />
     <MaterialSelectField disabled={!baseCard || optionsLoading || !!optionsError || materialCards.length === 0} label={materialLabel} open={materialPickerOpen} placeholder={!baseCard ? '베이스 카드를 먼저 선택하세요.' : optionsLoading ? `${materialLabel} 후보를 불러오는 중...` : materialCards.length === 0 ? `선택 가능한 ${materialLabel}가 없습니다.` : `${materialLabel}를 선택하세요.`} selected={materialCard} onOpen={() => setMaterialPickerOpen(true)} />
@@ -92,7 +94,7 @@ function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'c
     {action}
     {feedback}
   </View>;
-  const changeActionBar = <View style={styles.pairActionBar} testID="card-change-controls">
+  const changeActionBar = <View style={styles.pairActionBar}>
     {optionState}
     <QuantityInput label={`${title} 수량`} value={quantityText} onChange={setQuantityText} min={data.minQuantity} max={selectedMaxQuantity} valid={validQuantity} />
     <MaterialSelectField disabled={!baseCard || optionsLoading || !!optionsError || materialCards.length === 0} label={materialLabel} open={materialPickerOpen} placeholder={!baseCard ? '베이스 카드를 먼저 선택하세요.' : optionsLoading ? `${materialLabel} 후보를 불러오는 중...` : materialCards.length === 0 ? `선택 가능한 ${materialLabel}가 없습니다.` : `${materialLabel}를 선택하세요.`} selected={materialCard} onOpen={() => setMaterialPickerOpen(true)} />
@@ -105,7 +107,7 @@ function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'c
     footer={null} />;
   return <>
     <View style={styles.container}>
-      <View style={styles.listArea} testID={mode === 'upgrade' ? 'card-upgrade-list' : 'card-change-list'}>{list}</View>
+      <View style={styles.listArea}>{list}</View>
       {mode === 'upgrade' ? upgradeActionBar : changeActionBar}
     </View>
     {materialPickerOpen ? <SearchableMaterialSelect cards={materialCards} label={materialLabel} selectedId={materialCard?.id ?? null} onClose={() => setMaterialPickerOpen(false)} onSelect={(candidateId) => { setSelected([base, candidateId ? `material:${candidateId}` : null].filter((id): id is string => id != null)); setMaterialPickerOpen(false); }} /> : null}
@@ -123,11 +125,11 @@ function SellPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   const lines = selected.flatMap((id) => { const card = data.cards.find((it) => it.id === id); if (!card) return []; const quantity = Number(quantities[id] ?? '1'); const valid = /^\d+$/.test(quantities[id] ?? '1') && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= (card.maxQuantity ?? card.owned ?? 0); return [{ card, quantity, valid }]; });
   const expected = lines.reduce((sum, it) => sum + (it.valid ? (it.card.blankCardValue ?? 0) * it.quantity : 0), 0);
   return <View style={styles.container}>
-    <View style={styles.listArea} testID="card-sell-list"><TownItemList rows={visibleCards.map((card) => row(card))} emptyMessage={query.trim() ? '검색 결과가 없습니다.' : undefined} selectedIds={selected} selectionMode="multiple" onSelectionChange={(ids) => { setSelected(ids); setQuantities((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, current[id] ?? '1'])) })); }}
+    <View style={styles.listArea}><TownItemList rows={visibleCards.map((card) => row(card))} emptyMessage={query.trim() ? '검색 결과가 없습니다.' : undefined} selectedIds={selected} selectionMode="multiple" onSelectionChange={(ids) => { setSelected(ids); setQuantities((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, current[id] ?? '1'])) })); }}
       header={<View style={styles.section}><CardSearch label="판매 카드 검색" value={query} onChange={setQuery} /><Text style={styles.muted}>판매 대가는 Funds가 아니라 Blank Card입니다. 판매할 카드만 직접 선택하세요.</Text></View>}
       renderSelectedFooter={(selectedRow) => { const line = lines.find(({ card }) => card.id === selectedRow.id); return line ? <QuantityInput inputAccessibilityLabel={`${line.card.label} 판매 수량`} label="판매 수량" value={quantities[line.card.id] ?? '1'} onChange={(value) => setQuantities((current) => ({ ...current, [line.card.id]: value }))} min={1} max={line.card.maxQuantity ?? line.card.owned ?? 0} valid={line.valid} /> : null; }}
       footer={data.result ?? town.result ? <View style={styles.section}><TownActionResult result={(data.result ?? town.result)!} /></View> : null} /></View>
-    <View style={styles.sellActionBar} testID="card-sell-action-bar"><Text style={styles.total}>예상 Blank Card +{expected.toLocaleString()}장</Text>{lines.some(({ card }) => card.blankCardValue == null) ? <Text accessibilityRole="alert" style={styles.error}>일부 카드의 교환량을 확인하지 못해 예상 합계가 실제와 다를 수 있습니다.</Text> : null}{data.blankCardsOwned != null ? <Text style={styles.muted}>현재 보유 {data.blankCardsOwned.toLocaleString()}장</Text> : null}<ActionButton label="선택 카드 판매" disabled={!lines.length || lines.some((it) => !it.valid) || !town.canSubmit} onPress={() => void town.submit({ cards: lines.map(({ card, quantity }) => ({ candidateId: card.id, quantity })) }).catch(() => undefined)} />{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>
+    <View style={styles.sellActionBar}><Text style={styles.total}>예상 Blank Card +{expected.toLocaleString()}장</Text>{lines.some(({ card }) => card.blankCardValue == null) ? <Text accessibilityRole="alert" style={styles.error}>일부 카드의 교환량을 확인하지 못해 예상 합계가 실제와 다를 수 있습니다.</Text> : null}{data.blankCardsOwned != null ? <Text style={styles.muted}>현재 보유 {data.blankCardsOwned.toLocaleString()}장</Text> : null}<ActionButton label="선택 카드 판매" disabled={!lines.length || lines.some((it) => !it.valid) || !town.canSubmit} onPress={() => void town.submit({ cards: lines.map(({ card, quantity }) => ({ candidateId: card.id, quantity })) }).catch(() => undefined)} />{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>
   </View>;
 }
 
@@ -176,27 +178,84 @@ function MaterialSelectField({ disabled, label, open, placeholder, selected, onO
 function SearchableMaterialSelect({ cards, label, selectedId, onClose, onSelect }: { cards: CardItemResponse[]; label: string; selectedId: string | null; onClose: () => void; onSelect: (candidateId: string) => void }) {
   const [query, setQuery] = useState('');
   const visibleCards = useMemo(() => filterCards(cards, query).filter((card) => card.selectable), [cards, query]);
-  return <Modal animationType="slide" onRequestClose={onClose} presentationStyle="overFullScreen" transparent visible>
-    <View accessibilityViewIsModal style={styles.modalRoot}>
-      <Pressable accessibilityLabel={`${label} 선택 배경 닫기`} accessibilityRole="button" onPress={onClose} style={styles.modalBackdrop} />
-      <View style={styles.modalSheet}>
-        <View style={styles.modalHeader}><Text style={styles.modalTitle}>{label} 선택</Text><Pressable accessibilityLabel={`${label} 선택 닫기`} accessibilityRole="button" onPress={onClose} style={styles.modalClose}><Text style={styles.modalCloseText}>닫기</Text></Pressable></View>
-        <TextInput accessibilityLabel={`${label} 검색`} autoFocus value={query} onChangeText={setQuery} placeholder="카드명·등급 검색" placeholderTextColor={theme.colors.textMuted} style={styles.input} />
-        <FlatList accessibilityRole="radiogroup" data={visibleCards} keyboardShouldPersistTaps="handled" keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.muted}>검색 결과가 없습니다.</Text>} contentContainerStyle={styles.modalList} renderItem={({ item }) => {
+  return (
+    <AppModal
+      visible
+      onClose={onClose}
+      presentation="sheet"
+      title={`${label} 선택`}
+      cardStyle={styles.modalSheet}
+      footer={<PrimaryButton label="닫기" accessibilityLabel={`${label} 선택 닫기`} variant="secondary" size="compact" onPress={onClose} />}
+    >
+      <TextInput accessibilityLabel={`${label} 검색`} autoFocus value={query} onChangeText={setQuery} placeholder="카드명·등급 검색" placeholderTextColor={theme.colors.textMuted} style={styles.input} />
+      <FlatList
+        accessibilityRole="radiogroup"
+        data={visibleCards}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={(item) => item.id}
+        ListEmptyComponent={<Text style={styles.muted}>검색 결과가 없습니다.</Text>}
+        contentContainerStyle={styles.modalList}
+        style={styles.modalScroll}
+        renderItem={({ item }) => {
           const checked = item.id === selectedId;
-          return <Pressable accessibilityLabel={`${label} ${item.label} 선택`} accessibilityRole="radio" accessibilityState={{ checked }} onPress={() => onSelect(item.id)} style={[styles.modalOption, checked && styles.modalOptionSelected]}>
-            <View style={styles.modalOptionText}><Text style={styles.modalOptionLabel}>{item.label}</Text><Text style={styles.modalOptionDetail}>{[item.rarity, ...item.restrictions, item.detail, item.owned != null ? `보유 ${item.owned.toLocaleString()}장` : null, item.cost != null ? `${item.cost.toLocaleString()} Funds` : null].filter(Boolean).join(' · ')}</Text></View>
-            {checked ? <Text style={styles.selectedMark}>✓</Text> : null}
-          </Pressable>;
-        }} />
-      </View>
-    </View>
-  </Modal>;
+          return (
+            <Pressable
+              accessibilityLabel={`${label} ${item.label} 선택`}
+              accessibilityRole="radio"
+              accessibilityState={{ checked }}
+              onPress={() => onSelect(item.id)}
+              style={[styles.modalOption, checked && styles.modalOptionSelected]}
+            >
+              <View style={styles.modalOptionText}>
+                <Text style={[styles.modalOptionLabel, checked && styles.modalOptionLabelSelected]}>{item.label}</Text>
+                <Text style={styles.modalOptionDetail}>{[item.rarity, ...item.restrictions, item.detail, item.owned != null ? `보유 ${item.owned.toLocaleString()}장` : null, item.cost != null ? `${item.cost.toLocaleString()} Funds` : null].filter(Boolean).join(' · ')}</Text>
+              </View>
+              {checked ? <Text style={styles.selectedMark}>✓</Text> : null}
+            </Pressable>
+          );
+        }}
+      />
+    </AppModal>
+  );
 }
 function QuantityInput({ label, inputAccessibilityLabel = label, value, onChange, min, max, valid }: { label: string; inputAccessibilityLabel?: string; value: string; onChange: (value: string) => void; min: number; max: number; valid: boolean }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={inputAccessibilityLabel} keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid]} />{!valid ? <Text style={styles.error}>{min}~{max.toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>; }
 function History({ lines }: { lines: string[] }) { const [open, setOpen] = useState(false); return <View><Pressable accessibilityLabel="최근 카드 결과 펼치기" accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}><Text style={styles.historyTitle}>최근 결과 {open ? '접기' : '펼치기'}</Text></Pressable>{open ? lines.slice(-30).map((line, index) => <Text key={`${line}-${index}`} style={styles.muted}>{line}</Text>) : null}</View>; }
-function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, retry }: { loading: boolean; error: string | null; retry: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.muted}>{loading ? '카드 정보를 불러오는 중...' : error ?? '카드 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void retry().catch(() => undefined)} /> : null}</View>; }
 function info(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 
-const styles = StyleSheet.create({ container: { flex: 1, gap: theme.spacing.md }, listArea: { flex: 1, minHeight: 0 }, sellActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.spacing.sm }, pairActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, marginTop: theme.spacing.md, padding: theme.spacing.sm }, section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md }, muted: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, owned: { color: theme.colors.text, fontSize: theme.fontSize.body }, total: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '900' }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger }, field: { gap: theme.spacing.xs }, materialField: { gap: theme.spacing.xs }, label: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, materialSelect: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, materialSelectText: { flex: 1, gap: theme.spacing.hairline }, materialValue: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, materialPlaceholder: { color: theme.colors.textMuted }, materialMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption }, chevron: { color: theme.colors.text, fontSize: theme.fontSize.section, marginLeft: theme.spacing.sm }, input: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, invalid: { borderColor: theme.colors.danger }, button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, padding: theme.spacing.md, minWidth: theme.control.touch, }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 }, pressed: { opacity: 0.75 }, historyTitle: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800', paddingVertical: theme.spacing.sm }, modalRoot: { flex: 1, justifyContent: 'flex-end' }, modalBackdrop: { backgroundColor: 'rgba(0, 0, 0, 0.6)', bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, minHeight: theme.control.touch, minWidth: theme.control.touch, }, modalSheet: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderTopLeftRadius: theme.radius.md, borderTopRightRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, maxHeight: '78%', padding: theme.spacing.md }, modalHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, modalTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, modalClose: { padding: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, }, modalCloseText: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800' }, modalList: { gap: theme.spacing.xs, paddingBottom: theme.spacing.md }, modalOption: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, padding: theme.spacing.sm, minWidth: theme.control.touch, }, modalOptionSelected: { borderColor: theme.colors.accentGreen }, modalOptionText: { flex: 1, gap: theme.spacing.hairline }, modalOptionLabel: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, modalOptionDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption }, selectedMark: { color: theme.colors.accentGreen, fontSize: theme.fontSize.section, fontWeight: '900', marginLeft: theme.spacing.sm } });
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: theme.spacing.md },
+  listArea: { flex: 1, minHeight: 0 },
+  sellActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
+  pairActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, marginTop: theme.spacing.md, padding: theme.layout.cardPadding },
+  section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md },
+  muted: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  owned: { color: theme.colors.text, fontSize: theme.fontSize.body },
+  total: { color: theme.colors.primary, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.bold, fontVariant: ['tabular-nums'] },
+  error: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.danger, fontWeight: theme.fontWeight.medium },
+  field: { gap: theme.spacing.xs },
+  materialField: { gap: theme.spacing.xs },
+  label: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
+  materialSelect: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  materialSelectText: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  materialValue: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  materialPlaceholder: { fontSize: theme.fontSize.body, color: theme.colors.textMuted },
+  materialMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontVariant: ['tabular-nums'] },
+  chevron: { color: theme.colors.textMuted, fontSize: theme.fontSize.section, marginLeft: theme.spacing.sm },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  invalid: { borderColor: theme.colors.danger },
+  disabled: { opacity: 0.48 },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  historyTitle: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.info, fontWeight: theme.fontWeight.medium, paddingVertical: theme.spacing.sm },
+  modalSheet: { maxHeight: '78%' },
+  modalScroll: { maxHeight: 280 },
+  modalList: { gap: theme.spacing.xs, paddingBottom: theme.spacing.md },
+  modalOption: { alignItems: 'center', borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, padding: theme.layout.cardPadding },
+  modalOptionSelected: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.primarySoft },
+  modalOptionText: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  modalOptionLabel: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  modalOptionLabelSelected: { color: theme.colors.primary },
+  modalOptionDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.regular },
+  selectedMark: { color: theme.colors.primary, fontSize: theme.fontSize.section, fontWeight: theme.fontWeight.semibold, marginLeft: theme.spacing.sm },
+});

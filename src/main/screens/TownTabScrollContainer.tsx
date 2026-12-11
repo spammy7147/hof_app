@@ -1,15 +1,14 @@
 import { useRef, useState } from 'react';
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 
-import { theme } from '../styles/theme';
 import { scrollFocusedInputIntoView } from '../components/keyboardAwareScroll';
-import { TownTabScreen } from './TownTabScreen';
-import type { TownApi } from '../features/town/api/townApi';
-import type { FishingBattleTarget } from '../types/api';
-import type { HofCharacter } from '../types/api';
-import type { ManualBattleResource } from '../features/battle/useBattleResource';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import type { TownMenuId } from '../domain/townMenus';
+import type { ManualBattleResource } from '../features/battle/useBattleResource';
+import type { TownApi } from '../features/town/api/townApi';
+import { theme } from '../styles/theme';
+import type { FishingBattleTarget, HofCharacter } from '../types/api';
+import { TownTabScreen } from './TownTabScreen';
 
 /** 마을 목록의 외부 ScrollView 위치를 상세 전환 동안 보존한다. */
 export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, onDetailOpenChange }: {
@@ -53,7 +52,7 @@ export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingB
         onRestoreListScroll={() => {
           scrollRef.current?.scrollTo({ animated: false, y: capturedListOffset.current });
         }}
-        renderContent={(content, virtualized) => virtualized ? (
+        renderContent={(content, virtualized) => (virtualized ? (
           <View accessibilityLabel="마을 가상 목록 화면" style={[styles.scroller, styles.virtualizedContainer]}>{content}</View>
         ) : (
           <ScrollView
@@ -76,7 +75,7 @@ export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingB
           >
             {content}
           </ScrollView>
-        )}
+        ))}
       />
     </View>
   );
@@ -84,12 +83,13 @@ export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingB
 
 const styles = {
   container: {
-    padding: theme.spacing.lg,
-    paddingBottom: theme.spacing.xl,
-    gap: theme.spacing.lg,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingBottom: theme.spacing.xxl,
+    gap: theme.layout.sectionGap,
   },
   virtualizedContainer: {
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: theme.layout.screenPadding,
     paddingTop: theme.spacing.sm,
     paddingBottom: theme.spacing.sm,
     gap: theme.spacing.sm,

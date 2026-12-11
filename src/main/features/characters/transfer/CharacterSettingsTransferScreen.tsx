@@ -17,6 +17,8 @@ import type {
 } from "../../../types/api";
 import { theme } from "../../../styles/theme";
 import { FixedBottomAction } from "../../../components/FixedBottomAction";
+import { ScreenHeader } from "../../../components/ScreenHeader";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { CharacterManagementHubResource } from "../../../domain/characterManagementHubModule";
 
 type Props = {
@@ -170,18 +172,12 @@ export function CharacterSettingsTransferScreen({
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={backLabel === "관리" ? "관리로 돌아가기" : "패턴으로 돌아가기"}
-          onPress={onBack}
-          style={styles.touch}
-        >
-          <Text style={styles.muted}>‹ {backLabel}</Text>
-        </Pressable>
-        <Text style={styles.title}>설정 가져오기</Text>
-        <View style={styles.touch} />
-      </View>
+      <ScreenHeader
+        backAccessibilityLabel={backLabel === "관리" ? "관리로 돌아가기" : "패턴으로 돌아가기"}
+        onBack={onBack}
+        style={styles.header}
+        title="설정 가져오기"
+      />
       <FlatList
         data={source ? [source] : sources}
         keyExtractor={(item) => String(item.id)}
@@ -195,38 +191,25 @@ export function CharacterSettingsTransferScreen({
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View style={styles.filters}>
-            <View style={styles.tabs} accessibilityRole="tablist">
-              {(["ACTIVE", "MISSING", "ARCHIVED"] as const).map((value) => (
-                <Pressable
-                  key={value}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: sourceTab === value, disabled: busy }}
-                  disabled={busy}
-                  onPress={() => {
-                    if (busy) return;
-                    setSourceTab(value);
-                    setSourceId(null);
-                    setSourceQuery("");
-                    setSelectedSlots([]);
-                    clearTransfer();
-                  }}
-                  style={[styles.tab, sourceTab === value && styles.tabActive]}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                      sourceTab === value && styles.tabTextActive,
-                    ]}
-                  >
-                    {value === "ACTIVE"
-                      ? "캐릭터"
-                      : value === "MISSING"
-                        ? "사라짐"
-                        : "보관함"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <SegmentedControl
+              containerRole="tablist"
+              disabled={busy}
+              itemRole="tab"
+              onChange={(value) => {
+                if (busy) return;
+                setSourceTab(value);
+                setSourceId(null);
+                setSourceQuery("");
+                setSelectedSlots([]);
+                clearTransfer();
+              }}
+              options={[
+                { value: "ACTIVE", label: "캐릭터" },
+                { value: "MISSING", label: "사라짐" },
+                { value: "ARCHIVED", label: "보관함" },
+              ]}
+              value={sourceTab}
+            />
             <TextInput
               accessibilityLabel="원본 캐릭터 검색"
               value={sourceQuery}
@@ -516,40 +499,42 @@ function Toggle({
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0 },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.hairline,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingVertical: theme.spacing.xs,
+    backgroundColor: theme.colors.header,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
   },
-  touch: { minWidth: 72, minHeight: theme.control.input, justifyContent: "center" },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
   list: { flex: 1, minHeight: 0 },
-  content: { paddingHorizontal: theme.spacing.md, paddingBottom: theme.spacing.xl },
-  filters: { gap: theme.spacing.md, paddingTop: theme.spacing.xs, paddingBottom: theme.spacing.md },
-  tabs: { flexDirection: "row", gap: theme.spacing.hairline, padding: theme.spacing.hairline, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface },
-  tab: {
-    flex: 1,
-    minHeight: theme.control.touch,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    minWidth: theme.control.touch,
-  },
-  tabActive: { backgroundColor: "#22483d" },
-  tabText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, fontWeight: "800" },
-  tabTextActive: { color: theme.colors.accentGreen },
+  content: { paddingHorizontal: theme.layout.screenPadding, paddingBottom: theme.spacing.xl },
+  filters: { gap: theme.spacing.md, paddingTop: theme.spacing.sm, paddingBottom: theme.spacing.md },
   sourceHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing.xs },
-  reselect: { minHeight: theme.control.touch, justifyContent: "center", paddingHorizontal: theme.spacing.xs, minWidth: theme.control.touch, },
-  reselectText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  hint: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: -theme.spacing.xs },
-  cardGap: { height: 8 },
+  reselect: { minHeight: theme.control.touch, justifyContent: "center", paddingHorizontal: theme.spacing.xs, minWidth: theme.control.touch },
+  reselectText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  hint: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    marginTop: -theme.spacing.xs,
+  },
+  cardGap: { height: theme.layout.rowGap },
   empty: { padding: theme.spacing.lg, alignItems: "center" },
   settings: { gap: theme.spacing.md, paddingTop: theme.spacing.md },
-  search: { fontSize: theme.fontSize.body,
+  search: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
     minHeight: theme.control.input,
+    borderWidth: 1,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: theme.spacing.lg,
     color: theme.colors.text,
     backgroundColor: theme.colors.surfaceAlt,
     minWidth: theme.control.touch,
@@ -559,48 +544,74 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing.md,
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.md,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
-    borderColor: "transparent",
+    borderColor: theme.colors.borderSubtle,
     minWidth: theme.control.touch,
   },
   characterBody: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
   selection: { color: theme.colors.textMuted, fontSize: theme.fontSize.title },
-  selectionActive: { color: theme.colors.accentGreen },
+  selectionActive: { color: theme.colors.primary },
   selected: {
-    borderColor: theme.colors.accentGreen,
-    backgroundColor: "#18332b",
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
-  characterName: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900" },
-  muted: { fontSize: theme.fontSize.body, color: theme.colors.textMuted },
-  heading: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
+  characterName: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  muted: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+    color: theme.colors.textMuted,
+  },
+  heading: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   options: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs },
   toggle: {
-    minHeight: theme.control.input,
+    minHeight: theme.control.touch,
     justifyContent: "center",
     paddingHorizontal: theme.spacing.md,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: "transparent",
+    borderColor: theme.colors.borderSubtle,
     minWidth: theme.control.touch,
   },
-  toggleText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
+  toggleText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.medium,
+  },
   slots: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs },
   slot: {
-    minHeight: theme.control.input,
+    minHeight: theme.control.touch,
     minWidth: 96,
     justifyContent: "center",
     paddingHorizontal: theme.spacing.sm,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: "transparent",
+    borderColor: theme.colors.borderSubtle,
   },
-  slotName: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
+  slotName: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.medium,
+  },
   mapping: {
     minHeight: theme.control.touch,
     flexDirection: "row",
@@ -611,15 +622,24 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surfaceAlt,
     minWidth: theme.control.touch,
   },
-  mappingText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
+  mappingText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.medium,
+  },
   mappingTarget: { flex: 1 },
-  arrow: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: "900" },
+  arrow: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
   primary: {
-    minHeight: theme.control.touch,
+    minHeight: theme.control.primary,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.accentGreen,
+    backgroundColor: theme.colors.primaryFill,
     minWidth: theme.control.touch,
   },
   fixedActions: { flexDirection: "row", gap: theme.spacing.xs },
@@ -629,20 +649,32 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.md,
     paddingHorizontal: theme.spacing.md,
     backgroundColor: theme.colors.surfaceAlt,
     minWidth: theme.control.touch,
   },
-  secondaryText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900" },
-  primaryText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: "900" },
-  disabled: { opacity: 0.35 },
+  secondaryText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  primaryText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.primaryInk,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  disabled: { opacity: 0.45 },
   preview: {
     gap: theme.spacing.xs,
-    padding: theme.spacing.md,
+    padding: theme.layout.cardPadding,
     borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surface,
   },
   step: {
     minHeight: 42,
@@ -651,18 +683,36 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     borderRadius: theme.radius.md,
     paddingHorizontal: theme.spacing.sm,
-    backgroundColor: theme.colors.background,
+    backgroundColor: theme.colors.surfaceAlt,
   },
-  stepNumber: { fontSize: theme.fontSize.body,
+  stepNumber: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
     width: 22,
-    color: theme.colors.accentGreen,
-    fontWeight: "900",
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
     textAlign: "center",
   },
   stepContent: { flex: 1, gap: theme.spacing.hairline, paddingVertical: theme.spacing.xs },
-  stepText: { fontSize: theme.fontSize.body, color: theme.colors.text, lineHeight: theme.lineHeight.caption },
-  warning: { fontSize: theme.fontSize.body, color: "#f1bd67", lineHeight: theme.lineHeight.body },
-  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body },
+  stepText: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.regular,
+    lineHeight: theme.lineHeight.caption,
+  },
+  warning: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.warning,
+    fontWeight: theme.fontWeight.medium,
+    lineHeight: theme.lineHeight.body,
+  },
+  error: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.danger,
+    fontWeight: theme.fontWeight.medium,
+    lineHeight: theme.lineHeight.body,
+  },
 });
 
 function PatternSettingSummary({ setting, target }: { setting: CharacterPatternSetting; target: HofCharacterDetail }) {

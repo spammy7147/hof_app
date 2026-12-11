@@ -9,6 +9,9 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import type { BackendApiClient } from '../../services/backendApi';
 import type { AndroidReleaseResponse } from '../../types/api';
 import { theme } from '../../styles/theme';
+import { formatReleaseVersionName, parseAndroidVersionCode } from './androidReleaseVersion';
+
+export { formatReleaseVersionName, parseAndroidVersionCode };
 
 type UpdateApi = Pick<BackendApiClient, 'fetchLatestAndroidRelease'>;
 
@@ -218,22 +221,6 @@ function UpdateScreen({
   );
 }
 
-export function parseAndroidVersionCode(nativeBuildVersion: string | null): number {
-  if (nativeBuildVersion == null || !/^\d+$/.test(nativeBuildVersion)) {
-    throw new Error('Android versionCode is unavailable.');
-  }
-  const versionCode = Number(nativeBuildVersion);
-  if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
-    throw new Error('Android versionCode is invalid.');
-  }
-  return versionCode;
-}
-
-export function formatReleaseVersionName(versionName: string): string {
-  const legacy = /^(\d+)\.(\d+)\.0\+(\d+)$/.exec(versionName.trim());
-  return legacy ? `${legacy[1]}.${legacy[2]}.${legacy[3]}` : versionName;
-}
-
 const APK_MEDIA_TYPE = 'application/vnd.android.package-archive';
 const ACTIVE_RECHECK_INTERVAL_MS = 60_000;
 
@@ -250,8 +237,8 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     maxWidth: 480,
     padding: theme.spacing.xl,
@@ -260,7 +247,8 @@ const styles = StyleSheet.create({
   title: {
     color: theme.colors.text,
     fontSize: theme.fontSize.title,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.title,
+    fontWeight: theme.fontWeight.bold,
     marginBottom: theme.spacing.md,
     textAlign: 'center',
   },
@@ -268,6 +256,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.regular,
     marginBottom: theme.spacing.xl,
     textAlign: 'center',
   },

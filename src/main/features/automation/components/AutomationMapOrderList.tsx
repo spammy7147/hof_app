@@ -124,7 +124,7 @@ export function AutomationMapOrderList<T extends object>({
             onPress={deleteRow}
             style={({ pressed }) => [styles.deleteAction, pressed && !interactionDisabled && styles.pressed]}
           >
-            <Trash2 color={theme.colors.buttonText} size={18} />
+            <Trash2 color={theme.colors.primaryInk} size={18} />
             <Text style={styles.deleteText}>삭제</Text>
           </Pressable>
         )}
@@ -217,14 +217,14 @@ const styles = StyleSheet.create({
   card: {
     alignItems: 'stretch',
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderCurve: 'continuous',
     borderRadius: theme.radius.md,
     borderWidth: 1,
     flexDirection: 'row',
   },
-  activeCard: { borderColor: theme.colors.accentGreen, opacity: 0.82 },
-  handle: { alignItems: 'center', justifyContent: 'center', minHeight: theme.control.touch, minWidth: 44 },
+  activeCard: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.surfaceAlt },
+  handle: { alignItems: 'center', justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch },
   content: {
     flex: 1,
     minWidth: 0,
@@ -233,8 +233,14 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing.xs,
   },
   compactContent: { paddingBottom: theme.spacing.hairline, paddingTop: theme.spacing.hairline },
-  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.danger, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  deleteText: { color: theme.colors.buttonText, fontSize: theme.fontSize.caption, fontWeight: '900', marginTop: theme.spacing.hairline },
+  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.dangerFill, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch },
+  deleteText: {
+    color: theme.colors.primaryInk,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    marginTop: theme.spacing.hairline,
+  },
   separator: { height: theme.spacing.sm },
   compactSeparator: { height: theme.spacing.xs },
   pressed: { opacity: 0.72 },

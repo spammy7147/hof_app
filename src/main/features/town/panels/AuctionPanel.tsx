@@ -147,15 +147,29 @@ function marketRow(item: AuctionMarketItem): TownRowResponse {
 function key(item: AuctionListingResponse) { return item.rowKey; }
 function validWhole(value: string, min: number, max = Number.MAX_SAFE_INTEGER) { return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) >= min && Number(value) <= max; }
 function Field({ label, value, setValue, disabled, numeric }: { label: string; value: string; setValue: (value: string) => void; disabled: boolean; numeric?: boolean }) { return <TextInput accessibilityLabel={label} editable={!disabled} keyboardType={numeric ? 'number-pad' : 'default'} value={value} onChangeText={setValue} placeholder={label} placeholderTextColor={theme.colors.textMuted} style={styles.input} />; }
-function ActionButton({ label, disabled, onPress, grouped = false }: { label: string; disabled: boolean; onPress: () => void; grouped?: boolean }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, grouped && styles.groupedButton, disabled && styles.disabled]}><Text adjustsFontSizeToFit={grouped} minimumFontScale={0.75} numberOfLines={grouped ? 1 : undefined} style={styles.buttonText}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress, grouped = false }: { label: string; disabled: boolean; onPress: () => void; grouped?: boolean }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, grouped && styles.groupedButton, disabled && styles.disabled]}><Text numberOfLines={grouped ? 1 : undefined} style={[styles.buttonText, grouped && styles.groupedButtonText]}>{label}</Text></Pressable>; }
 function LoadState({ loading, error, retry }: { loading: boolean; error: string | null; retry: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.muted}>{loading ? '옥션을 불러오는 중...' : error ?? '표시할 항목이 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void retry().catch(() => undefined)} /> : null}</View>; }
 function info(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, gap: theme.spacing.md }, section: { gap: theme.spacing.md, paddingVertical: theme.spacing.md }, muted: { fontSize: theme.fontSize.body, color: theme.colors.textMuted }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger },
-  input: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.input, padding: theme.spacing.md, minWidth: theme.control.touch, }, groupedButton: { flex: 1, minWidth: 0, paddingHorizontal: theme.spacing.xs }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 },
+  container: { flex: 1, gap: theme.spacing.md },
+  section: { gap: theme.spacing.md, paddingVertical: theme.spacing.md },
+  muted: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.textMuted, fontWeight: theme.fontWeight.regular },
+  error: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.danger, fontWeight: theme.fontWeight.medium },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.lg, minWidth: theme.control.touch },
+  button: { alignItems: 'center', backgroundColor: theme.colors.primaryFill, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, padding: theme.spacing.md, minWidth: theme.control.touch },
+  groupedButton: { flex: 1, minWidth: 0, paddingHorizontal: theme.spacing.sm },
+  buttonText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.primaryInk, fontWeight: theme.fontWeight.semibold },
+  groupedButtonText: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
+  disabled: { opacity: 0.48 },
   claimActions: { flexDirection: 'row', gap: theme.spacing.sm, width: '100%' },
-  fieldLabel: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, durationOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }, durationOption: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, justifyContent: 'center', minWidth: theme.control.touch, }, durationSelected: { borderColor: theme.colors.accentGreen, borderWidth: 2 }, durationText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '700' },
-  chart: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.sm, gap: theme.spacing.sm, padding: theme.spacing.md }, chartTitle: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, bars: { alignItems: 'flex-end', flexDirection: 'row', gap: theme.spacing.hairline, height: 52 }, bar: { backgroundColor: theme.colors.accentBlue, flex: 1, minWidth: 3 },
+  fieldLabel: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
+  durationOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm },
+  durationOption: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.lg, justifyContent: 'center', minWidth: theme.control.touch },
+  durationSelected: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.primarySoft },
+  durationText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.medium },
+  chart: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.sm, padding: theme.layout.cardPadding },
+  chartTitle: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  bars: { alignItems: 'flex-end', flexDirection: 'row', gap: theme.spacing.hairline, height: 52 },
+  bar: { backgroundColor: theme.colors.info, flex: 1, minWidth: 3 },
 });

@@ -8,9 +8,9 @@ import {
   View,
 } from 'react-native';
 
-import { usePickerFocusReturn } from '../../../platform/usePickerFocusReturn';
-
 import { PartyPresetPickerModal } from '../../../components/PartyPresetPickerModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { usePickerFocusReturn } from '../../../platform/usePickerFocusReturn';
 import { theme } from '../../../styles/theme';
 import type { HofCharacter, PartyPresetCatalogResponse, PartyPresetResponse } from '../../../types/api';
 
@@ -107,16 +107,20 @@ export function BattlePartyPresetPicker({
 
       {loading ? (
         <View accessibilityLabel="프리셋을 불러오는 중" accessibilityLiveRegion="polite" style={styles.stateRow}>
-          <ActivityIndicator color={theme.colors.accentGreen} size="small" />
+          <ActivityIndicator color={theme.colors.primary} size="small" />
           <Text style={styles.stateText}>프리셋을 불러오는 중</Text>
         </View>
       ) : null}
       {errorMessage != null ? (
         <View accessibilityRole="alert" style={styles.errorRow}>
           <Text style={styles.errorText}>{errorMessage}</Text>
-          <Pressable accessibilityLabel="프리셋 다시 시도" accessibilityRole="button" onPress={onRetry} style={styles.retryButton}>
-            <Text style={styles.retryText}>다시 시도</Text>
-          </Pressable>
+          <PrimaryButton
+            label="다시 시도"
+            accessibilityLabel="프리셋 다시 시도"
+            variant="danger"
+            size="compact"
+            onPress={onRetry}
+          />
         </View>
       ) : null}
       {!loading && errorMessage == null && catalog.presets.length === 0 ? (
@@ -142,19 +146,60 @@ export function BattlePartyPresetPicker({
 const styles = StyleSheet.create({
   root: { gap: theme.spacing.sm },
   field: {
-    alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm,
-    justifyContent: 'space-between', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md,
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    justifyContent: 'space-between',
+    minHeight: theme.control.touch,
     minWidth: theme.control.touch,
+    paddingHorizontal: theme.spacing.lg,
   },
-  fieldText: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, fontWeight: '900', minWidth: 0 },
-  stateRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, minHeight: 36, paddingHorizontal: theme.spacing.sm },
-  stateText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, fontWeight: '800' },
-  errorRow: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.danger, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, padding: theme.spacing.sm },
-  errorText: { color: theme.colors.danger, flex: 1, fontSize: theme.fontSize.body, fontWeight: '800' },
-  retryButton: { borderColor: theme.colors.danger, borderRadius: theme.radius.sm, borderWidth: 1, justifyContent: 'center', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  retryText: { color: theme.colors.danger, fontSize: theme.fontSize.caption, fontWeight: '900' },
-  emptyText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, fontWeight: '800' },
-  disabled: { opacity: 0.5 },
-  pressed: { opacity: 0.82 },
+  fieldText: {
+    color: theme.colors.text,
+    flex: 1,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    minWidth: 0,
+  },
+  stateRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    minHeight: 36,
+    paddingHorizontal: theme.spacing.sm,
+  },
+  stateText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+  },
+  errorRow: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: theme.radius.md,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    padding: theme.spacing.md,
+  },
+  errorText: {
+    color: theme.colors.danger,
+    flex: 1,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  emptyText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  disabled: { opacity: 0.48 },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
 });

@@ -57,7 +57,6 @@ export function QuestSummaryCard({
           pressed && styles.summaryPressed,
           disabled && styles.summaryDisabled,
         ]}
-        testID={`quest-summary:${snapshot.name}`}
       >
         <View style={styles.copy}>
           <View style={styles.titleRow}>
@@ -89,16 +88,53 @@ export function QuestSummaryCard({
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md + 4, borderWidth: 1, gap: theme.spacing.hairline, padding: theme.spacing.sm },
-  cardSelected: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.accentGreen },
-  summaryPressable: { justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch, },
+  card: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    gap: theme.spacing.hairline,
+    padding: theme.layout.cardPadding,
+  },
+  cardSelected: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+  },
+  summaryPressable: { justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch },
   summaryPressed: { opacity: 0.72 },
   summaryDisabled: { opacity: 0.5 },
   copy: { flex: 1, minWidth: 0 },
   titleRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  name: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, fontWeight: '900' },
-  section: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: '700' },
-  summary: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  reward: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  mapSection: { borderTopColor: theme.colors.border, borderTopWidth: 1, marginTop: theme.spacing.hairline, paddingTop: theme.spacing.xs },
+  name: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  section: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+  },
+  summary: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  reward: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  mapSection: {
+    borderTopColor: theme.colors.borderSubtle,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: theme.spacing.xs,
+    paddingTop: theme.spacing.xs,
+  },
 });

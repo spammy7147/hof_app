@@ -2,7 +2,7 @@ import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useCallback, useEffect, useRef, useState, type ElementRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppAlert as Alert } from '../../../platform/AppAlert';
-import { ChevronDown, ChevronRight, Fish, GripVertical, House, Map, Plus, ScrollText, Shield, Swords, Trash2, Users } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Fish, GripVertical, House, Map, Plus, ScrollText, Shield, Swords, Trash2, Users } from 'lucide-react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -17,6 +17,10 @@ import {
   automationEntryDisplayName,
   hasAllAutomationTypes,
 } from '../../../domain/typedAutomation';
+import {
+  formatAutomationReorderAnnouncement,
+  moveAutomationEntryByOffset,
+} from '../../../domain/unifiedAutomationReorder';
 import { theme } from '../../../styles/theme';
 import type { AutomationType, TypedAutomationEntryResponse } from '../../../types/api';
 import { AutomationAddSheet } from './AutomationAddSheet';
@@ -53,6 +57,7 @@ export function UnifiedAutomationSettings({
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [listWidth, setListWidth] = useState(0);
+  const [reorderAnnouncement, setReorderAnnouncement] = useState('');
   const mountedRef = useRef(false);
   const addTriggerRef = useRef<ElementRef<typeof Pressable>>(null);
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
@@ -95,6 +100,10 @@ export function UnifiedAutomationSettings({
     closeOpenSwipeable();
   }, [closeOpenSwipeable, entryIds]);
 
+  useEffect(() => {
+    if (entries.length === 0) setReorderAnnouncement('');
+  }, [entries.length]);
+
   const addEntry = useCallback(async (type: AutomationType) => {
     const addGeneration = addGenerationRef.current;
     const added = await onAdd(type);
@@ -134,6 +143,7 @@ export function UnifiedAutomationSettings({
       entries={entries}
       reorderBusy={reordering}
       saving={savingEntryIds.includes(params.item.id)}
+      onAnnounceReorder={setReorderAnnouncement}
       onDeleteRequest={confirmDelete}
       onDetail={onDetail}
       onReorder={onReorder}
@@ -159,7 +169,15 @@ export function UnifiedAutomationSettings({
           <Text accessibilityRole="header" style={styles.sectionTitle}>{draftMode ? '자동화 항목' : '판단 순서'}</Text>
           <Text style={styles.helper}>{entries.length}개 · {entries.filter(entry => entry.enabled).length}개 켜짐</Text>
         </View>
-        <Text style={styles.helper}>위에서부터 판단 · 왼쪽을 길게 눌러 순서 변경</Text>
+        <Text style={styles.helper}>위에서부터 판단 · 길게 끌어 놓거나 위·아래 버튼으로 순서 변경</Text>
+      </View>
+
+      <View
+        accessibilityLiveRegion="polite"
+        aria-live="polite"
+        style={reorderAnnouncement ? styles.announcementRow : styles.emptyLiveRegion}
+      >
+        {reorderAnnouncement ? <Text style={styles.announcementText}>{reorderAnnouncement}</Text> : null}
       </View>
 
       {entries.length === 0 ? (
@@ -180,7 +198,19 @@ export function UnifiedAutomationSettings({
           keyExtractor={(entry) => String(entry.id)}
           onLayout={(event) => setListWidth(event.nativeEvent.layout.width)}
           onDragEnd={({ data, from, to }) => {
-            if (from !== to) onReorder(data);
+            if (from !== to) {
+              const movedEntry = data[to];
+              if (movedEntry) {
+                setReorderAnnouncement(
+                  formatAutomationReorderAnnouncement(
+                    automationEntryDisplayName(movedEntry, data),
+                    to,
+                    data.length,
+                  ),
+                );
+              }
+              onReorder(data);
+            }
           }}
           renderItem={renderItem}
           scrollEnabled={false}
@@ -208,7 +238,7 @@ export function UnifiedAutomationSettings({
           pressed && !allTypesAdded && styles.pressed,
         ]}
       >
-        <Plus color={allTypesAdded ? theme.colors.textMuted : theme.colors.accentGreen} size={18} />
+        <Plus color={allTypesAdded ? theme.colors.textMuted : theme.colors.primary} size={18} />
         <Text style={[styles.addButtonText, allTypesAdded && styles.addButtonTextDisabled]}>
           {allTypesAdded ? '모든 자동화가 추가되었습니다' : '자동화 추가'}
         </Text>
@@ -224,7 +254,7 @@ export function UnifiedAutomationSettings({
         <Text style={styles.helper}>자동화 항목은 100개, 맵은 유형별 전체 묶음 합계 100개까지 저장할 수 있어요.</Text>
         <Text style={styles.helper}>항목을 왼쪽으로 밀면 삭제할 수 있어요.</Text>
       </View> : null}
-      {reordering ? <Text style={styles.savingText}>우선순위 저장 중</Text> : null}
+      {reordering ? <Text style={styles.savingText}>판단 순서 저장 중</Text> : null}
 
       <AutomationAddSheet
         entries={entries}
@@ -243,6 +273,7 @@ type AutomationEntryRowProps = RenderItemParams<TypedAutomationEntryResponse> & 
   entries: readonly TypedAutomationEntryResponse[];
   reorderBusy: boolean;
   saving: boolean;
+  onAnnounceReorder: (message: string) => void;
   onDeleteRequest: (entry: TypedAutomationEntryResponse) => void;
   onDetail: (entry: TypedAutomationEntryResponse) => void;
   onReorder: (entries: TypedAutomationEntryResponse[]) => void;
@@ -259,6 +290,7 @@ function AutomationEntryRow({
   entries,
   reorderBusy,
   saving,
+  onAnnounceReorder,
   onDeleteRequest,
   onDetail,
   onReorder,
@@ -273,16 +305,17 @@ function AutomationEntryRow({
   const canMoveUp = index > 0;
   const canMoveDown = index >= 0 && index < entries.length - 1;
   const reorderDisabled = saving || reorderBusy;
+  const moveUpDisabled = reorderDisabled || !canMoveUp;
+  const moveDownDisabled = reorderDisabled || !canMoveDown;
 
   function moveEntry(offset: -1 | 1) {
     if (reorderDisabled) return;
     const currentIndex = getIndex() ?? -1;
-    const targetIndex = currentIndex + offset;
-    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= entries.length) return;
-    const reordered = [...entries];
-    const [moved] = reordered.splice(currentIndex, 1);
-    reordered.splice(targetIndex, 0, moved);
-    onReorder(reordered);
+    const moved = moveAutomationEntryByOffset(entries, currentIndex, offset);
+    if (!moved) return;
+    swipeableRef.current?.close();
+    onAnnounceReorder(formatAutomationReorderAnnouncement(displayName, moved.toIndex, entries.length));
+    onReorder(moved.entries);
   }
 
   return (
@@ -303,7 +336,7 @@ function AutomationEntryRow({
           onPress={() => onDeleteRequest(item)}
           style={({ pressed }) => [styles.deleteAction, pressed && !saving && styles.pressed]}
         >
-          <Trash2 color={theme.colors.buttonText} size={19} />
+          <Trash2 color={theme.colors.primaryInk} size={19} />
           <Text style={styles.deleteActionText}>삭제</Text>
         </Pressable>
       )}
@@ -332,55 +365,99 @@ function AutomationEntryRow({
           {draftMode && index >= 0 ? <Text style={styles.orderNumber}>{index + 1}</Text> : null}
           <GripVertical color={theme.colors.textMuted} size={draftMode ? 14 : 20} />
         </Pressable>
-        <Pressable
-          accessibilityActions={[{ name: 'delete', label: '삭제' }]}
-          accessibilityHint="선택한 자동화의 세부 설정 화면을 엽니다"
-          accessibilityLabel={`${displayName} 상세 설정`}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: saving || isActive }}
-          disabled={saving || isActive}
-          onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-            if (actionName === 'delete' && !saving && !isActive) onDeleteRequest(item);
-          }}
-          onPress={() => {
-            swipeableRef.current?.close();
-            onDetail(item);
-          }}
-          style={({ pressed }) => [
-            styles.detailButton,
-            pressed && !saving && !isActive && styles.pressed,
-          ]}
-        >
-          <View style={styles.typeIcon}><AutomationTypeIcon type={item.type} /></View>
-          <View style={styles.rowCopy}>
-            <View style={styles.rowTitleLine}>
-              <Text numberOfLines={1} style={styles.rowTitle}>{displayName}</Text>
-              {!draftMode ? <Text style={[styles.statusChip, !item.ready && styles.warningChip]}>
-                {item.ready ? '준비됨' : '확인 필요'}
-              </Text> : null}
-              {warning ? <Text style={[styles.statusChip, styles.warningChip]}>경고</Text> : null}
-            </View>
-            <Text numberOfLines={1} style={styles.rowMeta}>{summary}</Text>
-            {warning ? (
-              <Text
-                accessibilityLabel={`경고: ${warning}`}
-                numberOfLines={1}
-                style={styles.warningText}
-              >
-                {warning}
-              </Text>
-            ) : null}
+        <View style={styles.rowBody}>
+          <View style={styles.rowMain}>
+            <Pressable
+              accessibilityActions={[{ name: 'delete', label: '삭제' }]}
+              accessibilityHint="선택한 자동화의 세부 설정 화면을 엽니다"
+              accessibilityLabel={`${displayName} 상세 설정`}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: saving || isActive }}
+              disabled={saving || isActive}
+              onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                if (actionName === 'delete' && !saving && !isActive) onDeleteRequest(item);
+              }}
+              onPress={() => {
+                swipeableRef.current?.close();
+                onDetail(item);
+              }}
+              style={({ pressed }) => [
+                styles.detailButton,
+                pressed && !saving && !isActive && styles.pressed,
+              ]}
+            >
+              <View style={styles.typeIcon}><AutomationTypeIcon type={item.type} /></View>
+              <View style={styles.rowCopy}>
+                <View style={styles.rowTitleLine}>
+                  <Text numberOfLines={1} style={styles.rowTitle}>{displayName}</Text>
+                  {!draftMode || warning ? <Text style={[styles.statusChip, (warning || !item.ready) && styles.warningChip]}>
+                    {warning ? '경고' : item.ready ? '준비됨' : '확인 필요'}
+                  </Text> : null}
+                </View>
+                <Text numberOfLines={1} style={styles.rowMeta}>{summary}</Text>
+                {warning ? (
+                  <Text
+                    accessibilityLabel={`경고: ${warning}`}
+                    numberOfLines={1}
+                    style={styles.warningText}
+                  >
+                    {warning}
+                  </Text>
+                ) : null}
+              </View>
+              <ChevronRight color={theme.colors.textMuted} size={14} />
+            </Pressable>
+            <Switch
+              accessibilityLabel={`${displayName} ${item.enabled ? '끄기' : '켜기'}`}
+              disabled={saving}
+              onValueChange={() => onToggle(item)}
+              value={item.enabled}
+            />
           </View>
-          <ChevronRight color={theme.colors.textMuted} size={14} />
-        </Pressable>
-        <Switch
-          accessibilityLabel={`${displayName} ${item.enabled ? '끄기' : '켜기'}`}
-          disabled={saving}
-          onValueChange={() => onToggle(item)}
-          thumbColor={item.enabled ? theme.colors.buttonText : theme.colors.textMuted}
-          trackColor={{ false: theme.colors.border, true: theme.colors.accentGreen }}
-          value={item.enabled}
-        />
+          <View style={styles.reorderBar}>
+            <Text style={styles.orderBadge}>
+              {index >= 0 ? `순서 ${index + 1} / ${entries.length}` : '-'}
+            </Text>
+            <View style={styles.reorderActions}>
+              <Pressable
+                accessibilityHint="이 자동화 항목을 한 단계 위로 이동합니다"
+                accessibilityLabel={`${displayName} 위로 이동`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: moveUpDisabled }}
+                disabled={moveUpDisabled}
+                onPress={() => moveEntry(-1)}
+                style={({ pressed }) => [
+                  styles.reorderButton,
+                  moveUpDisabled && styles.disabled,
+                  pressed && !moveUpDisabled && styles.pressed,
+                ]}
+              >
+                <ChevronUp
+                  color={moveUpDisabled ? theme.colors.textDisabled : theme.colors.textSecondary}
+                  size={18}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityHint="이 자동화 항목을 한 단계 아래로 이동합니다"
+                accessibilityLabel={`${displayName} 아래로 이동`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: moveDownDisabled }}
+                disabled={moveDownDisabled}
+                onPress={() => moveEntry(1)}
+                style={({ pressed }) => [
+                  styles.reorderButton,
+                  moveDownDisabled && styles.disabled,
+                  pressed && !moveDownDisabled && styles.pressed,
+                ]}
+              >
+                <ChevronDown
+                  color={moveDownDisabled ? theme.colors.textDisabled : theme.colors.textSecondary}
+                  size={18}
+                />
+              </Pressable>
+            </View>
+          </View>
+        </View>
       </View>
     </ReanimatedSwipeable>
   );
@@ -398,7 +475,7 @@ function getEntrySummary(entry: TypedAutomationEntryResponse): string {
 }
 
 function AutomationTypeIcon({ type }: { type: AutomationType }) {
-  const iconProps = { color: theme.colors.accentGreen, size: 18 };
+  const iconProps = { color: theme.colors.primary, size: 18 };
   if (type === 'QUEST') return <ScrollText {...iconProps} />;
   if (type === 'HOME_QUEST') return <House {...iconProps} />;
   if (type === 'BATTLE_MAP' || type === 'COLOSSEUM') return <Swords {...iconProps} />;
@@ -408,37 +485,242 @@ function AutomationTypeIcon({ type }: { type: AutomationType }) {
   return <Fish {...iconProps} />;
 }
 
+
 const styles = StyleSheet.create({
-  stack: { gap: theme.spacing.md },
-  listHeader: { gap: theme.spacing.hairline },
-  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.xs, marginBottom: theme.spacing.hairline },
-  sectionTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  helper: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  emptyState: { alignItems: 'center', borderColor: theme.colors.border, borderRadius: theme.radius.md, borderStyle: 'dashed', borderWidth: 1, flexDirection: 'row', gap: theme.spacing.md, minHeight: 50, padding: theme.spacing.md },
-  emptyCopy: { flex: 1 },
-  emptyTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
+  stack: { gap: theme.layout.sectionGap },
+  listHeader: { gap: theme.spacing.xs },
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.xs },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  helper: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyState: {
+    alignItems: 'center',
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+    minHeight: 50,
+    padding: theme.layout.cardPadding,
+  },
+  emptyCopy: { flex: 1, minWidth: 0 },
+  emptyTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   swipeContainer: { borderRadius: theme.radius.md, marginBottom: theme.layout.rowGap, overflow: 'hidden' },
-  row: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.xs, minHeight: theme.control.denseRow, paddingHorizontal: theme.spacing.xs },
-  rowActive: { borderColor: theme.colors.accentGreen, opacity: 0.96 },
-  dragHandle: { alignItems: 'center', minHeight: theme.control.touch, justifyContent: 'center', gap: 0, width: theme.control.touch, minWidth: theme.control.touch, },
-  orderNumber: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  detailButton: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: theme.spacing.sm, minWidth: theme.control.touch, minHeight: theme.control.touch, },
-  typeIcon: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.sm, height: theme.icon.decoration, justifyContent: 'center', width: theme.icon.decoration },
+  row: {
+    alignItems: 'stretch',
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.denseRow,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  rowActive: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.surfaceAlt },
+  rowBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowMain: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.denseRow,
+  },
+  reorderBar: {
+    alignItems: 'center',
+    borderTopColor: theme.colors.borderSubtle,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingLeft: theme.spacing.sm,
+    paddingRight: theme.spacing.xs,
+    paddingVertical: theme.spacing.xs,
+  },
+  orderBadge: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  reorderActions: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.lg,
+  },
+  reorderButton: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    justifyContent: 'center',
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
+  },
+  announcementRow: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
+  },
+  announcementText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyLiveRegion: {
+    height: 0,
+    overflow: 'hidden',
+  },
+  dragHandle: {
+    alignItems: 'center',
+    minHeight: theme.control.touch,
+    justifyContent: 'center',
+    gap: 0,
+    width: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  orderNumber: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  detailButton: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    minWidth: theme.control.touch,
+    minHeight: theme.control.touch,
+  },
+  typeIcon: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
+    height: theme.icon.decoration,
+    justifyContent: 'center',
+    width: theme.icon.decoration,
+  },
   rowCopy: { flex: 1, minWidth: 0, paddingVertical: theme.spacing.sm },
   rowTitleLine: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs },
-  rowTitle: { color: theme.colors.text, flexShrink: 1, fontSize: theme.fontSize.body, fontWeight: '900', lineHeight: theme.lineHeight.body, },
-  rowMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: 0, lineHeight: theme.lineHeight.compact, },
-  warningText: { color: theme.colors.accentAmber, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline },
-  statusChip: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, color: theme.colors.accentGreen, fontSize: theme.fontSize.micro, fontWeight: '800', overflow: 'hidden', paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.hairline },
-  warningChip: { color: theme.colors.accentAmber },
-  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.danger, gap: theme.spacing.hairline, justifyContent: 'center', width: 82, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  deleteActionText: { color: theme.colors.buttonText, fontSize: theme.fontSize.caption, fontWeight: '900' },
-  addButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderStyle: 'dashed', borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, justifyContent: 'center', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  addButtonText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '900' },
+  rowTitle: {
+    color: theme.colors.text,
+    flexShrink: 1,
+    fontSize: theme.fontSize.body,
+    fontWeight: theme.fontWeight.semibold,
+    lineHeight: theme.lineHeight.body,
+  },
+  rowMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+    marginTop: 0,
+    lineHeight: theme.lineHeight.compact,
+  },
+  warningText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    marginTop: theme.spacing.hairline,
+  },
+  statusChip: {
+    backgroundColor: theme.colors.successSoft,
+    borderRadius: theme.radius.pill,
+    color: theme.colors.success,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    overflow: 'hidden',
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.hairline,
+  },
+  warningChip: {
+    backgroundColor: theme.colors.warningSoft,
+    color: theme.colors.warning,
+  },
+  deleteAction: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.dangerFill,
+    gap: theme.spacing.hairline,
+    justifyContent: 'center',
+    width: 82,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  deleteActionText: {
+    color: theme.colors.primaryInk,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  addButton: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.primaryBorder,
+    borderRadius: theme.radius.md,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    justifyContent: 'center',
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.md,
+    minWidth: theme.control.touch,
+  },
+  addButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   addButtonTextDisabled: { color: theme.colors.textMuted },
-  savingText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, textAlign: 'right' },
-  helpToggle: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  helpContent: { gap: theme.spacing.sm, backgroundColor: theme.colors.header, padding: theme.spacing.md, borderRadius: theme.radius.md },
+  savingText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'right',
+  },
+  helpToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  helpContent: {
+    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.header,
+    padding: theme.layout.cardPadding,
+    borderRadius: theme.radius.md,
+  },
   chevronOpen: { transform: [{ rotate: '180deg' }] },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.48 },

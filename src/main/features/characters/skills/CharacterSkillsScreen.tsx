@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { FixedBottomAction } from "../../../components/FixedBottomAction";
+import { ThemedTextInput } from "../../../components/FormField";
+import { PrimaryButton } from "../../../components/PrimaryButton";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { HofCharacterSkill } from "../../../types/api";
 import { theme } from "../../../styles/theme";
-import { FixedBottomAction } from "../../../components/FixedBottomAction";
 import type { CharacterManagementHubResource } from "../../../domain/characterManagementHubModule";
 
 export function CharacterSkillsScreen({
@@ -49,23 +52,27 @@ export function CharacterSkillsScreen({
 
   return (
     <View style={styles.screen}>
-      <View accessibilityRole="tablist" style={styles.tabs}>
-        <ModeTab label="보유 스킬" active={mode === "owned"} onPress={() => changeMode("owned")} />
-        <ModeTab label="배우기" active={mode === "learn"} onPress={() => changeMode("learn")} />
-      </View>
+      <SegmentedControl
+        containerRole="tablist"
+        itemRole="tab"
+        onChange={changeMode}
+        options={[
+          { value: "owned", label: "보유 스킬" },
+          { value: "learn", label: "배우기" },
+        ]}
+        value={mode}
+      />
 
       <View style={styles.pointsRow}>
         <Text style={styles.pointsLabel}>남은 Skill Point</Text>
         <Text style={styles.points}>{detail.stats.skillPoints ?? "-"}</Text>
       </View>
 
-      <TextInput
+      <ThemedTextInput
         accessibilityLabel="스킬 검색"
-        value={query}
         onChangeText={setQuery}
         placeholder="이름·대상·효과 검색"
-        placeholderTextColor={theme.colors.textMuted}
-        style={styles.search}
+        value={query}
       />
       <ScrollView
         horizontal
@@ -114,13 +121,14 @@ export function CharacterSkillsScreen({
               <Text style={styles.learnName}>{selected.name}</Text>
               <Text style={styles.learnCost}>필요 {selected.spCost ?? 0} point</Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => learnSkill?.(selected.value)}
+            <PrimaryButton
+              label="배우기"
+              onPress={() => {
+                void learnSkill?.(selected.value);
+              }}
+              size="compact"
               style={styles.learn}
-            >
-              <Text style={styles.learnText}>배우기</Text>
-            </Pressable>
+            />
           </View>
         </FixedBottomAction>
       ) : null}
@@ -128,22 +136,17 @@ export function CharacterSkillsScreen({
   );
 }
 
-function ModeTab({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={[styles.tab, active && styles.tabActive]}
-    >
-      <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function Filter({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.filter, active && styles.filterActive]}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.filter,
+        active && styles.filterActive,
+        pressed && !active && styles.pressed,
+      ]}
+    >
       <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
     </Pressable>
   );
@@ -172,7 +175,11 @@ function SkillRow({
       accessibilityRole={selectable ? "button" : undefined}
       disabled={!selectable}
       onPress={onPress}
-      style={[styles.skill, selected && styles.selected]}
+      style={({ pressed }) => [
+        styles.skill,
+        selected && styles.selected,
+        pressed && selectable && styles.pressed,
+      ]}
     >
       {skill.iconUrl ? (
         <Image source={{ uri: skill.iconUrl }} style={styles.icon} resizeMode="contain" />
@@ -180,7 +187,7 @@ function SkillRow({
         <View style={styles.icon} />
       )}
       <View style={styles.body}>
-        <Text style={styles.name}>{skill.name}</Text>
+        <Text style={[styles.name, selected && styles.selectedName]}>{skill.name}</Text>
         {judgement ? <Text style={styles.judgement}>{judgement}</Text> : null}
         {description ? <Text style={styles.description}>{description}</Text> : null}
       </View>
@@ -189,91 +196,169 @@ function SkillRow({
 }
 
 const styles = StyleSheet.create({
-  screen: { gap: theme.spacing.sm, paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md },
-  tabs: { flexDirection: "row", gap: theme.spacing.xs },
-  tab: {
-    flex: 1,
-    minHeight: theme.control.touch,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
+  screen: {
+    gap: theme.spacing.md,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.spacing.md,
   },
-  tabActive: { backgroundColor: "#22483d" },
-  tabText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, fontWeight: "800" },
-  tabTextActive: { color: theme.colors.accentGreen },
   pointsRow: {
-    minHeight: 34,
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.xs,
     borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.surface,
   },
-  pointsLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  points: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
-  search: { fontSize: theme.fontSize.body,
-    minHeight: theme.control.input,
-    paddingHorizontal: theme.spacing.md,
-    borderRadius: theme.radius.md,
-    color: theme.colors.text,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
+  pointsLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  points: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.bold,
+    fontVariant: ["tabular-nums"],
   },
   filters: { gap: theme.spacing.xs },
   filter: {
     minHeight: theme.control.touch,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.lg,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: "#18212d",
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surface,
     minWidth: theme.control.touch,
   },
-  filterActive: { borderColor: "#3f8e72", backgroundColor: "#18332b" },
-  filterText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  filterTextActive: { color: theme.colors.accentGreen },
-  groups: { gap: theme.spacing.sm },
-  group: { gap: theme.spacing.hairline },
-  groupHead: { flexDirection: "row", alignItems: "center", gap: theme.spacing.xs, paddingHorizontal: theme.spacing.hairline, paddingVertical: theme.spacing.hairline },
-  groupTitle: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: "900" },
-  groupCount: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: "800" },
-  groupList: { gap: theme.spacing.hairline },
+  filterActive: {
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  filterText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  filterTextActive: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  groups: { gap: theme.layout.sectionGap },
+  group: { gap: theme.spacing.xs },
+  groupHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  groupTitle: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  groupCount: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
+  },
+  groupList: { gap: theme.spacing.xs },
   skill: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.xs,
+    gap: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,
     borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: "transparent",
     backgroundColor: "transparent",
     minWidth: theme.control.touch,
   },
-  selected: { backgroundColor: "#193229" },
-  icon: { width: 30, height: 30, borderRadius: 5, backgroundColor: "#17202b" },
+  selected: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+  },
+  icon: {
+    width: 30,
+    height: 30,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.surfaceAlt,
+  },
   body: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
-  name: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900", lineHeight: theme.lineHeight.caption },
-  judgement: { color: "#d3dce8", fontSize: theme.fontSize.caption, fontWeight: "700", lineHeight: theme.lineHeight.caption },
-  description: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  empty: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, paddingVertical: theme.spacing.lg, textAlign: "center" },
+  name: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    fontWeight: theme.fontWeight.semibold,
+    lineHeight: theme.lineHeight.body,
+  },
+  selectedName: { color: theme.colors.primary },
+  judgement: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
+    lineHeight: theme.lineHeight.caption,
+  },
+  description: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    fontWeight: theme.fontWeight.regular,
+    lineHeight: theme.lineHeight.caption,
+  },
+  empty: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    color: theme.colors.textMuted,
+    paddingVertical: theme.spacing.lg,
+    textAlign: "center",
+  },
   learnBar: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing.sm,
-    padding: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
     borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.surface,
   },
   learnSummary: { flex: 1, minWidth: 0 },
-  learnLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: "800" },
-  learnName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900", marginTop: theme.spacing.hairline },
-  learnCost: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline },
-  learn: { minHeight: theme.control.primary, minWidth: 88, alignItems: "center", justifyContent: "center", borderRadius: theme.radius.md, backgroundColor: theme.colors.accentGreen },
-  learnText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: "900" },
+  learnLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+  },
+  learnName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    marginTop: theme.spacing.hairline,
+  },
+  learnCost: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
+  learn: { minWidth: 88 },
 });

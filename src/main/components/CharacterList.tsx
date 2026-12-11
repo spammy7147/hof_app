@@ -3,17 +3,20 @@ import {
   FlatList,
   Image,
   Keyboard,
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { AppAlert as Alert } from '../platform/AppAlert';
-import { focusAccessibilityTarget, getAccessibilityFocusTarget } from '../platform/accessibilityFocus';
+import { AppAlert as Alert } from "../platform/AppAlert";
+import { focusAccessibilityTarget, getAccessibilityFocusTarget } from "../platform/accessibilityFocus";
 
+import { AppModal } from "./AppModal";
+import { FormField, ThemedTextInput } from "./FormField";
+import { PrimaryButton } from "./PrimaryButton";
+import { SearchInput, useDebouncedSearch } from "./SearchInput";
+import { SegmentedControl } from "./SegmentedControl";
 import {
   displayCharacterName,
   formatCharacterLevel,
@@ -28,6 +31,16 @@ import type { CharacterManagementHubResource } from "../domain/characterManageme
 type CharacterListProps = {
   characterHub: CharacterManagementHubResource;
   active?: boolean;
+  authenticated: boolean;
+  onSyncRoster?: () => Promise<void>;
+  syncBusy?: boolean;
+  syncStatus?: string | null;
+};
+
+const EMPTY_LIFECYCLE = {
+  ACTIVE: "사용 중인 캐릭터가 없습니다.",
+  MISSING: "사라진 캐릭터가 없습니다.",
+  ARCHIVED: "보관된 캐릭터가 없습니다.",
 };
 
 /**
@@ -36,19 +49,24 @@ type CharacterListProps = {
 export function CharacterList({
   characterHub,
   active = true,
+  authenticated,
+  onSyncRoster,
+  syncBusy = false,
+  syncStatus,
 }: CharacterListProps) {
   const { characters } = characterHub;
   const [lifecycle, setLifecycle] = useState<"ACTIVE" | "MISSING" | "ARCHIVED">(
     "ACTIVE",
   );
-  const [query, setQuery] = useState("");
+  const { query, filter, changeQuery } = useDebouncedSearch();
   const listRef = useRef<FlatList<HofCharacter>>(null);
   const lifecycleRef = useRef<View>(null);
+  const searchInputRef = useRef<TextInput>(null);
   const rowRefs = useRef(new Map<number, View>());
   const currentOffset = useRef(0);
   const returnTo = useRef<{ characterId: number; offset: number; index: number } | null>(null);
   const restoringFocus = useRef(false);
-  const finishFocusRestore = useCallback((node: View | null) => {
+  const finishFocusRestore = useCallback((node: View | TextInput | null) => {
     focusAccessibilityTarget(getAccessibilityFocusTarget(node));
     returnTo.current = null;
     restoringFocus.current = false;
@@ -69,6 +87,20 @@ export function CharacterList({
   const [restoringCharacterId, setRestoringCharacterId] = useState<number | null>(
     null,
   );
+  const activeCount = useMemo(
+    () => characters.filter((item) => (item.lifecycle ?? "ACTIVE") === "ACTIVE").length,
+    [characters],
+  );
+  const missingCount = useMemo(
+    () => characters.filter((item) => (item.lifecycle ?? "ACTIVE") === "MISSING").length,
+    [characters],
+  );
+  const archivedCount = useMemo(
+    () => characters.filter((item) => (item.lifecycle ?? "ACTIVE") === "ARCHIVED").length,
+    [characters],
+  );
+  const hasSecondaryLifecycles = missingCount > 0 || archivedCount > 0 || lifecycle !== "ACTIVE";
+  const lifecycleCount = { ACTIVE: activeCount, MISSING: missingCount, ARCHIVED: archivedCount }[lifecycle];
   const visibleCharacters = useMemo(
     () =>
       characters.filter(
@@ -76,9 +108,9 @@ export function CharacterList({
           (character.lifecycle ?? "ACTIVE") === lifecycle &&
           `${character.name} ${character.job}`
             .toLowerCase()
-            .includes(query.toLowerCase()),
+            .includes(filter.toLowerCase()),
       ),
-    [characters, lifecycle, query],
+    [characters, lifecycle, filter],
   );
   const orderedCharacters = useMemo(
     () => sortCharactersByRosterOrder(visibleCharacters),
@@ -116,7 +148,7 @@ export function CharacterList({
       listRef.current?.scrollToIndex({ index, animated: false });
       if (row) finishFocusRestore(row);
     } else {
-      finishFocusRestore(row ?? lifecycleRef.current);
+      finishFocusRestore(row ?? lifecycleRef.current ?? searchInputRef.current);
     }
   }, [active, finishFocusRestore, orderedCharacters]);
   /**
@@ -171,7 +203,7 @@ export function CharacterList({
     }
   };
   /**
-   * SectionList의 캐릭터 한 명 row를 렌더링한다.
+   * FlatList의 캐릭터 한 명 row를 렌더링한다.
    */
   const renderItem = useCallback(
     ({ item }: { item: HofCharacter }) => (
@@ -223,58 +255,63 @@ export function CharacterList({
   );
   if (characters.length === 0) {
     return (
-      <View ref={lifecycleRef} accessible accessibilityRole="header" accessibilityLabel="캐릭터 0명" style={styles.empty}>
-        <Text style={styles.emptyTitle}>캐릭터 0명</Text>
-        <Text style={styles.emptyText}>
-          로그인 후 캐릭터 동기화를 진행하세요.
+      <View ref={lifecycleRef} style={styles.empty}>
+        <Text accessibilityRole="header" style={styles.emptyTitle}>
+          {authenticated ? "동기화된 캐릭터가 없습니다" : "캐릭터 0명"}
         </Text>
+        {!authenticated ? <Text style={styles.emptyText}>로그인 후 캐릭터 동기화를 진행하세요.</Text> : null}
+        {authenticated && onSyncRoster ? (
+          <PrimaryButton
+            label="목록 동기화"
+            size="compact"
+            disabled={syncBusy}
+            onPress={() => { void onSyncRoster(); }}
+          />
+        ) : null}
+        {authenticated && syncStatus ? (
+          <Text accessibilityLiveRegion="polite" style={styles.emptyText}>{syncStatus}</Text>
+        ) : null}
       </View>
     );
   }
 
   return (
     <View style={styles.list}>
-      <View style={styles.lifecycleTabs}>
-        {(["ACTIVE", "MISSING", "ARCHIVED"] as const).map((value) => (
-          <Pressable
-            key={value}
-            ref={lifecycle === value ? lifecycleRef : undefined}
-            accessibilityRole="button"
-            accessibilityLabel={value === "ACTIVE" ? "캐릭터" : value === "MISSING" ? "사라짐" : "보관함"}
-            accessibilityState={{ selected: lifecycle === value }}
-            onPress={() => setLifecycle(value)}
-            style={[
-              styles.lifecycleTab,
-              lifecycle === value && styles.lifecycleTabActive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.lifecycleText,
-                lifecycle === value && styles.lifecycleTextActive,
-              ]}
-            >
-              {value === "ACTIVE"
-                ? "캐릭터"
-                : value === "MISSING"
-                  ? "사라짐"
-                  : "보관함"}{" "}
-              {
-                characters.filter(
-                  (item) => (item.lifecycle ?? "ACTIVE") === value,
-                ).length
-              }
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <TextInput
+      {hasSecondaryLifecycles ? (
+        <SegmentedControl
+          itemRole="button"
+          onChange={setLifecycle}
+          options={[
+            {
+              value: "ACTIVE",
+              label: `캐릭터 ${activeCount}`,
+              accessibilityLabel: "캐릭터",
+              ref: lifecycle === "ACTIVE" ? lifecycleRef : undefined,
+            },
+            {
+              value: "MISSING",
+              label: `사라짐 ${missingCount}`,
+              accessibilityLabel: "사라짐",
+              ref: lifecycle === "MISSING" ? lifecycleRef : undefined,
+            },
+            {
+              value: "ARCHIVED",
+              label: `보관함 ${archivedCount}`,
+              accessibilityLabel: "보관함",
+              ref: lifecycle === "ARCHIVED" ? lifecycleRef : undefined,
+            },
+          ]}
+          style={styles.lifecycleTabs}
+          value={lifecycle}
+        />
+      ) : null}
+      <SearchInput
         accessibilityLabel="캐릭터 검색"
-        value={query}
-        onChangeText={setQuery}
+        onChangeText={changeQuery}
         placeholder="이름·직업 검색"
-        placeholderTextColor={theme.colors.textMuted}
+        ref={searchInputRef}
         style={styles.search}
+        value={query}
       />
       <FlatList
         accessibilityLabel="캐릭터 목록"
@@ -297,129 +334,124 @@ export function CharacterList({
         style={styles.list}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyText}>표시할 캐릭터가 없습니다.</Text>
+            {filter.trim() && lifecycleCount > 0 ? (
+              <>
+                <Text style={styles.emptyText}>“{filter}” 검색 결과가 없습니다.</Text>
+                <PrimaryButton
+                  label="검색어 지우기"
+                  accessibilityLabel="캐릭터 검색어 지우기"
+                  size="compact"
+                  variant="secondary"
+                  onPress={() => changeQuery("")}
+                />
+              </>
+            ) : <Text style={styles.emptyText}>{EMPTY_LIFECYCLE[lifecycle]}</Text>}
           </View>
         }
       />
-      <Modal
-        transparent
-        animationType="fade"
-        visible={linkTarget != null}
-        onRequestClose={closeLink}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalCard, styles.linkCard]}>
-            <Text style={styles.modalTitle}>새 HOF ID 연결</Text>
-            <Text style={styles.modalText}>
-              {linkTarget?.name}과 같은 캐릭터인지 확인한 뒤 연결해 주세요.
-            </Text>
-            <TextInput
-              accessibilityLabel="새 HOF 캐릭터 ID"
-              autoCapitalize="none"
-              editable={!linkPending}
-              value={newHofCharacterId}
-              onChangeText={(value) => {
-                setNewHofCharacterId(value);
-                setLinkError(null);
+      <AppModal
+        backdropDismissible={!linkPending}
+        cardStyle={styles.linkCard}
+        footer={
+          <View style={styles.modalActions}>
+            <PrimaryButton
+              disabled={linkPending}
+              label="취소"
+              onPress={closeLink}
+              size="compact"
+              style={styles.modalActionButton}
+              variant="secondary"
+            />
+            <PrimaryButton
+              disabled={!canSubmitLink}
+              label={linkPending ? "연결 중…" : "연결"}
+              loading={linkPending}
+              onPress={() => {
+                void submitLink();
               }}
-              placeholder="새 HOF 캐릭터 ID"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.search}
+              size="compact"
+              style={styles.modalActionButton}
+              variant="primary"
             />
-            {linkError && (
-              <ScrollView style={styles.linkErrorScroll} keyboardShouldPersistTaps="handled">
-                <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.modalText, styles.dangerText]}>
-                  {linkError}
-                </Text>
-              </ScrollView>
-            )}
-            <View style={styles.modalActions}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={linkPending}
-                onPress={closeLink}
-                style={[styles.actionButton, linkPending && styles.disabled]}
-              >
-                <Text style={styles.actionText}>취소</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ busy: linkPending }}
-                disabled={!canSubmitLink}
-                onPress={() => void submitLink()}
-                style={[
-                  styles.actionButton,
-                  styles.primaryButton,
-                  !canSubmitLink && styles.disabled,
-                ]}
-              >
-                <Text style={styles.primaryText}>{linkPending ? "연결 중…" : "연결"}</Text>
-              </Pressable>
-            </View>
           </View>
-        </View>
-      </Modal>
-      <Modal
-        transparent
-        animationType="fade"
-        visible={copySource != null}
-        onRequestClose={() => setCopySource(null)}
+        }
+        onClose={closeLink}
+        presentation="dialog"
+        subtitle={`${linkTarget?.name ?? ""}과 같은 캐릭터인지 확인한 뒤 연결해 주세요.`}
+        title="새 HOF ID 연결"
+        visible={linkTarget != null}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>설정을 받을 캐릭터</Text>
-            <Text style={styles.modalText}>
-              {copySource?.name}의 설정을 복사할 사용 중 캐릭터를 선택해 주세요.
-            </Text>
-            <TextInput
-              accessibilityLabel="대상 캐릭터 검색"
-              value={copyQuery}
-              onChangeText={setCopyQuery}
-              placeholder="이름·직업 검색"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.search}
-            />
-            <FlatList
-              data={copyTargets}
-              keyExtractor={(target) => String(target.id)}
-              keyboardShouldPersistTaps="handled"
-              initialNumToRender={12}
-              windowSize={7}
-              style={styles.targetList}
-              ItemSeparatorComponent={ListItemSeparator}
-              renderItem={({ item: target }) => (
-                <Pressable
-                  onPress={() => {
-                    const source = copySource;
-                    setCopySource(null);
-                    if (source) {
-                      returnTo.current = { characterId: source.id, offset: currentOffset.current, index: orderedCharacters.findIndex((item) => item.id === source.id) };
-                      restoringFocus.current = false;
-                      Keyboard.dismiss();
-                      void characterHub.actions.openTransfer(source, target);
-                    }
-                  }}
-                  style={styles.targetRow}
-                >
-                  <Text style={styles.name}>{target.name}</Text>
-                  <Text style={styles.meta}>
-                    {formatCharacterLevel(target)} · {target.job}
-                  </Text>
-                </Pressable>
-              )}
-              ListEmptyComponent={
-                <Text style={styles.modalText}>선택할 캐릭터가 없습니다.</Text>
-              }
-            />
-            <Pressable
+        <FormField error={linkError} label="새 HOF 캐릭터 ID" hint="HOF 캐릭터 목록에 표시되는 ID를 입력하세요. 예) 202">
+          <ThemedTextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!linkPending}
+            onChangeText={(value) => {
+              setNewHofCharacterId(value);
+              setLinkError(null);
+            }}
+            value={newHofCharacterId}
+          />
+        </FormField>
+      </AppModal>
+      <AppModal
+        footer={
+          <View style={styles.modalActions}>
+            <PrimaryButton
+              label="취소"
               onPress={() => setCopySource(null)}
-              style={styles.actionButton}
-            >
-              <Text style={styles.actionText}>취소</Text>
-            </Pressable>
+              size="compact"
+              style={styles.modalActionButton}
+              variant="secondary"
+            />
           </View>
-        </View>
-      </Modal>
+        }
+        onClose={() => setCopySource(null)}
+        presentation="dialog"
+        subtitle={`${copySource?.name ?? ""}의 설정을 복사할 사용 중 캐릭터를 선택해 주세요.`}
+        title="설정을 받을 캐릭터"
+        visible={copySource != null}
+      >
+        <ThemedTextInput
+          accessibilityLabel="대상 캐릭터 검색"
+          onChangeText={setCopyQuery}
+          placeholder="이름·직업 검색"
+          value={copyQuery}
+        />
+        <FlatList
+          data={copyTargets}
+          keyExtractor={(target) => String(target.id)}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={12}
+          windowSize={7}
+          style={styles.targetList}
+          ItemSeparatorComponent={ListItemSeparator}
+          renderItem={({ item: target }) => (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                const source = copySource;
+                setCopySource(null);
+                if (source) {
+                  returnTo.current = { characterId: source.id, offset: currentOffset.current, index: orderedCharacters.findIndex((item) => item.id === source.id) };
+                  restoringFocus.current = false;
+                  Keyboard.dismiss();
+                  void characterHub.actions.openTransfer(source, target);
+                }
+              }}
+              style={({ pressed }) => [styles.targetRow, pressed && styles.rowPressed]}
+            >
+              <Text style={styles.name}>{target.name}</Text>
+              <Text style={styles.meta}>
+                {formatCharacterLevel(target)} · {target.job}
+              </Text>
+            </Pressable>
+          )}
+          ListEmptyComponent={
+            <Text style={styles.modalText}>선택할 캐릭터가 없습니다.</Text>
+          }
+        />
+      </AppModal>
     </View>
   );
 }
@@ -506,19 +538,53 @@ const CharacterRow = memo(function CharacterRow({
         <View style={styles.rowActions}>
           {lifecycle === "MISSING" ? (
             <>
-              <Action label="새 ID 연결" onPress={onLink} />
-              <Action label="설정 복사" onPress={onCopy} />
-              <Action label="보관" onPress={onArchive} />
+              <PrimaryButton
+                label="새 ID 연결"
+                onPress={onLink}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
+              <PrimaryButton
+                label="설정 복사"
+                onPress={onCopy}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
+              <PrimaryButton
+                label="보관"
+                onPress={onArchive}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
             </>
           ) : (
             <>
-              <Action label="설정 복사" onPress={onCopy} />
-              <Action
-                label={restoring ? "복원 중…" : "복원"}
-                disabled={restoreDisabled}
-                onPress={onRestore}
+              <PrimaryButton
+                label="설정 복사"
+                onPress={onCopy}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
               />
-              <Action label="영구 삭제" danger onPress={onDelete} />
+              <PrimaryButton
+                disabled={restoreDisabled}
+                label={restoring ? "복원 중…" : "복원"}
+                loading={restoring}
+                onPress={onRestore}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
+              <PrimaryButton
+                label="영구 삭제"
+                onPress={onDelete}
+                size="compact"
+                style={styles.rowAction}
+                variant="danger"
+              />
             </>
           )}
         </View>
@@ -526,35 +592,6 @@ const CharacterRow = memo(function CharacterRow({
     </View>
   );
 });
-
-function Action({
-  label,
-  onPress,
-  danger = false,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.rowAction,
-        danger && styles.dangerAction,
-        disabled && styles.rowActionDisabled,
-      ]}
-    >
-      <Text style={[styles.rowActionText, danger && styles.dangerText]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 /**
  * 캐릭터 목록의 행 사이 간격을 책임지는 작은 컴포넌트다.
@@ -570,27 +607,11 @@ const styles = StyleSheet.create({
   listContent: {
     paddingBottom: theme.spacing.xl,
   },
-  lifecycleTabs: { flexDirection: "row", gap: theme.spacing.xs, marginBottom: theme.spacing.sm },
-  lifecycleTab: {
-    minHeight: theme.control.input,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
-  },
-  lifecycleTabActive: { backgroundColor: "#22483d" },
-  lifecycleText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, fontWeight: "800" },
-  lifecycleTextActive: { color: theme.colors.accentGreen },
-  search: { fontSize: theme.fontSize.body,
-    minHeight: theme.control.input,
-    backgroundColor: theme.colors.surfaceAlt,
-    color: theme.colors.text,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing.md,
+  lifecycleTabs: {
     marginBottom: theme.spacing.sm,
-    minWidth: theme.control.touch,
+  },
+  search: {
+    marginBottom: theme.spacing.sm,
   },
   itemSeparator: {
     height: theme.layout.rowGap,
@@ -601,74 +622,55 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.xs,
     minWidth: theme.control.touch,
   },
-  rowCard: { gap: theme.spacing.xs },
-  rowActions: { flexDirection: "row", gap: theme.spacing.xs },
+  rowCard: {
+    gap: theme.spacing.xs,
+  },
+  rowActions: {
+    flexDirection: "row",
+    gap: theme.spacing.xs,
+  },
   rowAction: {
     flex: 1,
-    minHeight: theme.control.input,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
   },
-  rowActionDisabled: { opacity: 0.55 },
-  rowActionText: {
-    color: theme.colors.accentGreen,
-    fontWeight: "900",
+  modalText: {
     fontSize: theme.fontSize.body,
+    color: theme.colors.textMuted,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
-  dangerAction: { backgroundColor: "#3a2229" },
-  dangerText: { color: theme.colors.danger },
-  modalBackdrop: {
+  linkCard: {
+    maxHeight: "90%",
+  },
+  modalActions: {
     flex: 1,
-    justifyContent: "center",
-    padding: theme.spacing.lg,
-    backgroundColor: "rgba(0,0,0,.72)",
+    flexDirection: "row",
+    gap: theme.spacing.sm,
   },
-  modalCard: {
-    gap: theme.spacing.md,
-    padding: theme.spacing.md,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
+  modalActionButton: {
+    flex: 1,
   },
-  modalTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
-  modalText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body },
-  linkCard: { maxHeight: "100%" },
-  linkErrorScroll: { flexGrow: 0, flexShrink: 1 },
-  modalActions: { flexDirection: "row", gap: theme.spacing.xs },
-  targetList: { maxHeight: 360 },
+  targetList: {
+    maxHeight: 360,
+  },
   targetRow: {
     minHeight: theme.control.touch,
     justifyContent: "center",
     gap: theme.spacing.hairline,
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.xs,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surfaceAlt,
     minWidth: theme.control.touch,
   },
-  actionButton: {
-    flex: 1,
-    minHeight: theme.control.input,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
-  },
-  actionText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
-  primaryButton: { backgroundColor: theme.colors.accentGreen },
-  primaryText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: "900" },
-  disabled: { opacity: 0.35 },
   rowPressed: {
-    opacity: 0.82,
+    backgroundColor: theme.colors.surfacePressed,
   },
   avatar: {
     width: theme.icon.avatar,
@@ -678,13 +680,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: theme.colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
+    borderColor: theme.colors.borderDefault,
     overflow: "hidden",
   },
   avatarText: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: "900",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   avatarImage: {
     width: theme.icon.avatar,
@@ -704,20 +707,23 @@ const styles = StyleSheet.create({
     flex: 1,
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: "900",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   meta: {
     maxWidth: "48%",
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
     textAlign: "right",
   },
   empty: {
     flex: 1,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.lg,
     gap: theme.spacing.xs,
@@ -725,10 +731,13 @@ const styles = StyleSheet.create({
   emptyTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   emptyText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
 });

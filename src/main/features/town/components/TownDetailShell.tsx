@@ -1,10 +1,9 @@
-import type { ReactNode } from 'react';
-import { useEffect, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { getAccessibilityFocusTarget, focusAccessibilityTarget } from '../../../platform/accessibilityFocus';
-
+import { ScreenHeader } from '../../../components/ScreenHeader';
 import type { TownMenu } from '../../../domain/townMenus';
+import { focusAccessibilityTarget, getAccessibilityFocusTarget } from '../../../platform/accessibilityFocus';
 import { theme } from '../../../styles/theme';
 
 type TownDetailShellProps = {
@@ -18,28 +17,20 @@ export function TownDetailShell({ menu, onBack, children }: TownDetailShellProps
   const titleRef = useRef<Text>(null);
 
   useEffect(() => {
-    const titleHandle = getAccessibilityFocusTarget(titleRef.current);
-    if (titleHandle != null) focusAccessibilityTarget(titleHandle);
+    const headerHandle = getAccessibilityFocusTarget(titleRef.current);
+    if (headerHandle != null) focusAccessibilityTarget(headerHandle);
   }, [menu.id]);
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityLabel="마을 메뉴 목록으로"
-          accessibilityHint="이전 마을 메뉴 목록으로 돌아갑니다."
-          accessibilityRole="button"
-          onPress={onBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
-        >
-          <Text style={styles.backIcon}>‹</Text>
-        </Pressable>
-        <View style={styles.heading}>
-          <Text accessibilityRole="header" accessible ref={titleRef} style={styles.title} testID="town-detail-title">
-            {menu.label}
-          </Text>
-          <Text style={styles.subtitle}>마을 · {categoryLabel(menu.categoryId)}</Text>
-        </View>
+      <View style={styles.headerContainer}>
+        <ScreenHeader
+          title={menu.label}
+          titleRef={titleRef}
+          subtitle={`마을 · ${categoryLabel(menu.categoryId)}`}
+          onBack={onBack}
+          backAccessibilityLabel="마을 메뉴 목록으로"
+        />
       </View>
 
       <View style={styles.body}>{children}</View>
@@ -67,50 +58,16 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: theme.spacing.sm,
   },
-  header: {
-    marginHorizontal: theme.spacing.sm,
+  headerContainer: {
+    marginHorizontal: theme.layout.screenPadding,
     marginTop: theme.spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    // 뒤로 가기 버튼과 같은 너비를 반대쪽에도 확보해 제목을 가운데에 맞춘다.
-    paddingEnd: theme.control.touch,
-  },
-  backButton: {
-    width: theme.control.touch,
-    minHeight: theme.control.touch,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backIcon: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.display,
-    fontWeight: '400',
-    lineHeight: theme.lineHeight.display,
-  },
-  heading: {
-    flex: 1,
-    minWidth: 0,
-    gap: theme.spacing.hairline,
-  },
-  title: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.section,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  subtitle: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.caption,
-    textAlign: 'center',
+    paddingBottom: theme.spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.borderSubtle,
   },
   body: {
     flex: 1,
     minHeight: 0,
     gap: theme.spacing.xs,
-  },
-  pressed: {
-    opacity: 0.75,
   },
 });

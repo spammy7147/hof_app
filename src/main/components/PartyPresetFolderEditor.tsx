@@ -624,7 +624,6 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
         });
       }}
       style={style}
-      testID="party-preset-folder-drop-target"
     >
       {children}
     </View>
@@ -649,7 +648,7 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
         onPress={() => { void submitTopLevel().catch(() => undefined); }}
         style={styles.topLevelAddButton}
       >
-        <Plus color={theme.colors.accentGreen} size={20} />
+        <Plus color={theme.colors.primary} size={20} />
       </Pressable>
     </View>
   );
@@ -687,7 +686,6 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
             styles.dragPreview,
             { top: dragPreview.contentY - scrollOffsetRef.current - 22 },
           ]}
-          testID="party-preset-folder-drag-preview"
         >
           <Text numberOfLines={1} style={styles.dragPreviewText}>
             {index.foldersById.get(dragPreview.folderId)?.name ?? ''}
@@ -777,7 +775,7 @@ const FolderEditorRow = memo(function FolderEditorRow({
       onPress={onDelete}
       style={({ pressed }) => [styles.swipeDeleteAction, pressed && styles.pressed]}
     >
-      <Trash2 color={theme.colors.buttonText} size={18} />
+      <Trash2 color={theme.colors.primaryInk} size={18} />
       <Text style={styles.swipeDeleteText}>삭제</Text>
     </Pressable>
   ), [disabled, onDelete, row.name]);
@@ -794,7 +792,6 @@ const FolderEditorRow = memo(function FolderEditorRow({
         ref={registerSwipeableNode}
         renderRightActions={renderRightActions}
         rightThreshold={40}
-        testID={`party-preset-folder-swipeable-${row.folderId}`}
       >
         <View
           onLayout={onRowLayout}
@@ -803,25 +800,23 @@ const FolderEditorRow = memo(function FolderEditorRow({
             { paddingLeft: indentation },
             dropZone === 'inside' && styles.insideDropTarget,
           ]}
-          testID={`party-preset-folder-row-${row.folderId}`}
         >
         {Array.from({ length: connectorCount }, (_, connectorIndex) => (
           <View
             key={connectorIndex}
             pointerEvents="none"
             style={[styles.treeConnector, { left: 8 + connectorIndex * 16 }]}
-            testID={`party-preset-folder-connector-${row.folderId}`}
           />
         ))}
         <View pointerEvents="none" style={styles.dropFeedbackLayer}>
           {dropZone === 'before' ? (
-            <View style={[styles.insertionLine, styles.insertionLineBefore]} testID={`party-preset-folder-drop-line-before-${row.folderId}`} />
+            <View style={[styles.insertionLine, styles.insertionLineBefore]} />
           ) : null}
           {dropZone === 'inside' ? (
-            <View style={styles.insideOutline} testID={`party-preset-folder-drop-inside-${row.folderId}`} />
+            <View style={styles.insideOutline} />
           ) : null}
           {dropZone === 'after' ? (
-            <View style={[styles.insertionLine, styles.insertionLineAfter]} testID={`party-preset-folder-drop-line-after-${row.folderId}`} />
+            <View style={[styles.insertionLine, styles.insertionLineAfter]} />
           ) : null}
         </View>
         {row.hasChildren ? (
@@ -867,7 +862,7 @@ const FolderEditorRow = memo(function FolderEditorRow({
           onPress={onOpenChild}
           style={styles.iconButton}
         >
-          <Plus color={theme.colors.accentGreen} size={19} />
+          <Plus color={theme.colors.primary} size={19} />
         </Pressable>
         <GestureDetector gesture={gesture}>
           <Pressable
@@ -898,7 +893,7 @@ const FolderEditorRow = memo(function FolderEditorRow({
             value={newChildName}
           />
           <Pressable accessibilityLabel={`${row.name} 하위 폴더 저장`} accessibilityRole="button" disabled={disabled} onPress={onSubmitChild} style={styles.inlineAction}>
-            <Check color={theme.colors.accentGreen} size={18} />
+            <Check color={theme.colors.primary} size={18} />
           </Pressable>
           <Pressable accessibilityLabel={`${row.name} 하위 폴더 추가 취소`} accessibilityRole="button" onPress={onCancelChild} style={styles.inlineAction}>
             <X color={theme.colors.textMuted} size={18} />
@@ -971,11 +966,11 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   treeConnector: {
-    backgroundColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.borderDefault,
     bottom: 0,
     position: 'absolute',
     top: 0,
-    width: 2,
+    width: StyleSheet.hairlineWidth,
   },
   disclosureButton: {
     alignItems: 'center',
@@ -987,12 +982,14 @@ const styles = StyleSheet.create({
   folderName: {
     color: theme.colors.text,
     flex: 1,
+    minWidth: 0,
     fontSize: theme.fontSize.body,
-    fontWeight: '700',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   renameInput: { fontSize: theme.fontSize.body,
     backgroundColor: theme.colors.surfaceAlt,
-    borderColor: theme.colors.borderStrong,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.sm,
     borderWidth: 1,
     color: theme.colors.text,
@@ -1027,16 +1024,17 @@ const styles = StyleSheet.create({
   },
   swipeDeleteAction: {
     alignItems: 'center',
-    backgroundColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerFill,
     justifyContent: 'center',
     width: 72,
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
   },
   swipeDeleteText: {
-    color: theme.colors.buttonText,
+    color: theme.colors.primaryInk,
     fontSize: theme.fontSize.caption,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
     marginTop: theme.spacing.hairline,
   },
   pressed: {
@@ -1051,7 +1049,7 @@ const styles = StyleSheet.create({
   },
   inlineInput: { fontSize: theme.fontSize.body,
     backgroundColor: theme.colors.surfaceAlt,
-    borderColor: theme.colors.borderStrong,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.sm,
     borderWidth: 1,
     color: theme.colors.text,
@@ -1072,7 +1070,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
   },
   insertionLine: {
-    backgroundColor: theme.colors.accentGreen,
+    backgroundColor: theme.colors.primary,
     height: 3,
     left: 0,
     position: 'absolute',
@@ -1085,18 +1083,18 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   insideDropTarget: {
-    backgroundColor: 'rgba(124, 224, 181, 0.08)',
+    backgroundColor: theme.colors.primarySoft,
   },
   insideOutline: {
     ...StyleSheet.absoluteFill,
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primary,
     borderRadius: theme.radius.sm,
     borderWidth: 2,
   },
   dragPreview: {
     alignItems: 'center',
     backgroundColor: theme.colors.surfaceAlt,
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primaryBorder,
     borderRadius: theme.radius.sm,
     borderWidth: 1,
     height: 44,
@@ -1110,6 +1108,7 @@ const styles = StyleSheet.create({
   dragPreviewText: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '700',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
 });

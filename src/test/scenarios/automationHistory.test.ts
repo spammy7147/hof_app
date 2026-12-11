@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { AutomationConvergenceStatus, AutomationHistoryPage } from '../../main/types/api';
-import { App, api, deviceAlert, refreshTokenStorage, ui } from './nativeApp';
+import { serveScenarioBackend } from './backendStub';
+import { App, deviceAlert, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 const historyPath = '/api/automation/unified/history';
 const convergencePath = '/api/automation/unified/convergence';
 const observedAt = '2026-12-11T00:00:00Z';
 
 afterEach(async () => {
-  await ui.cleanup();
-  await api.clearLocalSession();
+  await resetNativeAppState();
 });
 
 it('자동화 기록을 한 번 새로고침하면 최근 판단, 판단 이력, 결과 확인 상태가 갱신된다', async (t) => {
@@ -41,7 +41,7 @@ it('자동화 기록을 한 번 새로고침하면 최근 판단, 판단 이력,
   assert.equal(ui.screen.queryByText('기존 다음 페이지 · 판단'), null);
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 더 보기' }));
   assert.ok(await ui.screen.findByText('갱신된 다음 페이지 · 판단'));
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh']);
 });
 
 for (const failedArea of ['판단 이력', '결과 확인 상태']) {
@@ -95,7 +95,7 @@ for (const failedArea of ['판단 이력', '결과 확인 상태']) {
     assert.ok(await ui.screen.findByText('재조회한 판단'));
     assert.ok(await ui.screen.findByText('재조회한 상태'));
     assert.equal(ui.screen.queryByText(failure), null);
-    assert.deepEqual(writes, []);
+    assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh']);
   });
 }
 
@@ -158,22 +158,28 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
   assert.ok(ui.screen.getByLabelText('결과 확인 상태 불러오는 중'));
   await user.press(ui.screen.getByRole('button', { name: /새 행동 판단 허용/ }));
-  const [title, , buttons] = alert.mock.calls[0].arguments;
-  assert.equal(title, '자동화 보류 해제');
+  const [title, message, buttons] = alert.mock.calls[0].arguments;
+  assert.equal(title, '새 행동 판단 허용');
+  assert.match(message ?? '', /낚시 시작\n대상 범위 · 낚시\n허용 전 확인 · 최신 HOF 화면에서/);
   const confirm = buttons?.find((button) => button.text === '새 판단 허용')?.onPress;
   assert.ok(confirm);
   await ui.act(() => confirm());
-  assert.ok(await ui.screen.findByText('현재 결과를 재확인 중인 행동이 없습니다.'));
+  await ui.waitFor(() => {
+    assert.equal(ui.screen.queryByText('낚시 시작 보류'), null);
+    assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
+    assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
+  });
 
   await ui.act(() => previousStatus.resolve(Response.json(heldStatus)));
   assert.equal(ui.screen.queryByText('낚시 시작 보류'), null);
-  assert.ok(ui.screen.getByText('현재 결과를 재확인 중인 행동이 없습니다.'));
+  assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
+  assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
 
   stage = 'recorded';
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
   assert.ok(await ui.screen.findByText('보류 해제 후 새 판단'));
   assert.ok(ui.screen.getByText('보류 해제 후 새 판단 · 판단'));
-  assert.deepEqual(writes, [releasePath]);
+  assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh', releasePath]);
 });
 
 it('화면을 나갔다 다시 열면 이전 화면에서 시작한 응답을 표시하지 않는다', async (t) => {
@@ -199,7 +205,7 @@ it('화면을 나갔다 다시 열면 이전 화면에서 시작한 응답을 �
   assert.ok(ui.screen.getByLabelText('결과 확인 상태 불러오는 중'));
   await user.press(ui.screen.getByRole('button', { name: '통합 자동화로' }));
   reopened = true;
-  await user.press(await ui.screen.findByRole('button', { name: '기록' }));
+  await user.press(await ui.screen.findByRole('button', { name: '판단 이력 열기' }));
   assert.ok(await ui.screen.findByText('다시 연 화면 판단'));
   assert.ok(await ui.screen.findByText('다시 연 화면 상태'));
 
@@ -213,11 +219,62 @@ it('화면을 나갔다 다시 열면 이전 화면에서 시작한 응답을 �
   assert.ok(ui.screen.getByText('다시 연 화면 상태'));
 });
 
+it('보류 항목이 0건이면 빈 결과 확인 카드를 숨기고, 보류 항목이 있으면 진단 정보를 펼치고 접을 수 있다', async (t) => {
+  let convergence: AutomationConvergenceStatus = { battleGate: null, items: [], localResults: [] };
+  serveBackend(t, (method, url) => {
+    if (method === 'GET' && url.pathname === historyPath) {
+      return Response.json(historyPage(30, '정상 순환 낚시'));
+    }
+    if (method === 'GET' && url.pathname === convergencePath) {
+      return Response.json(convergence);
+    }
+  });
+
+  const user = await openHistory();
+  assert.ok(await ui.screen.findByText('정상 순환 낚시'));
+  assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
+  assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
+
+  convergence = {
+    battleGate: null,
+    items: [{
+      attemptId: 99,
+      entryId: 1,
+      actionKind: 'FISHING_START',
+      scopeKind: 'FISHING_ENTRY',
+      scopeKey: '1',
+      result: 'HELD',
+      successfulObservationCount: 5,
+      nextProbeAt: null,
+      reasonCode: 'FISHING_RESULT_AMBIGUOUS',
+      reasonMessage: '낚시 결과 재확인이 필요합니다.',
+      evidenceCaseId: 'ev-9912',
+      impactScope: '낚시',
+      releaseCondition: '새 판단 허용',
+      canAllowFreshDecision: true,
+    }],
+  };
+  await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
+  assert.ok(await ui.screen.findByText('낚시 결과 재확인이 필요합니다.'));
+  assert.ok(ui.screen.getByLabelText('자동화 결과 확인 상태'));
+  assert.equal(ui.screen.queryByText('FISHING_RESULT_AMBIGUOUS'), null);
+  assert.equal(ui.screen.queryByText('ev-9912'), null);
+
+  const toggle = ui.screen.getAllByRole('button', { name: '진단 정보 보기' })[0];
+  await user.press(toggle);
+  assert.ok(ui.screen.getByText('FISHING_RESULT_AMBIGUOUS'));
+  assert.ok(ui.screen.getByText('ev-9912'));
+
+  await user.press(ui.screen.getByRole('button', { name: '진단 정보 접기' }));
+  assert.equal(ui.screen.queryByText('FISHING_RESULT_AMBIGUOUS'), null);
+  assert.equal(ui.screen.queryByText('ev-9912'), null);
+});
+
 async function openHistory() {
   await refreshTokenStorage.save('stored-session');
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
-  await user.press(await ui.screen.findByRole('button', { name: '기록' }));
+  await user.press(await ui.screen.findByRole('button', { name: '판단 이력 열기' }));
   return user;
 }
 
@@ -234,35 +291,14 @@ function convergenceStatus(reason: string): AutomationConvergenceStatus {
 }
 
 function serveBackend(t: TestContext, respond: (method: string, url: URL) => Response | Promise<Response> | undefined) {
-  const writes: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const method = init?.method ?? 'GET';
-    assert.equal(url.origin, 'https://backend.test');
-    if (method === 'POST' && url.pathname === '/api/auth/refresh') return Response.json({
-      accessToken: 'scenario-access', tokenType: 'Bearer', refreshToken: 'stored-session',
-      accessTokenExpiresAt: '2060-01-01T00:00:00Z', refreshTokenExpiresAt: '2060-02-01T00:00:00Z',
-    });
-    if (method === 'GET' && url.pathname === '/api/app-releases/android/latest') return Response.json({ updateAvailable: false });
-    if (method !== 'GET') writes.push(url.pathname);
-    const response = respond(method, url);
-    if (response) return response;
-    switch (url.pathname) {
-      case '/api/status': return Response.json({
+  return serveScenarioBackend(t, {
+    refreshToken: 'stored-session',
+    reads: {
+      '/api/status': {
         accountId: 1, playerName: '시나리오 계정', funds: 1000, timeCurrent: 80, timeMax: 100, work: '', auction: '',
         totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt,
-      });
-      case '/api/automation/unified': return Response.json({ entries: [], runtime: {
-        lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
-        currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
-      } });
-      case '/api/characters': return Response.json([]);
-      case '/api/characters/sync-jobs/current': return Response.json(null);
-      case '/api/characters/operation-jobs/current': return Response.json({ job: null });
-      case '/api/party-presets/catalog': return Response.json({ folders: [], presets: [] });
-      case '/api/captcha/pass-maintenance': return Response.json({ enabled: false, lifecycleState: 'DISABLED', passState: 'UNKNOWN', userActionRequired: false });
-      default: return new Response(null, { status: 404 });
-    }
-  });
-  return writes;
+      },
+    },
+    respond: ({ method, url }) => respond(method, url),
+  }).writes;
 }

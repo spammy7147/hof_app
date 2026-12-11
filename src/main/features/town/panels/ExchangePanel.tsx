@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import { theme } from '../../../styles/theme';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
 import type {
@@ -144,7 +145,7 @@ function Categories({ data, disabled, onSelect }: { data: ExchangeResponse; disa
   return data.categories.length ? <TownCategoryDropdown triggerLabel="교환 종류 선택" data={data} disabled={disabled} onSelect={onSelect} /> : null;
 }
 function QuantityInput({ value, onChange, valid, min, max, disabled }: { value: string; onChange: (value: string) => void; valid: boolean; min: number; max: number | null; disabled: boolean }) { return <View style={styles.section}><Text style={styles.sectionTitle}>수량</Text><TextInput accessibilityLabel="교환 수량" accessibilityState={{ disabled }} editable={!disabled} keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid, disabled && styles.disabled]} />{!valid ? <Text accessibilityRole="alert" style={styles.error}>{min}~{effectiveMax(max).toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>; }
-function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, reload }: { loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? '교환 시설 정보를 불러오는 중...' : error ?? '교환 시설 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
 function title(mode: ExchangeMode) { return ({ emblem: '교환상점', event: '특별 교환상점', legacy: '유물 가게', ann: '앤의 가게' } as const)[mode]; }
 function informational(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
@@ -152,4 +153,17 @@ function validQuantity(value: string, row: ExchangeResponse['rows'][number] | un
 function effectiveMax(max: number | null) { return Math.min(max ?? 2_147_483_647, 2_147_483_647); }
 function identifyApi(api: TownApi) { const key = api as object; const known = apiKeys.get(key); if (known != null) return known; const next = nextApiKey++; apiKeys.set(key, next); return next; }
 
-const styles = StyleSheet.create({ container: { flex: 1, gap: theme.spacing.md }, section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm }, title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, sectionTitle: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '900' }, hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, warning: { fontSize: theme.fontSize.body, color: theme.colors.accentAmber, lineHeight: theme.lineHeight.body }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body }, currencyBox: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.spacing.md }, input: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, invalid: { borderColor: theme.colors.danger }, button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 }, history: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800', paddingVertical: theme.spacing.sm } });
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: theme.spacing.md },
+  section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
+  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  sectionTitle: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  warning: { fontSize: theme.fontSize.body, color: theme.colors.warning, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  currencyBox: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  invalid: { borderColor: theme.colors.danger },
+  disabled: { opacity: 0.48 },
+  history: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.info, fontWeight: theme.fontWeight.medium, paddingVertical: theme.spacing.sm },
+});

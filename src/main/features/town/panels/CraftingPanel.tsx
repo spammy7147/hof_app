@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AppModal } from '../../../components/AppModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { ScreenHeader } from '../../../components/ScreenHeader';
 import { theme } from '../../../styles/theme';
 import type {
   ClarisCraftRequest, CreateCraftRequest, CraftingMode, CraftingResponse, RefineRequest,
@@ -269,20 +272,18 @@ function RefineCountDropdown({ counts, disabled, selected, onSelect }: { counts:
       <Text numberOfLines={1} style={[styles.dropdownText, selected == null && styles.dropdownPlaceholder]}>{selected == null ? '횟수를 선택하세요' : `${selected.toLocaleString()}회`}</Text>
       <Text style={styles.chevron}>⌄</Text>
     </Pressable>
-    <Modal animationType="fade" onRequestClose={close} transparent visible={open}>
-      <View accessibilityViewIsModal style={styles.modalRoot}>
-        <Pressable accessibilityLabel="제련 횟수 선택 닫기" accessibilityRole="button" onPress={close} style={styles.modalBackdrop} />
-        <View style={styles.dropdownSheet}>
-          <View style={styles.dropdownHeader}>
-            <Text style={styles.dropdownTitle}>제련 횟수 선택</Text>
-            <Pressable accessibilityLabel="제련 횟수 선택 닫기" accessibilityRole="button" onPress={close} style={styles.closeButton}><Text style={styles.closeText}>×</Text></Pressable>
-          </View>
-          <ScrollView accessibilityRole="radiogroup" keyboardShouldPersistTaps="handled" style={styles.materialOptions}>
-            {counts.map((count) => <CategoryOption key={count} checked={count === selected} label={`${count.toLocaleString()}회`} accessibilityLabel={`제련 ${count.toLocaleString()}회`} onPress={() => { onSelect(count); close(); }} />)}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+    <AppModal
+      visible={open}
+      onClose={close}
+      presentation="sheet"
+      title="제련 횟수 선택"
+      cardStyle={styles.dropdownSheet}
+      footer={<PrimaryButton label="닫기" accessibilityLabel="제련 횟수 선택 닫기" variant="secondary" size="compact" onPress={close} />}
+    >
+      <ScrollView accessibilityRole="radiogroup" keyboardShouldPersistTaps="handled" style={styles.materialOptions}>
+        {counts.map((count) => <CategoryOption key={count} checked={count === selected} label={`${count.toLocaleString()}회`} accessibilityLabel={`제련 ${count.toLocaleString()}회`} onPress={() => { onSelect(count); close(); }} />)}
+      </ScrollView>
+    </AppModal>
   </View>;
 }
 function MaterialDropdown({ materials, open, selectedId, onOpen, onClose, onSelect }: {
@@ -304,21 +305,19 @@ function MaterialDropdown({ materials, open, selectedId, onOpen, onClose, onSele
       <Text style={styles.chevron}>⌄</Text>
     </Pressable>
     {!materials.some((item) => item.selectable) ? <Text style={styles.hint}>선택 가능한 추가 소재가 없습니다.</Text> : null}
-    <Modal animationType="fade" onRequestClose={onClose} transparent visible={open}>
-      <View accessibilityViewIsModal style={styles.modalRoot}>
-        <Pressable accessibilityLabel="추가 소재 선택 닫기" accessibilityRole="button" onPress={onClose} style={styles.modalBackdrop} />
-        <View style={styles.dropdownSheet}>
-          <View style={styles.dropdownHeader}>
-            <Text style={styles.dropdownTitle}>추가 소재 선택</Text>
-            <Pressable accessibilityLabel="추가 소재 선택 닫기" accessibilityRole="button" onPress={onClose} style={styles.closeButton}><Text style={styles.closeText}>×</Text></Pressable>
-          </View>
-          <ScrollView keyboardShouldPersistTaps="handled" style={styles.materialOptions}>
-            <MaterialOption checked={selectedId == null} label="사용 안 함" detail="추가 소재 없이 제작" onPress={() => onSelect(null)} />
-            {materials.map((item) => <MaterialOption key={item.id} checked={selectedId === item.id} disabled={!item.selectable} label={item.label} detail={[item.detail, item.owned != null ? `보유 ${item.owned.toLocaleString()}` : null].filter(Boolean).join(' · ')} onPress={() => onSelect(item.id)} />)}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+    <AppModal
+      visible={open}
+      onClose={onClose}
+      presentation="sheet"
+      title="추가 소재 선택"
+      cardStyle={styles.dropdownSheet}
+      footer={<PrimaryButton label="닫기" accessibilityLabel="추가 소재 선택 닫기" variant="secondary" size="compact" onPress={onClose} />}
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" style={styles.materialOptions}>
+        <MaterialOption checked={selectedId == null} label="사용 안 함" detail="추가 소재 없이 제작" onPress={() => onSelect(null)} />
+        {materials.map((item) => <MaterialOption key={item.id} checked={selectedId === item.id} disabled={!item.selectable} label={item.label} detail={[item.detail, item.owned != null ? `보유 ${item.owned.toLocaleString()}` : null].filter(Boolean).join(' · ')} onPress={() => onSelect(item.id)} />)}
+      </ScrollView>
+    </AppModal>
   </View>;
 }
 function MaterialOption({ checked, disabled = false, label, detail, onPress }: { checked: boolean; disabled?: boolean; label: string; detail: string; onPress: () => void }) {
@@ -328,9 +327,21 @@ function MaterialOption({ checked, disabled = false, label, detail, onPress }: {
   </Pressable>;
 }
 function QuantityInput({ value, onChange, min, max, valid, compact = false }: { value: string; onChange: (value: string) => void; min: number; max: number; valid: boolean; compact?: boolean }) { return <View style={compact ? styles.compactSection : styles.section}><Text style={styles.label}>수량</Text><TextInput accessibilityLabel="제작 수량" keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid]} />{!valid ? <Text accessibilityRole="alert" style={styles.error}>{min}~{max.toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>; }
-function CraftingHistoryScreen({ rows, onBack }: { rows: TownRowResponse[]; onBack: () => void }) { return <View style={styles.container}><ActionButton label="제작 화면으로 돌아가기" disabled={false} onPress={onBack} /><TownItemList rows={rows} selectionMode="none" header={<View style={styles.historyHeader}><Text accessibilityRole="header" style={styles.title}>Hall of Pain 기록</Text><Text style={styles.hint}>최근 제련 결과 {rows.length.toLocaleString()}건을 확인합니다.</Text></View>} emptyMessage="저장된 Hall of Pain 기록이 없습니다." /></View>; }
+function CraftingHistoryScreen({ rows, onBack }: { rows: TownRowResponse[]; onBack: () => void }) {
+  return (
+    <View style={styles.container}>
+      <ScreenHeader
+        title="Hall of Pain 기록"
+        subtitle={`최근 제련 결과 ${rows.length.toLocaleString()}건을 확인합니다.`}
+        onBack={onBack}
+        backAccessibilityLabel="제작 화면으로 돌아가기"
+      />
+      <TownItemList rows={rows} selectionMode="none" emptyMessage="저장된 Hall of Pain 기록이 없습니다." />
+    </View>
+  );
+}
 function History({ count, onOpen }: { count: number; onOpen: () => void }) { return <Pressable accessibilityLabel="Hall of Pain 기록 보기" accessibilityRole="button" onPress={onOpen}><Text style={styles.history}>Hall of Pain {count.toLocaleString()}건 보기</Text></Pressable>; }
-function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, reload }: { loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? '제작 시설 정보를 불러오는 중...' : error ?? '제작 시설 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
 function titleFor(mode: CraftingMode) { return ({ workbase: '작업장-재봉틀', claris: '클라리스의 재봉실', refine: '제련공방', create: '제작공방', veteran: '장로대장간' } as const)[mode]; }
 function information(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
@@ -341,53 +352,44 @@ const styles = StyleSheet.create({
   listArea: { flex: 1, minHeight: 0 },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
   compactSection: { gap: theme.spacing.xs },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  itemHeadline: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  label: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '900' },
-  hint: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption },
-  warning: { fontSize: theme.fontSize.body, color: theme.colors.accentAmber, lineHeight: theme.lineHeight.body },
-  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body },
-  fixedValue: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: theme.control.input, paddingHorizontal: theme.spacing.md },
-  fixedValueText: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: '900' },
-  job: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.sm, padding: theme.spacing.md },
-  jobTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
+  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  itemHeadline: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  label: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
+  hint: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  warning: { fontSize: theme.fontSize.body, color: theme.colors.warning, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  fixedValue: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: theme.control.input, paddingHorizontal: theme.spacing.lg },
+  fixedValueText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.primary, fontWeight: theme.fontWeight.semibold },
+  job: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.sm, padding: theme.layout.cardPadding },
+  jobTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   activeJobScreen: { gap: theme.spacing.md, paddingBottom: theme.spacing.xl },
-  input: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
   invalid: { borderColor: theme.colors.danger },
-  button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' },
-  disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.8 },
-  history: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800', paddingVertical: theme.spacing.sm },
-  historyHeader: { gap: theme.spacing.sm, paddingBottom: theme.spacing.md },
-  fixedControls: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, padding: theme.spacing.md },
-  searchField: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: 46, paddingHorizontal: theme.spacing.md },
+  disabled: { opacity: 0.48 },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  history: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.info, fontWeight: theme.fontWeight.medium, paddingVertical: theme.spacing.sm },
+  fixedControls: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, padding: theme.layout.cardPadding },
+  searchField: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.input, paddingHorizontal: theme.spacing.md },
   searchIcon: { color: theme.colors.textMuted, fontSize: theme.fontSize.section },
-  searchInput: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm, minHeight: theme.control.input, minWidth: theme.control.touch, },
-  clearButton: { alignItems: 'center', height: theme.control.touch, justifyContent: 'center', width: theme.control.touch, minHeight: theme.control.touch, minWidth: theme.control.touch, },
+  searchInput: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm, minHeight: theme.control.input, minWidth: theme.control.touch },
+  clearButton: { alignItems: 'center', height: theme.control.touch, justifyContent: 'center', width: theme.control.touch, minHeight: theme.control.touch, minWidth: theme.control.touch },
   clearText: { color: theme.colors.textMuted, fontSize: theme.fontSize.title },
-  searchResult: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, paddingTop: theme.spacing.xs, textAlign: 'right' },
+  searchResult: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontVariant: ['tabular-nums'], paddingTop: theme.spacing.xs, textAlign: 'right' },
   materialField: { gap: theme.spacing.xs },
-  dropdown: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', minHeight: 46, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  dropdownContent: { flex: 1 },
-  dropdownText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '700' },
+  dropdown: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.denseRow, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  dropdownContent: { flex: 1, minWidth: 0 },
+  dropdownText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.medium },
   dropdownPlaceholder: { color: theme.colors.textMuted },
-  materialOwned: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, paddingTop: theme.spacing.hairline },
+  materialOwned: { color: theme.colors.primary, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontVariant: ['tabular-nums'], paddingTop: theme.spacing.hairline },
   chevron: { color: theme.colors.textMuted, fontSize: theme.fontSize.title, marginLeft: theme.spacing.sm },
-  modalRoot: { flex: 1, justifyContent: 'flex-end' },
-  modalBackdrop: { backgroundColor: theme.colors.overlay, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  dropdownSheet: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderTopLeftRadius: theme.radius.md, borderTopRightRadius: theme.radius.md, borderWidth: 1, maxHeight: '70%', padding: theme.spacing.lg },
-  dropdownHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: theme.spacing.md },
-  dropdownTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  closeButton: { alignItems: 'center', height: theme.control.touch, justifyContent: 'center', width: theme.control.touch, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  closeText: { color: theme.colors.textMuted, fontSize: theme.fontSize.title },
-  materialOptions: { flexGrow: 0 },
-  materialOption: { alignItems: 'center', borderBottomColor: theme.colors.border, borderBottomWidth: 1, flexDirection: 'row', gap: theme.spacing.md, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm, minWidth: theme.control.touch, },
-  materialOptionSelected: { backgroundColor: theme.colors.surfaceAlt },
-  materialOptionText: { flex: 1, gap: theme.spacing.hairline },
-  optionLabel: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' },
-  optionDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  radio: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 2, height: 20, justifyContent: 'center', width: 20 },
-  radioSelected: { borderColor: theme.colors.accentGreen },
-  radioDot: { backgroundColor: theme.colors.accentGreen, borderRadius: 5, height: 10, width: 10 },
+  dropdownSheet: { maxHeight: '72%' },
+  materialOptions: { maxHeight: 280 },
+  materialOption: { alignItems: 'center', borderBottomColor: theme.colors.borderSubtle, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: theme.spacing.md, minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm },
+  materialOptionSelected: { backgroundColor: theme.colors.primarySoft },
+  materialOptionText: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  optionLabel: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  optionDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.regular },
+  radio: { alignItems: 'center', borderColor: theme.colors.borderDefault, borderRadius: theme.radius.pill, borderWidth: 2, height: 18, justifyContent: 'center', width: 18 },
+  radioSelected: { borderColor: theme.colors.primary },
+  radioDot: { backgroundColor: theme.colors.primary, borderRadius: theme.radius.pill, height: 8, width: 8 },
 });

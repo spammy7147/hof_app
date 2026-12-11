@@ -11,16 +11,12 @@ import type {
   PartyPresetCatalogResponse,
   TypedAutomationAggregateResponse,
 } from '../../main/types/api';
-import { App, api, appState, BackendApiClient, platform, refreshTokenStorage, RequiredUpdateGate, ui } from './nativeApp';
+import { App, api, appState, BackendApiClient, deviceAlert, platform, refreshTokenStorage, RequiredUpdateGate, resetNativeAppState, ui } from './nativeApp';
 import { UnifiedAutomationController } from '../../main/domain/unifiedAutomationController';
 import { useAuthenticatedBootstrap, type AuthenticatedBootstrap } from '../../main/features/auth/useAuthenticatedBootstrap';
 import { createSseConnection as createWebSseConnection } from '../../main/services/sseClient.web';
 
-afterEach(async () => {
-  appState.emit('active');
-  await ui.cleanup();
-  await api.clearLocalSession();
-});
+afterEach(resetNativeAppState);
 
 it('수동 전투가 CAPTCHA_REQUIRED를 받으면 차단형 캡차 모달이 열리고 인증 후 전투가 한 번 재시도되어 성공한다', async (t) => {
   const { map, characters, presets } = battleFixtures();
@@ -128,6 +124,7 @@ it('마을 요청(낚시터)이 CAPTCHA_REQUIRED를 받으면 차단형 캡차 �
 
   assert.ok(await ui.screen.findByText('보안문자를 입력해 주세요.'));
   assert.equal(startCalls, 1);
+  assert.ok(ui.screen.getByRole('button', { name: '마을 작업 취소' }));
 
   await user.type(ui.screen.getByLabelText('보안문자 입력'), 'FISH');
   await user.press(ui.screen.getByRole('button', { name: '제출' }));
@@ -137,7 +134,7 @@ it('마을 요청(낚시터)이 CAPTCHA_REQUIRED를 받으면 차단형 캡차 �
   assert.equal(startCalls, 2);
 });
 
-it('차단형 캡차 준비가 실패하면 취소로 영구 대기를 벗어날 수 있고, 만료 응답은 오류를 표시한다', async (t) => {
+it('차단형 캡차 준비 오류와 만료 응답은 취소할 수 있고, 요청 기한이 지나면 전투 대기를 해제한다', async (t) => {
   const { map, characters, presets } = battleFixtures();
   const pendingCaptcha = captchaFixture({ status: 'READY', preparationVersion: 2 });
   let battleCalls = 0;
@@ -159,6 +156,7 @@ it('차단형 캡차 준비가 실패하면 취소로 영구 대기를 벗어날
       if (prepareCalls === 1) {
         return Response.json({ message: '캡차를 준비하지 못했습니다.' }, { status: 503 });
       }
+      if (prepareCalls === 3) return new Promise<Response>(() => {});
       return Response.json(pendingCaptcha);
     }
     if (method === 'POST' && path === `/api/captcha/${pendingCaptcha.id}/answer`) {
@@ -173,12 +171,12 @@ it('차단형 캡차 준비가 실패하면 취소로 영구 대기를 벗어날
 
   // 준비 실패 시 오류와 취소·새로고침 버튼이 보인다
   assert.ok(await ui.screen.findByText('캡차를 준비하지 못했습니다.'));
-  assert.ok(ui.screen.getByRole('button', { name: '취소' }));
-  assert.ok(ui.screen.getByRole('button', { name: '새로고침' }));
+  assert.ok(ui.screen.getByRole('button', { name: '전투 취소' }));
+  assert.ok(ui.screen.getByRole('button', { name: '다시 확인' }));
 
   // 취소를 누르면 모달이 닫히고 대기가 해제된다
-  await user.press(ui.screen.getByRole('button', { name: '취소' }));
-  await ui.waitFor(() => assert.equal(ui.screen.queryByRole('button', { name: '취소' }), null));
+  await user.press(ui.screen.getByRole('button', { name: '전투 취소' }));
+  await ui.waitFor(() => assert.equal(ui.screen.queryByRole('button', { name: '전투 취소' }), null));
   assert.equal(battleCalls, 1);
 
   // 다시 전투를 시도해 캡차가 준비된 뒤 EXPIRED 응답을 받으면 오류 안내를 표시하고 전투를 재시도하지 않는다
@@ -190,8 +188,25 @@ it('차단형 캡차 준비가 실패하면 취소로 영구 대기를 벗어날
   assert.ok(await ui.screen.findByText(/만료되었거나 확인할 수 없습니다/));
   assert.equal(battleCalls, 2);
   // 만료 오류 상태에서도 취소로 탈출 가능해야 한다
-  await user.press(ui.screen.getByRole('button', { name: '취소' }));
-  await ui.waitFor(() => assert.equal(ui.screen.queryByRole('button', { name: '취소' }), null));
+  await user.press(ui.screen.getByRole('button', { name: '전투 취소' }));
+  await ui.waitFor(() => assert.equal(ui.screen.queryByRole('button', { name: '전투 취소' }), null));
+
+  let expire: (() => void) | undefined;
+  const setNativeTimeout = globalThis.setTimeout;
+  const clock = t.mock.method(globalThis, 'setTimeout', (callback: () => void, delay?: number) => {
+    if (delay !== 30_000) return setNativeTimeout(callback, delay);
+    expire = callback;
+    return setNativeTimeout(() => undefined, 0);
+  });
+  await user.press(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
+  assert.equal(prepareCalls, 3);
+  assert.ok(ui.screen.getByRole('button', { name: '전투 취소' }));
+  await ui.act(() => { assert.ok(expire); expire(); });
+  clock.mock.restore();
+  assert.equal(ui.screen.queryByRole('button', { name: '전투 취소' }), null);
+  assert.ok(ui.screen.getByText('캡차 요청 확인 시간이 지났습니다. 현재 상태를 다시 확인해 주세요.'));
+  assert.ok(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
+  assert.equal(battleCalls, 3);
 });
 
 it('캡차 제출 중 중복 제출과 새로고침이 차단되고, 닫힘 후 늦게 도착한 응답은 무시된다', async (t) => {
@@ -231,7 +246,7 @@ it('캡차 제출 중 중복 제출과 새로고침이 차단되고, 닫힘 후 
 
   const user = ui.userEvent.setup();
   await openAuthenticatedApp();
-  const openBtn = await ui.screen.findByText('직접 인증');
+  const openBtn = await ui.screen.findByRole('button', { name: /통행증 상태.*직접 인증 열기/ });
   await user.press(openBtn);
   assert.equal(prepareCalls, 1);
 
@@ -243,7 +258,7 @@ it('캡차 제출 중 중복 제출과 새로고침이 차단되고, 닫힘 후 
   assert.equal(ui.screen.queryByText('보안문자를 입력해 주세요.'), null);
 
   // 다시 열어서 제출 시작 후 제출 중 새로고침 비활성화 + 중복 제출 차단 검증
-  await user.press(ui.screen.getByText('직접 인증'));
+  await user.press(ui.screen.getByRole('button', { name: /통행증 상태.*직접 인증 열기/ }));
   assert.ok(await ui.screen.findByText('보안문자를 입력해 주세요.'));
   await user.type(ui.screen.getByLabelText('보안문자 입력'), 'ABCD');
   const submitButton = ui.screen.getByRole('button', { name: '제출' });
@@ -339,7 +354,7 @@ it('자동화 STOPPED와 통행증 비활성 상태에서는 주기 폴링이 �
   // 자동화를 RUNNING으로 시작하면 3초 폴링이 시작된다
   passEnabled = true;
   await ui.act(async () => {
-    await ui.fireEvent.press(ui.screen.getByRole('button', { name: '실행' }));
+    await ui.fireEvent.press(ui.screen.getByRole('button', { name: '시작' }));
   });
   await flushTimers(t, 3_000);
   assert.equal(automationReads, 2);
@@ -498,6 +513,7 @@ it('인증 세대가 바뀐 뒤 401 갱신은 이전 세대의 느린 refresh에
 it('로그아웃 실패 시 로그아웃 마무리 안내를 표시하고, 지금 다시 시도 연타를 단일 요청으로 합친 뒤 로그아웃을 완료한다', async (t) => {
   let logoutCalls = 0;
   const secondLogout = Promise.withResolvers<Response>();
+  const alert = t.mock.method(deviceAlert, 'alert', () => {});
 
   serveBackend(t, (method, path) => {
     if (method === 'POST' && path === '/api/auth/logout') {
@@ -513,6 +529,9 @@ it('로그아웃 실패 시 로그아웃 마무리 안내를 표시하고, 지�
   await openAuthenticatedApp();
   await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
   await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+  const confirm = alert.mock.calls[0]?.arguments[2]?.find(({ text }) => text === '로그아웃');
+  assert.ok(confirm?.onPress);
+  await ui.act(() => { confirm.onPress?.(); });
 
   assert.ok(await ui.screen.findByText('로그아웃 마무리 중'));
   assert.equal(logoutCalls, 1);

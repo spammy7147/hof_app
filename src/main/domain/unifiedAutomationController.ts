@@ -50,7 +50,9 @@ export type UnifiedAutomationControllerApi = {
 export type UnifiedAutomationControllerSnapshot = {
   aggregate: TypedAutomationAggregateResponse | null;
   loading: boolean;
-  actionSaving: boolean;
+  actionSaving: UnifiedAutomationAction | null;
+  loadError: string | null;
+  controlError: string | null;
   savingEntryIds: number[];
   savingTypes: AutomationType[];
   reordering: boolean;
@@ -64,7 +66,9 @@ function initialSnapshot(): UnifiedAutomationControllerSnapshot {
   return {
     aggregate: null,
     loading: false,
-    actionSaving: false,
+    actionSaving: null,
+    loadError: null,
+    controlError: null,
     savingEntryIds: [],
     savingTypes: [],
     reordering: false,
@@ -164,7 +168,7 @@ export class UnifiedAutomationController {
     const runtimeAtStart = this.runtimeRevision;
     if (!silent) {
       this.loadingCount += 1;
-      this.patchSnapshot({ loading: true, error: null, message: null });
+      this.patchSnapshot({ loading: true });
     }
     try {
       const loaded = await this.api.fetch();
@@ -180,13 +184,14 @@ export class UnifiedAutomationController {
         ...next,
         entries: this.mergeBattleProgress(loaded, aggregateSequence, next.entries),
       });
-      if (silent && current != null && JSON.stringify(resolved) === JSON.stringify(current)) {
-        return;
+      if (!silent || JSON.stringify(resolved) !== JSON.stringify(current)) {
+        this.applyResolvedAggregate(resolved);
       }
-      this.applyResolvedAggregate(resolved);
+      if (this.snapshot.loadError != null) this.patchSnapshot({ loadError: null });
     } catch (error) {
-      if (this.isLatestLoad(generation, sequence) && (!silent || this.snapshot.aggregate == null)) {
-        this.setError(error);
+      if (this.isLatestLoad(generation, sequence)) {
+        const loadError = toUserFacingErrorMessage(error);
+        if (this.snapshot.loadError !== loadError) this.patchSnapshot({ loadError });
       }
     } finally {
       if (!silent && this.generation === generation) {
@@ -283,7 +288,7 @@ export class UnifiedAutomationController {
     return this.saveSettings('RAID', request, (body) => this.requireApi(this.api.updateRaid, '레이드')(body));
   }
   fetchHistory(cursor?: number): Promise<AutomationHistoryPage> { return this.requireApi(this.api.fetchHistory, '자동화 기록')(cursor); }
-  fetchConvergence(): Promise<AutomationConvergenceStatus> { return this.requireApi(this.api.fetchConvergence, '자동화 결과 확인')(); }
+  async fetchConvergence(): Promise<AutomationConvergenceStatus> { return this.requireApi(this.api.fetchConvergence, '자동화 결과 확인')(); }
   allowFreshDecision(attemptId: number): Promise<AutomationConvergenceStatus> { return this.requireApi(this.api.allowFreshDecision, '새 행동 판단')(attemptId); }
 
   allowLocalFreshDecision(actionId: number): Promise<AutomationConvergenceStatus> { return this.requireApi(this.api.allowLocalFreshDecision, '후처리 보류 해제')(actionId); }
@@ -307,10 +312,10 @@ export class UnifiedAutomationController {
   }
 
   async changeState(action: UnifiedAutomationAction): Promise<void> {
-    if (this.snapshot.actionSaving) return;
+    if (this.snapshot.actionSaving != null) return;
     const generation = this.generation;
     const sequence = ++this.operationSequence;
-    this.patchSnapshot({ actionSaving: true, error: null, message: null });
+    this.patchSnapshot({ actionSaving: action, controlError: null });
     try {
       const response = await this.api.changeState(action);
       if (this.generation !== generation) return;
@@ -323,9 +328,9 @@ export class UnifiedAutomationController {
       );
       this.applyAggregate({ entries, runtime: response.runtime, hofStatus: response.hofStatus });
     } catch (error) {
-      if (this.generation === generation) this.setError(error);
+      if (this.generation === generation) this.patchSnapshot({ controlError: toUserFacingErrorMessage(error) });
     } finally {
-      if (this.generation === generation) this.patchSnapshot({ actionSaving: false });
+      if (this.generation === generation) this.patchSnapshot({ actionSaving: null });
     }
   }
 
@@ -796,9 +801,10 @@ export class UnifiedAutomationController {
   private async reloadAfterSettingsConflict(generation: number): Promise<void> {
     await this.load();
     if (this.generation === generation && this.snapshot.error == null) {
+      const error = this.snapshot.loadError;
       this.patchSnapshot({
-        error: null,
-        message: '다른 곳에서 설정이 변경되어 최신 맵 묶음 설정을 다시 불러왔어요.',
+        error,
+        message: error ?? '다른 곳에서 설정이 변경되어 최신 맵 묶음 설정을 다시 불러왔어요.',
       });
     }
   }

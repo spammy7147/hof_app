@@ -11,15 +11,11 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
-import type { BattleResource } from '../features/battle/useBattleResource';
-import {
-  type BattlePartyMember,
-  toRunBattleRequest,
-} from '../domain/battleParty';
+import { PrimaryButton } from '../components/PrimaryButton';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { orderBattleCategories } from '../domain/battleCategories';
 import {
   buildBattleMapStateKey,
@@ -29,9 +25,16 @@ import {
   mergeBattleMapAvailability,
   type BattleMapGroup,
 } from '../domain/battleMaps';
+import {
+  type BattlePartyMember,
+  toRunBattleRequest,
+} from '../domain/battleParty';
 import { getBattleResultRounds } from '../domain/battleResults';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import { BattleRunPanel } from '../features/battle/components/BattleRunPanel';
+import type { BattleResource } from '../features/battle/useBattleResource';
+import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
+import { ManualResultUnconfirmedError } from '../services/backendApi';
 import { theme } from '../styles/theme';
 import type {
   BattleCategoryResponse,
@@ -40,16 +43,24 @@ import type {
   FishingBattleTarget,
   HofCharacter,
 } from '../types/api';
-import { PrimaryButton } from '../components/PrimaryButton';
-import { ManualResultUnconfirmedError } from '../services/backendApi';
+
+export type RecentManualBattle = FishingBattleTarget & { name: string };
 
 type BattleTabScreenProps = {
+  active?: boolean;
   authenticated: boolean;
   battle: BattleResource;
   characters: HofCharacter[];
   partyPresetCatalog: PartyPresetCatalogResource;
+  recentBattles: readonly RecentManualBattle[];
+  onBattleCompleted: (battle: RecentManualBattle) => void;
   initialTarget?: FishingBattleTarget | null;
   onInitialTargetConsumed?: () => void;
+};
+
+type TargetNavigation = {
+  target: FishingBattleTarget;
+  status: 'checking' | 'missing' | 'failed';
 };
 
 const categoryIcons: Record<string, LucideIcon> = {
@@ -93,15 +104,18 @@ type BattleTreeRow =
  * 카테고리 > 그룹 > 맵 트리를 보여주고, 선택한 맵에서 5인 파티/패턴을 골라 1회 또는 3회 전투를 실행한다.
  */
 export function BattleTabScreen({
+  active = true,
   authenticated,
   battle,
   characters,
   partyPresetCatalog,
+  recentBattles,
+  onBattleCompleted,
   initialTarget,
   onInitialTargetConsumed,
 }: BattleTabScreenProps) {
   const {
-    categories, loading: isLoading, errorMessage,
+    categories, loaded, loading: isLoading, errorMessage,
     loadCategories: onLoadCategories, loadMaps: onLoadMaps, loadMapCatalog: onLoadMapCatalog, run: onRunBattle,
     categoriesToConfirm, confirmBattleAvailability,
   } = battle;
@@ -113,21 +127,30 @@ export function BattleTabScreen({
   const [mapErrorsByCategory, setMapErrorsByCategory] = useState<Record<string, string>>({});
   const [expandedGroupKeys, setExpandedGroupKeys] = useState<string[]>([]);
   const [expandedMapKey, setExpandedMapKey] = useState<string | null>(null);
-  const [runningMapKey, setRunningMapKey] = useState<string | null>(null);
+  const [runningBattle, setRunningBattle] = useState<{ mapKey: string; count: 1 | 3 } | null>(null);
   const runPending = useRef(false);
-  const screenActive = useRef(false);
+  const mounted = useRef(false);
+  const visibilityGeneration = useRef(0);
+  const wasActive = useRef(active);
   const [runErrorsByMapKey, setRunErrorsByMapKey] = useState<Record<string, string>>({});
   const [resultsByMapKey, setResultsByMapKey] = useState<Record<string, BattleResultResponse>>({});
+  const [targetNavigation, setTargetNavigation] = useState<TargetNavigation | null>(null);
+  const [jumpMapKey, setJumpMapKey] = useState<string | null>(null);
+  const listRef = useRef<FlatList<BattleTreeRow>>(null);
 
   useEffect(() => {
-    screenActive.current = true;
-    return () => { screenActive.current = false; };
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
 
+  useLayoutEffect(() => {
+    return () => { visibilityGeneration.current += 1; };
+  }, [active]);
+
   useEffect(() => {
-    if (categories.length > 0 || isLoading || errorMessage) return;
+    if (!active || loaded || isLoading || errorMessage) return;
     onLoadCategories();
-  }, [categories.length, errorMessage, isLoading, onLoadCategories]);
+  }, [active, loaded, errorMessage, isLoading, onLoadCategories]);
 
   const orderedCategories = useMemo(() => orderBattleCategories(categories), [categories]);
 
@@ -162,7 +185,9 @@ export function BattleTabScreen({
 
     const requestId = (mapRequestIds.current[category.id] ?? 0) + 1;
     mapRequestIds.current[category.id] = requestId;
-    const isCurrent = () => screenActive.current && mapRequestIds.current[category.id] === requestId;
+    const isCurrent = () => mounted.current && mapRequestIds.current[category.id] === requestId;
+    const startingVisibility = visibilityGeneration.current;
+    const canApply = () => isCurrent() && (!forRecovery || visibilityGeneration.current === startingVisibility);
     setLoadingCategories((current) => ({ ...current, [category.id]: true }));
     setMapErrorsByCategory((current) => {
       const next = { ...current };
@@ -172,16 +197,16 @@ export function BattleTabScreen({
 
     try {
       const loadedMaps = await (forRecovery
-        ? confirmBattleAvailability(category.id, isCurrent)
+        ? confirmBattleAvailability(category.id, canApply)
         : onLoadMaps(category.id));
-      if (!isCurrent()) return null;
+      if (!canApply()) return null;
       setMapsByCategory((current) => ({
         ...current,
         [category.id]: mergeBattleMapAvailability(current[category.id] ?? [], loadedMaps),
       }));
       return loadedMaps;
     } catch (error) {
-      if (!isCurrent()) return null;
+      if (!canApply()) return null;
       setMapErrorsByCategory((current) => ({
         ...current,
         [category.id]: error instanceof Error ? error.message : '맵 목록을 불러오지 못했습니다.',
@@ -194,33 +219,67 @@ export function BattleTabScreen({
     }
   }, [authenticated, confirmBattleAvailability, onLoadMaps]);
 
+  useEffect(() => {
+    const returning = active && !wasActive.current;
+    wasActive.current = active;
+    if (!returning || !expandedCategoryId || runningBattle || initialTarget
+      || targetNavigation?.status === 'checking' || categoriesToConfirm.has(expandedCategoryId)) return;
+    const category = categories.find((item) => item.id === expandedCategoryId);
+    if (category) void loadMaps(category);
+  }, [active, categories, categoriesToConfirm, expandedCategoryId, initialTarget, loadMaps, runningBattle, targetNavigation]);
+
   useVisibleRefresh(() => {
-    if (!expandedCategoryId || categoriesToConfirm.has(expandedCategoryId) || mapErrorsByCategory[expandedCategoryId] || runningMapKey) return;
+    if (!active || !expandedCategoryId || categoriesToConfirm.has(expandedCategoryId) || mapErrorsByCategory[expandedCategoryId]
+      || runningBattle || targetNavigation?.status === 'checking') return;
     const category = categories.find((item) => item.id === expandedCategoryId);
     if (category) void loadMaps(category);
   });
 
   useEffect(() => {
-    if (!initialTarget || !authenticated) return;
-    const category = categories.find((candidate) => candidate.id === initialTarget.categoryId);
-    if (!category) return;
+    if (!active || !initialTarget || !authenticated) return;
+    setTargetNavigation({ target: initialTarget, status: 'checking' });
+    onInitialTargetConsumed?.();
+  }, [active, authenticated, initialTarget, onInitialTargetConsumed]);
+
+  useEffect(() => {
+    if (!active || targetNavigation?.status !== 'checking' || isLoading || (!loaded && !errorMessage)) return;
+    const { target } = targetNavigation;
+    const category = categories.find((candidate) => candidate.id === target.categoryId);
+    if (!category) {
+      setTargetNavigation({ target, status: errorMessage ? 'failed' : 'missing' });
+      return;
+    }
+    if (!category.enabled) {
+      setTargetNavigation({ target, status: 'missing' });
+      return;
+    }
+
     let cancelled = false;
     setExpandedCategoryId(category.id);
     if (categoriesToConfirm.has(category.id)) {
-      onInitialTargetConsumed?.();
+      setTargetNavigation(null);
       return;
     }
     void loadMaps(category).then((maps) => {
-      if (cancelled || !maps) return;
-      const targetMap = maps.find((map) => map.mapCode === initialTarget.mapCode);
-      if (!targetMap) return;
-      const group = groupBattleMaps(maps).find((candidate) => candidate.maps.some((map) => map.mapCode === initialTarget.mapCode));
-      setExpandedGroupKeys(group ? [group.key] : []);
-      setExpandedMapKey(buildBattleMapStateKey(targetMap));
-      onInitialTargetConsumed?.();
+      if (cancelled) return;
+      if (!maps) {
+        setTargetNavigation({ target, status: 'failed' });
+        return;
+      }
+      const group = groupBattleMaps(maps).find((candidate) => candidate.maps.some((map) => map.mapCode === target.mapCode));
+      const targetMap = group?.maps.find((map) => map.mapCode === target.mapCode);
+      if (!group || !targetMap) {
+        setTargetNavigation({ target, status: 'missing' });
+        return;
+      }
+      const key = buildBattleMapStateKey(targetMap);
+      setExpandedGroupKeys((current) => current.includes(group.key) ? current : [...current, group.key]);
+      setExpandedMapKey(key);
+      setJumpMapKey(key);
+      setTargetNavigation(null);
     });
     return () => { cancelled = true; };
-  }, [authenticated, categories, categoriesToConfirm, initialTarget?.categoryId, initialTarget?.mapCode, onInitialTargetConsumed, loadMaps]);
+  }, [active, categories, categoriesToConfirm, errorMessage, isLoading, loaded, loadMaps, targetNavigation]);
 
   /**
    * 카테고리 카드를 열고 닫는다.
@@ -228,6 +287,7 @@ export function BattleTabScreen({
    * 새 카테고리를 열 때는 이전 그룹/맵 확장 상태를 초기화한 뒤 해당 카테고리의 맵 목록을 준비한다.
    */
   const toggleCategory = useCallback((category: BattleCategoryResponse) => {
+    setTargetNavigation(null);
     if (expandedCategoryId === category.id) {
       setExpandedCategoryId(null);
       setExpandedGroupKeys([]);
@@ -246,6 +306,7 @@ export function BattleTabScreen({
    * 여러 그룹을 동시에 펼칠 수 있도록 열린 groupKey 목록을 배열로 관리한다.
    */
   const toggleGroup = useCallback((groupKey: string) => {
+    setTargetNavigation(null);
     setExpandedGroupKeys((current) => (
       current.includes(groupKey)
         ? current.filter((key) => key !== groupKey)
@@ -260,10 +321,10 @@ export function BattleTabScreen({
    */
   const toggleMap = useCallback((map: BattleMapResponse) => {
     if (categoriesToConfirm.has(map.categoryId) || loadingCategories[map.categoryId] || mapErrorsByCategory[map.categoryId] || !map.enabled || !map.resolved || map.mapCode == null) return;
+    setTargetNavigation(null);
     const mapKey = buildBattleMapStateKey(map);
     const willExpand = expandedMapKey !== mapKey;
     setExpandedMapKey(willExpand ? mapKey : null);
-
   }, [categoriesToConfirm, expandedMapKey, loadingCategories, mapErrorsByCategory]);
 
   /**
@@ -334,7 +395,8 @@ export function BattleTabScreen({
     }
 
     runPending.current = true;
-    setRunningMapKey(mapKey);
+    const target = { categoryId: map.categoryId, mapCode: map.mapCode, name: map.name };
+    setRunningBattle({ mapKey, count: battleCount });
     setRunErrorsByMapKey((current) => {
       const next = { ...current };
       delete next[mapKey];
@@ -352,16 +414,17 @@ export function BattleTabScreen({
       const result = await onRunBattle({
         ...request,
       });
-      if (!screenActive.current) return;
+      if (!mounted.current) return;
+      onBattleCompleted(target);
       setResultsByMapKey((current) => ({
         ...current,
         [mapKey]: result,
       }));
       refreshMapsAfterBattle(map, battleCount, result);
     } catch (error) {
-      if (!screenActive.current) return;
+      if (!mounted.current) return;
       if (error instanceof ManualResultUnconfirmedError) {
-        setExpandedMapKey((current) => current === mapKey ? null : current);
+        setExpandedMapKey((current) => (current === mapKey ? null : current));
         setResultsByMapKey((current) => {
           const next = { ...current };
           delete next[mapKey];
@@ -375,9 +438,9 @@ export function BattleTabScreen({
       }));
     } finally {
       runPending.current = false;
-      if (screenActive.current) setRunningMapKey((current) => (current === mapKey ? null : current));
+      if (mounted.current) setRunningBattle(null);
     }
-  }, [authenticated, categoriesToConfirm, characters, loadingCategories, mapErrorsByCategory, onRunBattle, refreshMapsAfterBattle]);
+  }, [authenticated, categoriesToConfirm, characters, loadingCategories, mapErrorsByCategory, onBattleCompleted, onRunBattle, refreshMapsAfterBattle]);
 
   /**
    * FlatList가 바로 그릴 수 있도록 카테고리/상태/그룹/맵을 하나의 row 배열로 평탄화한다.
@@ -402,9 +465,9 @@ export function BattleTabScreen({
 
       if (!categoryExpanded) continue;
 
-      const errorMessage = mapErrorsByCategory[category.id] ?? null;
+      const categoryError = mapErrorsByCategory[category.id] ?? null;
       if (categoriesToConfirm.has(category.id)) {
-        rows.push({ type: 'state', key: `state:${category.id}:unconfirmed`, category, state: 'unconfirmed', errorMessage });
+        rows.push({ type: 'state', key: `state:${category.id}:unconfirmed`, category, state: 'unconfirmed', errorMessage: categoryError });
         continue;
       }
       if (loadingCategories[category.id]) {
@@ -417,19 +480,19 @@ export function BattleTabScreen({
         });
       }
 
-      if (errorMessage && !loadingCategories[category.id]) {
+      if (categoryError && !loadingCategories[category.id]) {
         rows.push({
           type: 'state',
           key: `state:${category.id}:error`,
           category,
           state: 'error',
-          errorMessage,
+          errorMessage: categoryError,
         });
       }
 
       const groups = groupBattleMaps(maps);
       if (groups.length === 0) {
-        if (loadingCategories[category.id] || errorMessage) continue;
+        if (loadingCategories[category.id] || categoryError) continue;
         rows.push({
           type: 'state',
           key: `state:${category.id}:empty`,
@@ -471,28 +534,81 @@ export function BattleTabScreen({
     mapsByCategory,
     orderedCategories,
   ]);
-  const ListHeaderComponent = useMemo(() => (
+
+  useEffect(() => {
+    if (!active || jumpMapKey === null) return;
+    const index = treeRows.findIndex((row) => row.key === `map:${jumpMapKey}`);
+    if (index >= 0) listRef.current?.scrollToIndex({ index, animated: false });
+    setJumpMapKey(null);
+  }, [active, jumpMapKey, treeRows]);
+
+  const ListHeaderComponent = (
     <View style={styles.headerStack}>
-      <View style={styles.header}>
-        <Text style={styles.title}>전투</Text>
-        <Text style={styles.meta}>{orderedCategories.length}개 분류</Text>
-      </View>
+      <ScreenHeader
+        title="전투"
+        right={<Text style={styles.meta}>{orderedCategories.length}개 분류</Text>}
+      />
+
+      {recentBattles.length > 0 ? (
+        <View style={styles.recentBattles}>
+          <Text accessibilityRole="header" style={styles.recentTitle}>최근 전투</Text>
+          <View style={styles.shortcutActions}>
+            {recentBattles.map((target) => (
+              <PrimaryButton
+                key={JSON.stringify([target.categoryId, target.mapCode])}
+                label={target.name}
+                accessibilityLabel={`최근 전투 ${target.name} 선택`}
+                size="compact"
+                variant="secondary"
+                disabled={Boolean(runningBattle) || targetNavigation?.status === 'checking'}
+                onPress={() => setTargetNavigation({ target, status: 'checking' })}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {targetNavigation && targetNavigation.status !== 'checking' ? (
+        <View style={[styles.statePanel, styles.warningStatePanel]}>
+          <Text accessibilityRole="alert" style={[styles.stateText, styles.tintedStateText]}>
+            {targetNavigation.status === 'missing'
+              ? '최신 맵 목록에서 전투 대상을 찾을 수 없습니다.'
+              : '전투 대상을 확인하지 못했습니다.'}
+            {targetNavigation.target.name ? ` (${targetNavigation.target.name})` : ''}
+          </Text>
+          <View style={styles.shortcutActions}>
+            <PrimaryButton
+              label="다시 확인"
+              size="compact"
+              variant="secondary"
+              onPress={() => {
+                if (!categories.some((category) => category.id === targetNavigation.target.categoryId) || errorMessage) {
+                  void onLoadCategories();
+                }
+                setTargetNavigation({ ...targetNavigation, status: 'checking' });
+              }}
+            />
+            <PrimaryButton label="닫기" size="compact" variant="ghost" onPress={() => setTargetNavigation(null)} />
+          </View>
+        </View>
+      ) : null}
 
       {isLoading && orderedCategories.length === 0 ? (
         <View style={styles.statePanel}>
-          <ActivityIndicator color={theme.colors.accentGreen} />
+          <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.stateText}>전투 목록 확인 중</Text>
         </View>
       ) : null}
 
       {errorMessage != null && errorMessage.length > 0 && orderedCategories.length === 0 ? (
-        <View style={styles.statePanel}>
+        <View style={[styles.statePanel, styles.errorStatePanel]}>
           <Text style={styles.errorText}>{errorMessage}</Text>
-          <PrimaryButton label="다시 시도" variant="secondary" onPress={onLoadCategories} />
+          <PrimaryButton label="다시 시도" variant="secondary" size="compact" onPress={onLoadCategories} />
         </View>
       ) : null}
     </View>
-  ), [errorMessage, isLoading, onLoadCategories, orderedCategories.length]);
+  );
+
   /**
    * treeRows의 row 타입에 맞는 화면 조각을 선택한다.
    *
@@ -535,23 +651,26 @@ export function BattleTabScreen({
             />
           </View>
         );
-      case 'map':
+      case 'map': {
+        const mapKey = buildBattleMapStateKey(item.map);
         return (
           <View style={styles.mapTreeBranch}>
             <BattleMapRow
               map={item.map}
               availabilityState={loadingCategories[item.map.categoryId] ? 'checking' : mapErrorsByCategory[item.map.categoryId] ? 'error' : null}
               characters={characters}
-              expanded={expandedMapKey === buildBattleMapStateKey(item.map)}
-              isRunning={runningMapKey === buildBattleMapStateKey(item.map)}
-              result={resultsByMapKey[buildBattleMapStateKey(item.map)] ?? null}
-              errorMessage={runErrorsByMapKey[buildBattleMapStateKey(item.map)] ?? null}
+              expanded={expandedMapKey === mapKey}
+              isRunning={runningBattle !== null}
+              runningBattleCount={runningBattle?.mapKey === mapKey ? runningBattle.count : undefined}
+              result={resultsByMapKey[mapKey] ?? null}
+              errorMessage={runErrorsByMapKey[mapKey] ?? null}
               partyPresetCatalog={partyPresetCatalog}
               onPress={() => toggleMap(item.map)}
               onRunBattle={(party, battleCount) => runBattle(item.map, party, battleCount)}
             />
           </View>
         );
+      }
     }
   }, [
     characters,
@@ -563,7 +682,7 @@ export function BattleTabScreen({
     resultsByMapKey,
     runBattle,
     runErrorsByMapKey,
-    runningMapKey,
+    runningBattle,
     toggleCategory,
     toggleGroup,
     toggleMap,
@@ -571,6 +690,7 @@ export function BattleTabScreen({
 
   return (
     <FlatList
+      ref={listRef}
       contentContainerStyle={styles.container}
       contentInsetAdjustmentBehavior="automatic"
       data={treeRows}
@@ -578,6 +698,9 @@ export function BattleTabScreen({
       keyExtractor={(item) => item.key}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={ListHeaderComponent}
+      onScrollToIndexFailed={({ index, averageItemLength }) => {
+        listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+      }}
       renderItem={renderItem}
       style={styles.list}
     />
@@ -609,25 +732,30 @@ function BattleCategoryCard({ expanded, category, mapCount, onPress }: BattleCat
       style={({ pressed }) => [
         styles.card,
         expanded && styles.activeCard,
-        !category.enabled && styles.disabledCard,
         pressed && styles.pressedCard,
       ]}
     >
-      <View style={styles.iconBox}>
-        <Icon color={category.enabled ? theme.colors.accentAmber : theme.colors.textMuted} size={22} />
+      <View style={[styles.iconBox, expanded && styles.activeIconBox]}>
+        <Icon
+          color={expanded ? theme.colors.primary : category.enabled ? theme.colors.textSecondary : theme.colors.textMuted}
+          size={20}
+          strokeWidth={expanded ? 2 : 1.75}
+        />
       </View>
       <View style={styles.cardText}>
-        <Text style={styles.cardTitle} numberOfLines={1}>
+        <Text style={[styles.cardTitle, expanded && styles.activeCardTitle]} numberOfLines={1}>
           {category.label}
         </Text>
         <Text style={styles.cardDescription} numberOfLines={1}>
           {category.description}
         </Text>
       </View>
-      <Text style={[styles.badge, !category.enabled && styles.disabledBadge]}>
-        {category.enabled ? (mapCount == null ? '열기' : `${mapCount}개`) : '비활성'}
-      </Text>
-      <Chevron color={theme.colors.textMuted} size={16} />
+      <View style={[styles.badge, expanded && styles.activeBadge]}>
+        <Text style={[styles.badgeText, expanded && styles.activeBadgeText, !category.enabled && styles.disabledBadgeText]}>
+          {category.enabled ? (mapCount == null ? '열기' : `${mapCount}개`) : '비활성'}
+        </Text>
+      </View>
+      <Chevron color={expanded ? theme.colors.primary : theme.colors.textMuted} size={16} strokeWidth={1.75} />
     </Pressable>
   );
 }
@@ -654,11 +782,11 @@ function BattleCategoryStatePanel({
 }: BattleCategoryStatePanelProps) {
   if (state === 'unconfirmed') {
     return (
-      <View style={styles.treeStatePanel}>
-        <Text accessibilityRole="alert" style={styles.errorText}>결과 미확인. 전투 가능 상태를 확인한 뒤 새로 선택해 주세요.</Text>
-        <Text style={styles.stateText}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
-        {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
-        <PrimaryButton label="전투 가능 상태 다시 확인" variant="secondary" loading={recovering} onPress={onRetry} />
+      <View style={[styles.treeStatePanel, styles.warningStatePanel]}>
+        <Text accessibilityRole="alert" style={styles.warningText}>결과 미확인. 전투 가능 상태를 확인한 뒤 새로 선택해 주세요.</Text>
+        <Text style={[styles.stateText, styles.tintedStateText]}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
+        {errorMessage ? <Text accessibilityRole="alert" style={[styles.errorText, styles.tintedStateText]}>{errorMessage}</Text> : null}
+        <PrimaryButton label="전투 가능 상태 다시 확인" variant="secondary" size="compact" loading={recovering} onPress={onRetry} />
       </View>
     );
   }
@@ -666,7 +794,7 @@ function BattleCategoryStatePanel({
   if (state === 'loading') {
     return (
       <View style={styles.treeStatePanel}>
-        <ActivityIndicator color={theme.colors.accentGreen} />
+        <ActivityIndicator color={theme.colors.primary} />
         <Text style={styles.stateText}>전투 가능 상태 확인 중</Text>
       </View>
     );
@@ -674,9 +802,9 @@ function BattleCategoryStatePanel({
 
   if (state === 'error') {
     return (
-      <View style={styles.treeStatePanel}>
+      <View style={[styles.treeStatePanel, styles.errorStatePanel]}>
         <Text style={styles.errorText}>{errorMessage ?? '맵 목록을 불러오지 못했습니다.'}</Text>
-        <PrimaryButton label="다시 시도" variant="secondary" onPress={onRetry} />
+        <PrimaryButton label="다시 시도" variant="secondary" size="compact" onPress={onRetry} />
       </View>
     );
   }
@@ -718,18 +846,18 @@ function BattleMapGroupRow({ expanded, group, onPress }: BattleMapGroupRowProps)
         pressed && styles.pressedCard,
       ]}
     >
-      <View style={styles.groupIconBox}>
-        <FolderIcon color={theme.colors.accentGreen} size={18} />
+      <View style={[styles.groupIconBox, expanded && styles.activeIconBox]}>
+        <FolderIcon color={expanded ? theme.colors.primary : theme.colors.textSecondary} size={16} strokeWidth={1.75} />
       </View>
       <View style={styles.groupText}>
-        <Text style={styles.groupName} numberOfLines={1}>
+        <Text style={[styles.groupName, expanded && styles.activeCardTitle]} numberOfLines={1}>
           {group.name}
         </Text>
         <Text style={styles.groupMetaText} numberOfLines={1}>
           {groupMeta}
         </Text>
       </View>
-      <Chevron color={theme.colors.textMuted} size={15} />
+      <Chevron color={expanded ? theme.colors.primary : theme.colors.textMuted} size={15} strokeWidth={1.75} />
     </Pressable>
   );
 }
@@ -740,6 +868,7 @@ type BattleMapRowProps = {
   characters: HofCharacter[];
   expanded: boolean;
   isRunning: boolean;
+  runningBattleCount?: 1 | 3;
   result: BattleResultResponse | null;
   errorMessage: string | null;
   partyPresetCatalog: PartyPresetCatalogResource;
@@ -758,6 +887,7 @@ function BattleMapRow({
   characters,
   expanded,
   isRunning,
+  runningBattleCount,
   result,
   errorMessage,
   partyPresetCatalog,
@@ -768,8 +898,8 @@ function BattleMapRow({
   const mapUnavailable = availabilityState != null || !map.enabled || unresolved;
   const unavailableReason = availabilityState === 'checking' ? '전투 가능 상태 확인 중'
     : availabilityState === 'error' ? '전투 가능 상태 확인 실패'
-    : !map.enabled && !unresolved ? '현재 전투 불가'
-    : getAutomationMapSkipReason(map);
+      : !map.enabled && !unresolved ? '현재 전투 불가'
+        : getAutomationMapSkipReason(map);
   const mapMeta = [formatBattleMapMeta(map), unavailableReason].filter(Boolean).join(' · ');
 
   return (
@@ -787,7 +917,7 @@ function BattleMapRow({
         ]}
       >
         <View style={styles.mapRowText}>
-          <Text style={styles.mapName} numberOfLines={2}>
+          <Text style={[styles.mapName, expanded && styles.activeCardTitle]} numberOfLines={2}>
             {map.name}
           </Text>
           {mapMeta.length > 0 ? (
@@ -797,17 +927,19 @@ function BattleMapRow({
           ) : null}
         </View>
         {expanded ? (
-          <ChevronDown color={theme.colors.textMuted} size={15} />
+          <ChevronDown color={theme.colors.primary} size={15} strokeWidth={1.75} />
         ) : (
-          <ChevronRight color={theme.colors.textMuted} size={15} />
+          <ChevronRight color={theme.colors.textMuted} size={15} strokeWidth={1.75} />
         )}
       </Pressable>
-      {expanded && !mapUnavailable ? (
+      {expanded ? (
         <BattleRunPanel
           characters={characters}
           partyPresetCatalog={partyPresetCatalog}
           errorMessage={errorMessage}
           isRunning={isRunning}
+          runningBattleCount={runningBattleCount}
+          unavailable={mapUnavailable}
           result={result}
           onRunBattle={onRunBattle}
         />
@@ -828,244 +960,259 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   container: {
-    padding: theme.spacing.lg,
-    paddingBottom: theme.spacing.xl,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingBottom: theme.spacing.xxl,
   },
   headerStack: {
-    gap: theme.spacing.md,
-    marginBottom: theme.spacing.md,
+    gap: theme.layout.sectionGap,
+    marginBottom: theme.layout.sectionGap,
+  },
+  recentBattles: {
+    gap: theme.spacing.sm,
+  },
+  recentTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  shortcutActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
   },
   treeRowSeparator: {
-    height: 6,
-  },
-  header: {
-    minHeight: 34,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-  },
-  title: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.title,
-    fontWeight: '900',
+    height: theme.layout.rowGap,
   },
   meta: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: '800',
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
   },
   statePanel: {
-    minHeight: 76,
+    minHeight: 72,
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.layout.cardPadding,
+  },
+  errorStatePanel: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderColor: theme.colors.borderSubtle,
+  },
+  warningStatePanel: {
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.borderSubtle,
   },
   stateText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'center',
+  },
+  tintedStateText: {
+    color: theme.colors.text,
+  },
+  warningText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    textAlign: 'center',
   },
   errorText: {
     color: theme.colors.danger,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
     textAlign: 'center',
   },
-  treeList: {
-    gap: theme.spacing.sm,
-  },
   treeBranch: {
-    marginLeft: theme.spacing.md,
+    paddingLeft: theme.spacing.xl,
     gap: theme.spacing.sm,
-    borderLeftWidth: 1,
-    borderLeftColor: theme.colors.border,
-    paddingLeft: theme.spacing.sm,
-    paddingBottom: theme.spacing.xs,
   },
   treeStatePanel: {
-    minHeight: 55,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
-  },
-  groupList: {
-    gap: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
   },
   mapTreeBranch: {
-    marginLeft: theme.spacing.md,
+    paddingLeft: theme.spacing.xxl,
     gap: theme.spacing.xs,
-    borderLeftWidth: 1,
-    borderLeftColor: theme.colors.border,
-    paddingLeft: theme.spacing.sm,
-    paddingBottom: 0,
   },
   mapItem: {
-    gap: theme.spacing.xs,
-  },
-  mapSection: {
     gap: theme.spacing.sm,
-    paddingTop: theme.spacing.sm,
-  },
-  mapHeader: {
-    minHeight: 30,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-  },
-  mapTitle: {
-    minWidth: 0,
-    flex: 1,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.section,
-    fontWeight: '900',
   },
   mapMeta: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: '800',
-  },
-  mapList: {
-    gap: theme.spacing.sm,
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   card: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
-    minWidth: theme.control.touch,
+    padding: theme.layout.cardPadding,
   },
   activeCard: {
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.surface,
   },
   disabledCard: {
-    opacity: 0.58,
+    opacity: 0.52,
   },
   pressedCard: {
-    opacity: 0.78,
+    backgroundColor: theme.colors.surfacePressed,
   },
   iconBox: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
     borderRadius: theme.radius.sm,
     backgroundColor: theme.colors.surfaceAlt,
+  },
+  activeIconBox: {
+    backgroundColor: theme.colors.primarySoft,
   },
   cardText: {
     minWidth: 0,
     flex: 1,
-    gap: theme.spacing.hairline,
+    gap: theme.spacing.xs,
   },
   cardTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  activeCardTitle: {
+    color: theme.colors.primary,
   },
   cardDescription: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '700',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   badge: {
-    minWidth: 54,
-    color: theme.colors.buttonText,
-    overflow: 'hidden',
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.accentAmber,
-    paddingHorizontal: theme.spacing.sm,
+    minWidth: 48,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surfaceAlt,
+    paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeBadge: {
+    backgroundColor: theme.colors.primarySoft,
+  },
+  badgeText: {
+    color: theme.colors.textSecondary,
     fontSize: theme.fontSize.caption,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
-  disabledBadge: {
+  activeBadgeText: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  disabledBadgeText: {
     color: theme.colors.textMuted,
-    backgroundColor: theme.colors.surfaceAlt,
   },
   groupRow: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surfaceAlt,
-    paddingHorizontal: theme.spacing.md,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: theme.layout.cardPadding,
     paddingVertical: theme.spacing.sm,
-    minWidth: theme.control.touch,
   },
   activeGroupRow: {
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   groupIconBox: {
-    width: 30,
-    height: 30,
+    width: 28,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
     borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.surfaceAlt,
   },
   groupText: {
     minWidth: 0,
     flex: 1,
-    gap: theme.spacing.hairline,
+    gap: theme.spacing.xs,
   },
   groupName: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   groupMetaText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   mapRow: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.hairline,
-    minWidth: theme.control.touch,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.sm,
   },
   activeMapRow: {
-    borderColor: theme.colors.accentBlue,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   mapRowText: {
     minWidth: 0,
     flex: 1,
-    gap: theme.spacing.hairline,
+    gap: theme.spacing.xs,
   },
   mapName: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
 });

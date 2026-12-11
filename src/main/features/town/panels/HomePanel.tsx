@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { SegmentedControl } from '../../../components/SegmentedControl';
 import { theme } from '../../../styles/theme';
 import type { HomeActionRequest, HomeResponse, RestStatusResponse, TownActionResultResponse, TownRowResponse } from '../../../types/api';
 import type { TownApi } from '../api/townApi';
@@ -72,20 +74,19 @@ export function HomePanel({ api, mode, resolveCaptcha }: { api: TownApi; mode: M
 }
 
 function HomeQuestTabs({ quests, selected, onSelect }: { quests: HomeResponse['quests']; selected: HomeTab; onSelect: (tab: HomeTab) => void }) {
-  return <View accessibilityRole="tablist" style={styles.tabs}>
-    {HOME_TABS.map((tab) => {
-      const count = quests.filter((quest) => quest.state === tab).length;
-      const label = `${homeTabLabel(tab)} ${count}`;
-      return <Pressable
-        key={tab}
-        accessibilityLabel={label}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: selected === tab }}
-        onPress={() => onSelect(tab)}
-        style={[styles.tab, selected === tab && styles.tabSelected]}
-      ><Text numberOfLines={1} style={styles.tabText}>{label}</Text></Pressable>;
-    })}
-  </View>;
+  return (
+    <SegmentedControl
+      containerRole="tablist"
+      itemRole="tab"
+      value={selected}
+      onChange={onSelect}
+      options={HOME_TABS.map((tab) => {
+        const count = quests.filter((quest) => quest.state === tab).length;
+        const label = `${homeTabLabel(tab)} ${count}`;
+        return { value: tab, label, accessibilityLabel: label };
+      })}
+    />
+  );
 }
 
 function RestStatusCard({ status, result, error }: { status: RestStatusResponse; result: TownActionResultResponse | null; error: string | null }) {
@@ -169,5 +170,35 @@ function homeTabLabel(tab: HomeTab) { return ({ ACTIVE: '진행 중', CLAIMABLE:
 function information(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 const apiKeys = new WeakMap<object, number>(); let nextApiKey = 1;
 function identifyApi(api: TownApi) { const object = api as object; const known = apiKeys.get(object); if (known != null) return known; const next = nextApiKey++; apiKeys.set(object, next); return next; }
-function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>; }
-const styles = StyleSheet.create({ container: { flex: 1, gap: theme.spacing.md }, title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body }, tabs: { flexDirection: 'row', gap: theme.spacing.xs }, tab: { alignItems: 'center', borderBottomColor: theme.colors.borderStrong, borderBottomWidth: 2, flex: 1, justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch }, tabSelected: { borderBottomColor: theme.colors.accentGreen }, tabText: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' }, footer: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md }, statusCard: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, marginBottom: theme.spacing.md, padding: theme.spacing.md }, statusTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900' }, statusText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, availability: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, marginTop: theme.spacing.xs }, availabilityDot: { backgroundColor: theme.colors.accentGreen, borderRadius: 4, height: 8, width: 8 }, availabilityText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '800' }, completion: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, marginTop: theme.spacing.sm, padding: theme.spacing.md }, completionIcon: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, height: 32, justifyContent: 'center', width: 32 }, completionMark: { color: theme.colors.buttonText, fontSize: theme.fontSize.section, fontWeight: '900', lineHeight: theme.lineHeight.body }, completionCopy: { flex: 1, gap: theme.spacing.hairline }, completionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900' }, completionDetail: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' }, facilities: { gap: theme.spacing.xs, marginTop: theme.spacing.xs }, facilitiesHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: theme.spacing.hairline }, facilitiesTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900' }, facilitiesCount: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700' }, facilityCard: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm }, facilityCopy: { flex: 1, gap: theme.spacing.hairline }, facilityName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' }, facilityDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption }, facilityQuantity: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.sm, color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900', overflow: 'hidden', paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs }, restNotice: { borderTopColor: theme.colors.border, borderTopWidth: 1, gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingTop: theme.spacing.sm }, restProblems: { borderTopColor: theme.colors.border, borderTopWidth: 1, gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingTop: theme.spacing.sm }, restProblem: { color: theme.colors.danger, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body }, button: { minHeight: theme.control.input, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, minWidth: theme.control.touch, }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 } });
+function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: theme.spacing.md },
+  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  footer: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md },
+  statusCard: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, marginBottom: theme.spacing.md, padding: theme.layout.cardPadding },
+  statusTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  statusText: { fontSize: theme.fontSize.body, color: theme.colors.textSecondary, lineHeight: theme.lineHeight.body, fontVariant: ['tabular-nums'] },
+  availability: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, marginTop: theme.spacing.xs },
+  availabilityDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 8, width: 8 },
+  availabilityText: { color: theme.colors.success, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  completion: { alignItems: 'center', backgroundColor: theme.colors.successSoft, borderRadius: theme.radius.md, flexDirection: 'row', gap: theme.spacing.sm, marginTop: theme.spacing.sm, padding: theme.layout.cardPadding },
+  completionIcon: { alignItems: 'center', backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 28, justifyContent: 'center', width: 28 },
+  completionMark: { color: theme.colors.primaryInk, fontSize: theme.fontSize.body, fontWeight: theme.fontWeight.bold, lineHeight: theme.lineHeight.body },
+  completionCopy: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  completionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  completionDetail: { color: theme.colors.success, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.medium, fontVariant: ['tabular-nums'] },
+  facilities: { gap: theme.spacing.xs, marginTop: theme.spacing.xs },
+  facilitiesHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: theme.spacing.hairline },
+  facilitiesTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  facilitiesCount: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.medium, fontVariant: ['tabular-nums'] },
+  facilityCard: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.touch, paddingHorizontal: theme.layout.cardPadding, paddingVertical: theme.spacing.sm },
+  facilityCopy: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  facilityName: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  facilityDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.regular },
+  facilityQuantity: { backgroundColor: theme.colors.primarySoft, borderRadius: theme.radius.sm, color: theme.colors.primary, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.semibold, fontVariant: ['tabular-nums'], overflow: 'hidden', paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs },
+  restNotice: { borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingTop: theme.spacing.sm },
+  restProblems: { borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.xs, marginTop: theme.spacing.sm, paddingTop: theme.spacing.sm },
+  restProblem: { color: theme.colors.danger, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+});

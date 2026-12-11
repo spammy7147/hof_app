@@ -103,7 +103,7 @@ export function QuestMapEditor({
         onPress={openPicker}
         style={styles.pickerButton}
       >
-        <Plus color={theme.colors.accentGreen} size={16} />
+        <Plus color={theme.colors.primary} size={16} />
         <Text style={styles.pickerButtonText}>전투맵 추가</Text>
       </Pressable>
       <BattleMapPickerSheet
@@ -124,7 +124,28 @@ export function QuestMapEditor({
 
 const styles = StyleSheet.create({
   editor: { gap: theme.spacing.xs },
-  problem: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  pickerButton: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderStyle: 'dashed', borderWidth: 1, flexDirection: 'row', gap: theme.spacing.xs, minHeight: theme.control.touch, justifyContent: 'center', minWidth: theme.control.touch, },
-  pickerButtonText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' },
+  problem: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  pickerButton: {
+    alignItems: 'center',
+    borderColor: theme.colors.primaryBorder,
+    borderRadius: theme.radius.md,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.touch,
+    justifyContent: 'center',
+    minWidth: theme.control.touch,
+  },
+  pickerButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
 });

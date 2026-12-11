@@ -2,8 +2,23 @@ import Module from 'node:module';
 import React from 'react';
 import type { AlertButton } from 'react-native';
 
+const DEFAULT_CACHE_DIR = 'file:///cache/';
+const DEFAULT_NATIVE_BUILD_VERSION = '46';
 const storage = new Map<string, string>();
-const subscription = () => ({ remove() {} });
+const defaultSubscription = () => ({ remove() {} });
+const defaultExitApp = () => {};
+const defaultAlert = (_title: string, _message?: string, _buttons?: AlertButton[]) => {};
+const defaultStartActivityAsync = async (_action: string, _options: object) => ({ resultCode: 0 });
+const defaultDownloadFileAsync = async (_url: string, destination: DeviceFile) => {
+  destination.create();
+  return destination;
+};
+const defaultSecureStore = {
+  isAvailableAsync: async () => true,
+  getItemAsync: async (key: string) => storage.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { storage.set(key, value); },
+  deleteItemAsync: async (key: string) => { storage.delete(key); },
+};
 const pressable = (props: Record<string, unknown> & { children?: React.ReactNode; disabled?: boolean; accessibilityState?: object }) =>
   React.createElement('Pressable', {
     ...props,
@@ -19,22 +34,20 @@ function scrollView({ ref, children, ...props }: Record<string, unknown> & { ref
 function flatList<T>({ data, keyExtractor, renderItem, ListHeaderComponent, ListFooterComponent, ListEmptyComponent }: {
   data: T[];
   keyExtractor: (item: T, index: number) => string;
-  renderItem: (info: { item: T; index: number }) => React.ReactNode;
+  renderItem: (info: { item: T; index: number; getIndex: () => number; drag: () => void; isActive: boolean }) => React.ReactNode;
   ListHeaderComponent?: React.ReactNode;
   ListFooterComponent?: React.ReactNode;
   ListEmptyComponent?: React.ReactNode;
 }) {
   return React.createElement('ScrollView', null, ListHeaderComponent,
     data.length === 0 ? ListEmptyComponent : data.map((item, index) =>
-      React.createElement(React.Fragment, { key: keyExtractor(item, index) }, renderItem({ item, index }))),
+      React.createElement(React.Fragment, { key: keyExtractor(item, index) },
+        renderItem({ item, index, getIndex: () => index, drag() {}, isActive: false }))),
     ListFooterComponent);
 }
 
 export class DeviceFile {
-  static async downloadFileAsync(_url: string, destination: DeviceFile) {
-    destination.create();
-    return destination;
-  }
+  static downloadFileAsync = defaultDownloadFileAsync;
 
   exists = false;
   readonly uri: string;
@@ -48,13 +61,20 @@ export class DeviceFile {
   create() { this.exists = true; }
   delete() { this.exists = false; }
 }
+export const fileSystem = { File: DeviceFile, Paths: { cache: DEFAULT_CACHE_DIR } };
+export const installer = { startActivityAsync: defaultStartActivityAsync };
+export const backHandler = { addEventListener: defaultSubscription, exitApp: defaultExitApp };
+export const application = { nativeBuildVersion: DEFAULT_NATIVE_BUILD_VERSION };
+export const deviceAlert = { alert: defaultAlert };
+export const secureStore = { ...defaultSecureStore };
 const appStateListeners = new Set<(state: string) => void>();
+const subscribeAppState = (_type: string, listener: (state: string) => void) => {
+  appStateListeners.add(listener);
+  return { remove() { appStateListeners.delete(listener); } };
+};
 export const appState = {
   currentState: 'active',
-  addEventListener: (_type: string, listener: (state: string) => void) => {
-    appStateListeners.add(listener);
-    return { remove() { appStateListeners.delete(listener); } };
-  },
+  addEventListener: subscribeAppState,
   emit(nextState: string) {
     appState.currentState = nextState;
     for (const listener of [...appStateListeners]) listener(nextState);
@@ -64,10 +84,6 @@ export const platform = {
   OS: 'android',
   select: (values: { android?: unknown; default?: unknown }) => values.android ?? values.default,
 };
-export const installer = { startActivityAsync: async (_action: string, _options: object) => ({ resultCode: 0 }) };
-export const backHandler = { addEventListener: subscription, exitApp() {} };
-export const application = { nativeBuildVersion: '46' };
-export const deviceAlert = { alert(_title: string, _message?: string, _buttons?: AlertButton[]) {} };
 
 // Node에서 기기 API를 대체하고 화면과 HTTP 클라이언트는 앱 진입점에서 불러온다.
 const nativeModules: Record<string, unknown> = {
@@ -86,26 +102,24 @@ const nativeModules: Record<string, unknown> = {
     },
     AppState: appState,
     BackHandler: backHandler,
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 1, fontScale: 1 }),
   },
   'react-native-safe-area-context': {
     SafeAreaProvider: 'View', SafeAreaView: 'View', useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
   },
   'react-native-gesture-handler': { GestureHandlerRootView: 'View', GestureDetector: 'View' },
   'react-native-gesture-handler/ReanimatedSwipeable': 'View',
-  'react-native-draggable-flatlist': { __esModule: true, default: 'FlatList', NestableScrollContainer: 'ScrollView' },
+  'react-native-draggable-flatlist': {
+    __esModule: true, default: 'FlatList', NestableDraggableFlatList: flatList, NestableScrollContainer: scrollView,
+  },
   'lucide-react-native': new Proxy({}, { get: () => 'Icon' }),
   'expo-image': { Image: 'Image' },
   'expo-clipboard': {},
   'expo-status-bar': { StatusBar: 'StatusBar' },
   'expo-application': application,
-  'expo-file-system': { File: DeviceFile, Paths: { cache: 'file:///cache/' } },
+  'expo-file-system': fileSystem,
   'expo-intent-launcher': installer,
-  'expo-secure-store': {
-    isAvailableAsync: async () => true,
-    getItemAsync: async (key: string) => storage.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => { storage.set(key, value); },
-    deleteItemAsync: async (key: string) => { storage.delete(key); },
-  },
+  'expo-secure-store': secureStore,
 };
 
 function loadApp() {
@@ -141,3 +155,23 @@ function loadApp() {
 }
 
 export const { ui, App, TownTabScreen, createTownApi, refreshTokenStorage, api, BackendApiClient, RequiredUpdateGate } = loadApp();
+
+/** 시나리오 테스트 간 저장소·API 클라이언트·네이티브 스텁 상태를 초기값으로 되돌린다. */
+export async function resetNativeAppState(): Promise<void> {
+  await ui.cleanup();
+  Object.assign(secureStore, defaultSecureStore);
+  DeviceFile.downloadFileAsync = defaultDownloadFileAsync;
+  fileSystem.File = DeviceFile;
+  fileSystem.Paths.cache = DEFAULT_CACHE_DIR;
+  installer.startActivityAsync = defaultStartActivityAsync;
+  backHandler.addEventListener = defaultSubscription;
+  backHandler.exitApp = defaultExitApp;
+  application.nativeBuildVersion = DEFAULT_NATIVE_BUILD_VERSION;
+  deviceAlert.alert = defaultAlert;
+  platform.OS = 'android';
+  appStateListeners.clear();
+  appState.currentState = 'active';
+  appState.addEventListener = subscribeAppState;
+  await api.resetForTest();
+  storage.clear();
+}

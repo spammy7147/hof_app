@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { theme } from '../../../styles/theme';
+import { AppModal } from '../../../components/AppModal';
 import { PrimaryButton } from '../../../components/PrimaryButton';
+import { theme } from '../../../styles/theme';
 import { toRunBattleRequest, type BattlePartyMember } from '../../../domain/battleParty';
 import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import { BattleRunPanel } from '../../battle/components/BattleRunPanel';
@@ -175,13 +176,13 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
       <Text style={styles.warning}>낚시터에 나타난 몬스터를 처치해야 낚시를 계속할 수 있습니다.</Text>
       {target ? <Text style={styles.battleMapName}>{target.name ?? '낚시 전투'}</Text> : null}
       {unconfirmed || unavailable || checking ? (
-        <View style={styles.battleCard}>
+        <View style={styles.battleRecoveryBox}>
           <Text accessibilityRole="alert" style={styles.error}>{unconfirmed
             ? '결과 미확인. 낚시 전투 상태를 확인한 뒤 새로 선택해 주세요.'
             : '현재 이 낚시 전투를 실행할 수 없습니다.'}</Text>
           <Text style={styles.muted}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
           {checkFailed ? <Text accessibilityRole="alert" style={styles.error}>최신 낚시 전투 상태를 확인하지 못했습니다.</Text> : null}
-          <PrimaryButton label="낚시 전투 상태 다시 확인" variant="secondary" loading={checking} onPress={() => { void confirm(); }} />
+          <PrimaryButton label="낚시 전투 상태 다시 확인" variant="secondary" size="compact" loading={checking} onPress={() => { void confirm(); }} />
         </View>
       ) : target && characters && partyPresetCatalog && battle ? (
         <BattleRunPanel
@@ -259,35 +260,41 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
           <Text style={styles.categoryDropdownText}>{currentCategory?.label ?? '분류를 불러오지 못했습니다.'}</Text>
           <Text style={styles.categoryDropdownArrow}>{categoryDropdownOpen ? '▲' : '▼'}</Text>
         </Pressable>
-        <Modal animationType="fade" onRequestClose={() => setCategoryDropdownOpen(false)} transparent visible={categoryDropdownOpen}>
-          <View accessibilityViewIsModal style={styles.categoryModalRoot}>
-            <Pressable accessibilityLabel="교환 품목 분류 선택 닫기" accessibilityRole="button" onPress={() => setCategoryDropdownOpen(false)} style={styles.categoryModalBackdrop} />
-            <View style={styles.categoryDropdownSheet}>
-              <View style={styles.categoryDropdownHeader}>
-                <Text style={styles.categoryDropdownTitle}>교환 품목 분류</Text>
-                <Pressable accessibilityLabel="교환 품목 분류 선택 닫기" accessibilityRole="button" onPress={() => setCategoryDropdownOpen(false)} style={styles.categoryCloseButton}>
-                  <Text style={styles.categoryCloseText}>×</Text>
-                </Pressable>
-              </View>
-              <ScrollView accessibilityRole="menu" keyboardShouldPersistTaps="handled" style={styles.categoryDropdownMenu}>
-                {data.categories.map((category) => (
-                  <Pressable
-                    key={category.id}
-                    accessibilityLabel={`${category.label} 분류`}
-                    accessibilityRole="menuitem"
-                    accessibilityState={{ selected: category.current, disabled: town.status === 'submitting' }}
-                    disabled={town.status === 'submitting'}
-                    onPress={() => {
-                      setCategoryDropdownOpen(false);
-                      if (!category.current) setCategoryId(category.id);
-                    }}
-                    style={[styles.categoryDropdownOption, category.current && styles.categoryDropdownOptionSelected]}
-                  ><Text style={styles.categoryText}>{category.label}</Text></Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
+        <AppModal
+          visible={categoryDropdownOpen}
+          onClose={() => setCategoryDropdownOpen(false)}
+          presentation="sheet"
+          title="교환 품목 분류"
+          cardStyle={styles.categoryDropdownSheet}
+          footer={(
+            <PrimaryButton
+              label="닫기"
+              accessibilityLabel="교환 품목 분류 선택 닫기"
+              variant="secondary"
+              size="compact"
+              onPress={() => setCategoryDropdownOpen(false)}
+            />
+          )}
+        >
+          <ScrollView accessibilityRole="menu" keyboardShouldPersistTaps="handled" style={styles.categoryDropdownMenu}>
+            {data.categories.map((category) => (
+              <Pressable
+                key={category.id}
+                accessibilityLabel={`${category.label} 분류`}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: category.current, disabled: town.status === 'submitting' }}
+                disabled={town.status === 'submitting'}
+                onPress={() => {
+                  setCategoryDropdownOpen(false);
+                  if (!category.current) setCategoryId(category.id);
+                }}
+                style={[styles.categoryDropdownOption, category.current && styles.categoryDropdownOptionSelected]}
+              >
+                <Text style={[styles.categoryText, category.current && styles.categoryTextSelected]}>{category.label}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </AppModal>
       </View>
       <TownItemList
         footer={<View style={styles.exchangeListFooter}>
@@ -423,50 +430,42 @@ const styles = StyleSheet.create({
   exchangeList: { flex: 1, minHeight: 0 },
   exchangeListFooter: { gap: theme.spacing.md, paddingBottom: theme.spacing.sm },
   exchangeItemFooter: { gap: theme.spacing.sm },
-  exchangeMaterials: { gap: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  exchangeMaterialsTitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  exchangeMaterial: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption },
-  exchangeActionBar: { backgroundColor: theme.colors.background, borderTopColor: theme.colors.borderStrong, borderTopWidth: 1, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
-  exchangeSelection: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption },
-  exchangeButton: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.sm, justifyContent: 'center', minHeight: theme.control.input, paddingHorizontal: theme.spacing.lg, width: '100%', minWidth: theme.control.touch, },
+  exchangeMaterials: { gap: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch },
+  exchangeMaterialsTitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.medium },
+  exchangeMaterial: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  exchangeActionBar: { backgroundColor: theme.colors.background, borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
+  exchangeSelection: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
+  exchangeButton: { alignItems: 'center', backgroundColor: theme.colors.primaryFill, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg, width: '100%' },
   exchangeQuantityField: { gap: theme.spacing.xs },
-  summary: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.spacing.md },
-  heading: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  info: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption },
-  summaryLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700' },
-  remainingCasts: { color: theme.colors.text, fontSize: theme.fontSize.title, fontWeight: '900' },
-  waterStatus: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '700', lineHeight: theme.lineHeight.section },
-  baitStatus: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.xs },
-  notice: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '800' },
-  warning: { color: theme.colors.accentAmber, fontSize: theme.fontSize.body, fontWeight: '800' },
-  muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.body },
-  error: { color: theme.colors.danger, fontSize: theme.fontSize.body },
-  primaryButton: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, minHeight: theme.control.primary, justifyContent: 'center', padding: theme.spacing.md, minWidth: theme.control.touch, },
-  primaryText: { color: theme.colors.background, fontSize: theme.fontSize.body, fontWeight: '900' },
+  summary: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderWidth: 1, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
+  summaryLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.medium },
+  remainingCasts: { color: theme.colors.primary, fontSize: theme.fontSize.title, lineHeight: theme.lineHeight.title, fontWeight: theme.fontWeight.bold, fontVariant: ['tabular-nums'] },
+  waterStatus: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: theme.fontWeight.semibold, lineHeight: theme.lineHeight.section },
+  baitStatus: { color: theme.colors.textSecondary, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontVariant: ['tabular-nums'], marginTop: theme.spacing.xs },
+  notice: { color: theme.colors.success, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  warning: { color: theme.colors.warning, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  error: { color: theme.colors.danger, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  primaryButton: { alignItems: 'center', backgroundColor: theme.colors.primaryFill, borderRadius: theme.radius.md, minHeight: theme.control.primary, minWidth: theme.control.touch, justifyContent: 'center', padding: theme.spacing.md },
+  primaryText: { color: theme.colors.primaryInk, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
   secondaryActions: { flexDirection: 'row', gap: theme.spacing.sm },
-  secondaryButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flex: 1, minHeight: theme.control.touch, justifyContent: 'center', padding: theme.spacing.sm, minWidth: theme.control.touch, },
-  battleCard: { borderColor: theme.colors.danger, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, padding: theme.spacing.md },
-  battleMapName: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  battleButton: { alignItems: 'center', backgroundColor: theme.colors.accentAmber, borderRadius: theme.radius.sm, minHeight: theme.control.touch, justifyContent: 'center', minWidth: theme.control.touch, },
-  buttonText: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
-  disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.8 },
-  catchList: { gap: theme.spacing.sm },
-  catchCard: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, gap: theme.spacing.xs, padding: theme.spacing.md },
+  secondaryButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flex: 1, minHeight: theme.control.touch, minWidth: theme.control.touch, justifyContent: 'center', padding: theme.spacing.sm },
+  battleCard: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, padding: theme.layout.cardPadding },
+  battleRecoveryBox: { backgroundColor: theme.colors.dangerSoft, borderRadius: theme.radius.md, gap: theme.spacing.sm, padding: theme.layout.cardPadding },
+  battleMapName: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  battleButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderWidth: 1, borderRadius: theme.radius.md, minHeight: theme.control.touch, minWidth: theme.control.touch, justifyContent: 'center' },
+  buttonText: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  disabled: { opacity: 0.48 },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
   categoryDropdown: { gap: theme.spacing.xs },
-  categoryDropdownButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  categoryDropdownText: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, fontWeight: '800' },
+  categoryDropdownButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  categoryDropdownText: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
   categoryDropdownArrow: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginLeft: theme.spacing.sm },
-  categoryModalRoot: { flex: 1, justifyContent: 'flex-end' },
-  categoryModalBackdrop: { backgroundColor: theme.colors.overlay, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  categoryDropdownSheet: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderTopLeftRadius: theme.radius.md, borderTopRightRadius: theme.radius.md, borderWidth: 1, maxHeight: '70%', padding: theme.spacing.lg },
-  categoryDropdownHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: theme.spacing.md },
-  categoryDropdownTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  categoryCloseButton: { alignItems: 'center', height: theme.control.touch, justifyContent: 'center', width: theme.control.touch, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  categoryCloseText: { color: theme.colors.textMuted, fontSize: theme.fontSize.title },
-  categoryDropdownMenu: { flexGrow: 0 },
-  categoryDropdownOption: { borderBottomColor: theme.colors.borderStrong, borderBottomWidth: StyleSheet.hairlineWidth, minHeight: theme.control.touch, justifyContent: 'center', paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  categoryDropdownOptionSelected: { backgroundColor: theme.colors.surface },
-  categoryText: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
-  quantityInput: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, width: '100%', minWidth: theme.control.touch, },
+  categoryDropdownSheet: { maxHeight: '72%' },
+  categoryDropdownMenu: { maxHeight: 280 },
+  categoryDropdownOption: { borderBottomColor: theme.colors.borderSubtle, borderBottomWidth: StyleSheet.hairlineWidth, minHeight: theme.control.touch, minWidth: theme.control.touch, justifyContent: 'center', paddingHorizontal: theme.spacing.md },
+  categoryDropdownOptionSelected: { backgroundColor: theme.colors.primarySoft },
+  categoryText: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  categoryTextSelected: { color: theme.colors.primary, fontWeight: theme.fontWeight.semibold },
+  quantityInput: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg, width: '100%' },
 });

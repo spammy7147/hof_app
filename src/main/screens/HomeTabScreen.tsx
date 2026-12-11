@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ElementRef, type ReactNode } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft, Info } from 'lucide-react-native';
+import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
 
 import type { BattleResource } from '../features/battle/useBattleResource';
+import type { CaptchaPassResource } from '../features/captcha/useCaptchaPassMaintenance';
 import type { AutomationPresetEditor } from '../domain/automationPresetEditor';
 import { confirmPresetNavigation } from '../features/automation/confirmPresetNavigation';
 import type { UnifiedAutomationController } from '../domain/unifiedAutomationController';
@@ -21,9 +21,15 @@ import { AutomationHistoryScreen } from '../features/automation/components/Autom
 import { theme } from '../styles/theme';
 import { scrollFocusedInputIntoView } from '../components/keyboardAwareScroll';
 import { HomeStatusSummary } from '../components/HomeStatusSummary';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { SectionCard } from '../components/SectionCard';
+import { PrimaryButton } from '../components/PrimaryButton';
+import { automationEntryDisplayName } from '../domain/typedAutomation';
+import { mergeObservedHofStatus } from '../domain/hofStatus';
 import type { TownApi } from '../features/town/api/townApi';
 import type {
   AutomationType,
+  AutomationConvergenceStatus,
   HofObservedStatusResponse,
   HofStatusResponse,
   RaidPubResponse,
@@ -46,6 +52,10 @@ type HomeTabScreenProps = {
   onOpenAppSettings: () => void;
   onStatusObserved?: (status: HofObservedStatusResponse) => void;
   onDetailModeChange?: (active: boolean) => void;
+  onOpenBattleLogs: () => void;
+  onOpenManualBattle: () => void;
+  recentManualBattleName?: string;
+  passMaintenance?: CaptchaPassResource;
   townApi?: TownApi;
 };
 
@@ -71,6 +81,10 @@ export function HomeTabScreen({
   onOpenAppSettings,
   onStatusObserved,
   onDetailModeChange,
+  onOpenBattleLogs,
+  onOpenManualBattle,
+  recentManualBattleName,
+  passMaintenance,
   townApi,
 }: HomeTabScreenProps) {
   const {
@@ -94,6 +108,10 @@ export function HomeTabScreen({
   const [route, setRoute] = useState<HomeRoute>('dashboard');
   const [typedEditorEntry, setTypedEditorEntry] = useState<TypedAutomationEntryResponse | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [convergence, setConvergence] = useState<AutomationConvergenceStatus | null>(null);
+  const [convergenceUnavailable, setConvergenceUnavailable] = useState(false);
+  const [appliedPresetName, setAppliedPresetName] = useState<string | null>(null);
+  const [dashboardRefresh, setDashboardRefresh] = useState(0);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const scrollRef = useRef<ElementRef<typeof NestableScrollContainer>>(null);
@@ -105,7 +123,7 @@ export function HomeTabScreen({
   const settings = useSyncExternalStore(settingsController.subscribe, settingsController.getSnapshot, settingsController.getSnapshot);
   const editing = route === 'preset' || route === 'editor' || (route === 'settings' && !presetEditor);
   const aggregate = editing ? settings.aggregate : live.aggregate;
-  const { loading, actionSaving } = live;
+  const { loading, actionSaving, loadError, controlError } = live;
   const { savingEntryIds, savingTypes, reordering } = settings;
   const { error, message } = editing ? settings : live;
 
@@ -118,13 +136,25 @@ export function HomeTabScreen({
   }, [authenticated, presetEditor, route]);
 
   useEffect(() => {
-    if (route !== 'settings' && route !== 'preset') return undefined;
+    onDetailModeChange?.(route !== 'dashboard');
+  }, [onDetailModeChange, route]);
+
+  useEffect(() => {
+    if (route === 'editor' || (route === 'dashboard' && !rulesOpen)) return undefined;
     const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
+      if (route === 'dashboard') {
+        setRulesOpen(false);
+        return true;
+      }
+      if (route === 'history') {
+        setRoute('dashboard');
+        return true;
+      }
       confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'));
       return true;
     });
     return () => subscription?.remove();
-  }, [presetEditor, route]);
+  }, [presetEditor, route, rulesOpen]);
 
   useEffect(() => {
     if (!presetState?.dirty || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
@@ -152,7 +182,7 @@ export function HomeTabScreen({
     if (!authenticated || pollingPaused) return;
     if (route !== 'dashboard' && !(route === 'preset' && lifecycleRef.current === 'DRAINING')) return;
     void automationController.load({ silent: hasAggregateRef.current });
-  }, [authenticated, automationController, pollingPaused, route]);
+  }, [authenticated, automationController, dashboardRefresh, pollingPaused, route]);
 
   const shouldPoll = authenticated
     && !pollingPaused
@@ -162,27 +192,63 @@ export function HomeTabScreen({
     );
 
   useEffect(() => {
-    if (!shouldPoll) return undefined;
+    const dashboardVisible = authenticated && !pollingPaused && route === 'dashboard';
+    if (!dashboardVisible && !shouldPoll) return undefined;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let readingConvergence = false;
+    let readingPreset = false;
+    const refreshDashboardDetails = () => {
+      if (!readingConvergence) {
+        readingConvergence = true;
+        void automationController.fetchConvergence().then(
+          (summary) => {
+            if (cancelled) return;
+            setConvergence((previous) => JSON.stringify(previous) === JSON.stringify(summary) ? previous : summary);
+            setConvergenceUnavailable(false);
+          },
+          () => {
+            if (!cancelled) setConvergenceUnavailable(true);
+          },
+        ).finally(() => { readingConvergence = false; });
+      }
+      if (presetEditor && !readingPreset) {
+        readingPreset = true;
+        void presetEditor.fetchApplied().then(
+          (applied) => { if (!cancelled) setAppliedPresetName(applied?.name ?? null); },
+          () => { if (!cancelled) setAppliedPresetName(null); },
+        ).finally(() => { readingPreset = false; });
+      }
+    };
     const scheduleNext = () => {
-      if (cancelled) return;
+      if (cancelled || !shouldPoll) return;
       timer = setTimeout(() => {
-        void (async () => {
-          try {
-            await automationController.load({ silent: true });
-          } finally {
-            scheduleNext();
-          }
-        })();
+        if (dashboardVisible) refreshDashboardDetails();
+        void automationController.load({ silent: true }).finally(scheduleNext);
       }, 3_000);
     };
+    if (dashboardVisible) refreshDashboardDetails();
     scheduleNext();
     return () => {
       cancelled = true;
       if (timer != null) clearTimeout(timer);
     };
-  }, [automationController, shouldPoll]);
+  }, [authenticated, automationController, dashboardRefresh, pollingPaused, presetEditor, route, shouldPoll]);
+
+  function toggleRules() {
+    if (!rulesOpen) scrollRef.current?.scrollTo({ y: 0, animated: true });
+    setRulesOpen(!rulesOpen);
+  }
+
+  function openHistory() {
+    setRulesOpen(false);
+    setRoute('history');
+  }
+
+  function openSettings() {
+    setRulesOpen(false);
+    setRoute('settings');
+  }
 
   function openPreset(id: number | null, name?: string) {
     if (!presetEditor) return;
@@ -194,6 +260,7 @@ export function HomeTabScreen({
   }
 
   function openModule(entryId: number) {
+    setRulesOpen(false);
     if (presetEditor) {
       confirmPresetNavigation(presetEditor, () => { void (async () => {
         if (!await presetEditor.beginCurrentEdit() || !mounted.current) return;
@@ -214,7 +281,6 @@ export function HomeTabScreen({
       }
       setTypedEditorEntry(entry);
       settingsController.clearMessage();
-      onDetailModeChange?.(true);
       setRoute('editor');
       return;
     }
@@ -264,9 +330,8 @@ export function HomeTabScreen({
   const closeEditor = useCallback(() => {
     setTypedEditorEntry(null);
     settingsController.clearMessage();
-    onDetailModeChange?.(false);
     setRoute(presetEditor ? 'preset' : 'settings');
-  }, [settingsController, onDetailModeChange, presetEditor]);
+  }, [settingsController, presetEditor]);
 
   const fetchQuestSnapshots = useCallback(
     () => settingsController.fetchQuests(),
@@ -452,88 +517,131 @@ export function HomeTabScreen({
   if (editorContent) return withPresetContext(editorContent);
 
   if (route === 'history') return <AutomationHistoryScreen
-    onBack={() => { onDetailModeChange?.(false); setRoute('dashboard'); }}
+    onBack={() => setRoute('dashboard')}
     load={(cursor) => automationController.fetchHistory(cursor)}
     loadConvergence={() => automationController.fetchConvergence()}
-    allowFreshDecision={(attemptId) => automationController.allowFreshDecision(attemptId)}
-    allowLocalFreshDecision={(actionId) => automationController.allowLocalFreshDecision(actionId)}
+    entryName={(id) => {
+      const entries = live.aggregate?.entries ?? [];
+      const entry = entries.find((candidate) => candidate.id === id);
+      return entry ? automationEntryDisplayName(entry, entries) : null;
+    }}
+    allowFreshDecision={async (attemptId) => {
+      const summary = await automationController.allowFreshDecision(attemptId);
+      if (mounted.current) setConvergence(summary);
+      return summary;
+    }}
+    allowLocalFreshDecision={async (actionId) => {
+      const summary = await automationController.allowLocalFreshDecision(actionId);
+      if (mounted.current) setConvergence(summary);
+      return summary;
+    }}
   />;
 
-  const showPageHeader = route !== 'editor';
   const settingsPage = route === 'settings' || route === 'preset';
-  const pageHeader = showPageHeader ? (<View style={[styles.header, settingsPage && styles.fixedHeader]}>
-          {settingsPage ? (
-            <Pressable accessibilityLabel={route === 'preset' ? '프리셋 목록으로' : '통합 자동화로'} accessibilityRole="button"
-              onPress={() => confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'))} style={styles.iconButton}>
-              <ArrowLeft color={theme.colors.text} size={20} />
-            </Pressable>
-          ) : null}
-          <View style={styles.headerCopy}>
-            <Text style={styles.title}>{route === 'dashboard' ? '통합 자동화' : presetEditor && route === 'settings' ? '자동화 프리셋' : '자동화 설정'}</Text>
-            <Text style={styles.subtitle}>{route === 'dashboard' ? '앱을 닫아도 서버에서 계속 진행돼요'
-              : route === 'settings' && presetEditor ? '프리셋을 선택해 자동화를 설정하세요' : '이 프리셋의 자동화 항목과 판단 순서를 설정해요'}</Text>
-          </View>
-          <Pressable
-            accessibilityLabel="자동화 실행 규칙 보기"
-            accessibilityRole="button"
-            onPress={() => setRulesOpen((current) => !current)}
-            style={styles.iconButton}
-          >
-            <Info color={theme.colors.textMuted} size={20} />
-          </Pressable>
-        </View>) : null;
+  const pageTitle = presetEditor && route === 'settings'
+    ? '프리셋'
+    : '자동화 설정';
+  const pageSubtitle = route === 'settings' && presetEditor
+    ? '프리셋을 선택해 자동화를 설정하세요'
+    : '이 프리셋의 자동화 항목과 판단 순서를 설정해요';
+  const pageHeader = settingsPage ? (
+    <ScreenHeader
+      backAccessibilityLabel={route === 'preset' ? '프리셋 목록으로' : '통합 자동화로'}
+      onBack={() => confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'))}
+      style={styles.fixedHeader}
+      subtitle={pageSubtitle}
+      title={pageTitle}
+    />
+  ) : null;
   return (
     <View style={styles.scroller}>
-    {settingsPage ? pageHeader : null}
-    <NestableScrollContainer
-      key={route}
-      contentContainerStyle={styles.container}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      onFocus={(event) => scrollFocusedInputIntoView(scrollRef.current, event.nativeEvent.target)}
-      ref={scrollRef}
-      style={styles.scroller}
-    >
       {route === 'dashboard' ? (
         <HomeStatusSummary
-          onOpenSettings={onOpenAppSettings}
-          status={aggregate?.hofStatus ?? status}
-        />
-      ) : null}
-
-      {!settingsPage ? pageHeader : null}
-
-      {showPageHeader && rulesOpen ? (
-        <View style={styles.ruleBand}>
-          <Text style={styles.ruleTitle}>실행 규칙</Text>
-          <Text style={styles.ruleText}>사용 중인 자동화 항목을 위에서부터 판단 순서대로 확인해요.</Text>
-          <Text style={styles.ruleText}>{editing && presetEditor ? '편집·전체 저장은 현재 실행에 영향을 주지 않아요. 전체 적용은 일시정지 후 진행해요.' : '현재 전투 중 설정을 바꾸면 다음 작업을 고를 때부터 적용돼요.'}</Text>
-          <Text style={styles.ruleText}>캡차 인증이 필요해요 상태에서는 인증 후 자동화를 이어가요.</Text>
-          <Text style={styles.ruleText}>전투에 사용할 파티를 선택해 주세요 상태에서는 해당 설정만 보완하면 돼요.</Text>
-        </View>
-      ) : null}
-
-      {message ? <Text style={styles.message}>{message}</Text> : null}
-      {loading && !aggregate ? (
-        <View style={styles.loadingBox}>
-          <ActivityIndicator color={theme.colors.accentGreen} />
-          <Text style={styles.muted}>자동화 상태 확인 중</Text>
-        </View>
-      ) : null}
-      {!authenticated ? <Text style={styles.message}>로그인 후 통합 자동화를 설정할 수 있어요.</Text> : null}
-
-      {aggregate && route === 'dashboard' ? (
-        <UnifiedAutomationDashboard
-          aggregate={aggregate}
-          busy={actionSaving}
-          onChangeState={(action) => { void automationController.changeState(action); }}
           onOpenCaptcha={onOpenCaptcha}
-          onOpenModule={openModule}
-          onOpenSettings={() => setRoute('settings')}
-          onOpenHistory={() => { onDetailModeChange?.(true); setRoute('history'); }}
+          onOpenSettings={onOpenAppSettings}
+          onToggleRules={toggleRules}
+          passMaintenance={passMaintenance}
+          rulesOpen={rulesOpen}
+          status={mergeObservedHofStatus(status, aggregate?.hofStatus) ?? aggregate?.hofStatus ?? null}
         />
-      ) : null}
+      ) : pageHeader}
+      <NestableScrollContainer
+        key={route}
+        contentContainerStyle={styles.container}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        onFocus={(event) => scrollFocusedInputIntoView(scrollRef.current, event.nativeEvent.target)}
+        ref={scrollRef}
+        style={styles.scroller}
+      >
+        {route === 'dashboard' && rulesOpen ? (
+          <SectionCard style={styles.ruleBand} title="실행 규칙">
+            <Text style={styles.ruleText}>사용 중인 자동화 항목을 위에서부터 판단 순서대로 확인해요.</Text>
+            <Text style={styles.ruleText}>현재 전투 중 설정을 바꾸면 다음 작업을 고를 때부터 적용돼요.</Text>
+            <Text style={styles.ruleText}>캡차 인증이 필요해요 상태에서는 인증 후 자동화를 이어가요.</Text>
+            <Text style={styles.ruleText}>전투에 사용할 파티를 선택해 주세요 상태에서는 해당 설정만 보완하면 돼요.</Text>
+          </SectionCard>
+        ) : null}
+
+        {message ? (
+          <View accessibilityRole="alert" style={styles.messageBanner}>
+            <Text style={styles.messageText}>{message}</Text>
+          </View>
+        ) : null}
+        {controlError ? (
+          <View accessibilityRole="alert" style={styles.messageBanner}>
+            <Text style={styles.messageText}>{controlError}</Text>
+          </View>
+        ) : null}
+        {loadError && (route === 'dashboard' || settingsPage) ? (
+          <View style={styles.messageBanner}>
+            <Text accessibilityRole="alert" style={styles.messageText}>
+              {aggregate ? '마지막 확인 상태 · 최신 조회 실패' : '자동화 상태 조회 실패'} · {loadError}
+            </Text>
+            <PrimaryButton
+              label="다시 확인"
+              loading={loading}
+              onPress={() => {
+                if (route === 'dashboard') setDashboardRefresh((value) => value + 1);
+                else void automationController.load();
+              }}
+              size="compact"
+              variant="secondary"
+            />
+          </View>
+        ) : null}
+        {loading && !aggregate && !loadError ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator color={theme.colors.primary} />
+            <Text style={styles.muted}>자동화 상태 확인 중</Text>
+          </View>
+        ) : null}
+        {!authenticated ? (
+          <View style={styles.messageBanner}>
+            <Text style={styles.messageText}>로그인 후 통합 자동화를 설정할 수 있어요.</Text>
+          </View>
+        ) : null}
+
+        {aggregate && route === 'dashboard' ? (
+          <UnifiedAutomationDashboard
+            aggregate={aggregate}
+            appliedPresetName={appliedPresetName}
+            actionSaving={actionSaving}
+            convergence={convergence}
+            convergenceUnavailable={convergenceUnavailable}
+            hasPresetEditor={presetEditor != null}
+            onChangeState={(action) => { void automationController.changeState(action); }}
+            onOpenBattleLogs={onOpenBattleLogs}
+            onOpenCaptcha={onOpenCaptcha}
+            onOpenHistory={openHistory}
+            onOpenLoginSettings={onOpenAppSettings}
+            onOpenManualBattle={onOpenManualBattle}
+            onOpenModule={openModule}
+            onOpenSettings={openSettings}
+            recentManualBattleName={recentManualBattleName}
+          />
+        ) : null}
 
       {route === 'settings' && presetEditor ? (
         <AutomationPresets editor={presetEditor} lifecycle={live.aggregate?.runtime.lifecycle ?? 'STOPPED'}
@@ -543,6 +651,7 @@ export function HomeTabScreen({
 
       {route === 'preset' && presetEditor ? (
         <AutomationPresetDetail editor={presetEditor} lifecycle={live.aggregate?.runtime.lifecycle ?? 'STOPPED'}
+          pausePending={actionSaving === 'pause'}
           onRefresh={() => { void automationController.load(); }}
           onPause={() => { void automationController.changeState('pause'); }} onDeleted={() => setRoute('settings')}>
           <View pointerEvents={presetState?.busy ? 'none' : 'auto'} accessibilityElementsHidden={presetState?.busy}
@@ -581,18 +690,48 @@ export function HomeTabScreen({
 
 const styles = StyleSheet.create({
   scroller: { flex: 1 },
-  draftBanner: { color: theme.colors.accentGreen, backgroundColor: theme.colors.surface, padding: theme.spacing.md, fontSize: theme.fontSize.body },
-  container: { gap: theme.layout.sectionGap, padding: theme.layout.screenPadding, paddingBottom: theme.spacing.xl },
-  header: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
+  draftBanner: {
+    color: theme.colors.primary,
+    backgroundColor: theme.colors.primarySoft,
+    borderBottomColor: theme.colors.primaryBorder,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  container: {
+    gap: theme.layout.sectionGap,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingBottom: theme.spacing.xl,
+  },
   fixedHeader: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.spacing.sm },
-  headerCopy: { flex: 1 },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.title, fontWeight: '900' },
-  subtitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline },
-  iconButton: { alignItems: 'center', borderRadius: theme.radius.md, height: 44, justifyContent: 'center', width: 44, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  ruleBand: { borderBottomColor: theme.colors.border, borderBottomWidth: 1, gap: theme.spacing.xs, paddingBottom: theme.spacing.md },
-  ruleTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800', marginBottom: theme.spacing.hairline },
-  ruleText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  loadingBox: { alignItems: 'center', gap: theme.spacing.xs, padding: theme.spacing.xl },
-  message: { borderLeftColor: theme.colors.accentAmber, borderLeftWidth: 3, color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption, paddingLeft: theme.spacing.sm },
-  muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
+  ruleBand: { gap: theme.spacing.xs },
+  ruleText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  loadingBox: { alignItems: 'center', gap: theme.spacing.sm, padding: theme.spacing.xl },
+  messageBanner: {
+    backgroundColor: theme.colors.warningSoft,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+  },
+  messageText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  muted: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
 });
