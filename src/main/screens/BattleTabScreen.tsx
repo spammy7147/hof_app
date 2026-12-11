@@ -11,7 +11,7 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -45,12 +45,18 @@ import type {
 } from '../types/api';
 
 type BattleTabScreenProps = {
+  active?: boolean;
   authenticated: boolean;
   battle: BattleResource;
   characters: HofCharacter[];
   partyPresetCatalog: PartyPresetCatalogResource;
   initialTarget?: FishingBattleTarget | null;
   onInitialTargetConsumed?: () => void;
+};
+
+type TargetNavigation = {
+  target: FishingBattleTarget;
+  status: 'checking' | 'missing' | 'failed';
 };
 
 const categoryIcons: Record<string, LucideIcon> = {
@@ -94,6 +100,7 @@ type BattleTreeRow =
  * 카테고리 > 그룹 > 맵 트리를 보여주고, 선택한 맵에서 5인 파티/패턴을 골라 1회 또는 3회 전투를 실행한다.
  */
 export function BattleTabScreen({
+  active = true,
   authenticated,
   battle,
   characters,
@@ -102,7 +109,7 @@ export function BattleTabScreen({
   onInitialTargetConsumed,
 }: BattleTabScreenProps) {
   const {
-    categories, loading: isLoading, errorMessage,
+    categories, loaded, loading: isLoading, errorMessage,
     loadCategories: onLoadCategories, loadMaps: onLoadMaps, loadMapCatalog: onLoadMapCatalog, run: onRunBattle,
     categoriesToConfirm, confirmBattleAvailability,
   } = battle;
@@ -114,21 +121,31 @@ export function BattleTabScreen({
   const [mapErrorsByCategory, setMapErrorsByCategory] = useState<Record<string, string>>({});
   const [expandedGroupKeys, setExpandedGroupKeys] = useState<string[]>([]);
   const [expandedMapKey, setExpandedMapKey] = useState<string | null>(null);
-  const [runningMapKey, setRunningMapKey] = useState<string | null>(null);
+  const [runningBattle, setRunningBattle] = useState<{ mapKey: string; count: 1 | 3 } | null>(null);
   const runPending = useRef(false);
-  const screenActive = useRef(false);
+  const mounted = useRef(false);
+  const visibilityGeneration = useRef(0);
+  const wasActive = useRef(active);
   const [runErrorsByMapKey, setRunErrorsByMapKey] = useState<Record<string, string>>({});
   const [resultsByMapKey, setResultsByMapKey] = useState<Record<string, BattleResultResponse>>({});
+  const [recentBattles, setRecentBattles] = useState<(FishingBattleTarget & { name: string })[]>([]);
+  const [targetNavigation, setTargetNavigation] = useState<TargetNavigation | null>(null);
+  const [jumpMapKey, setJumpMapKey] = useState<string | null>(null);
+  const listRef = useRef<FlatList<BattleTreeRow>>(null);
 
   useEffect(() => {
-    screenActive.current = true;
-    return () => { screenActive.current = false; };
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
 
+  useLayoutEffect(() => {
+    return () => { visibilityGeneration.current += 1; };
+  }, [active]);
+
   useEffect(() => {
-    if (categories.length > 0 || isLoading || errorMessage) return;
+    if (!active || loaded || isLoading || errorMessage) return;
     onLoadCategories();
-  }, [categories.length, errorMessage, isLoading, onLoadCategories]);
+  }, [active, loaded, errorMessage, isLoading, onLoadCategories]);
 
   const orderedCategories = useMemo(() => orderBattleCategories(categories), [categories]);
 
@@ -163,7 +180,9 @@ export function BattleTabScreen({
 
     const requestId = (mapRequestIds.current[category.id] ?? 0) + 1;
     mapRequestIds.current[category.id] = requestId;
-    const isCurrent = () => screenActive.current && mapRequestIds.current[category.id] === requestId;
+    const isCurrent = () => mounted.current && mapRequestIds.current[category.id] === requestId;
+    const startingVisibility = visibilityGeneration.current;
+    const canApply = () => isCurrent() && (!forRecovery || visibilityGeneration.current === startingVisibility);
     setLoadingCategories((current) => ({ ...current, [category.id]: true }));
     setMapErrorsByCategory((current) => {
       const next = { ...current };
@@ -173,16 +192,16 @@ export function BattleTabScreen({
 
     try {
       const loadedMaps = await (forRecovery
-        ? confirmBattleAvailability(category.id, isCurrent)
+        ? confirmBattleAvailability(category.id, canApply)
         : onLoadMaps(category.id));
-      if (!isCurrent()) return null;
+      if (!canApply()) return null;
       setMapsByCategory((current) => ({
         ...current,
         [category.id]: mergeBattleMapAvailability(current[category.id] ?? [], loadedMaps),
       }));
       return loadedMaps;
     } catch (error) {
-      if (!isCurrent()) return null;
+      if (!canApply()) return null;
       setMapErrorsByCategory((current) => ({
         ...current,
         [category.id]: error instanceof Error ? error.message : '맵 목록을 불러오지 못했습니다.',
@@ -195,33 +214,67 @@ export function BattleTabScreen({
     }
   }, [authenticated, confirmBattleAvailability, onLoadMaps]);
 
+  useEffect(() => {
+    const returning = active && !wasActive.current;
+    wasActive.current = active;
+    if (!returning || !expandedCategoryId || runningBattle || initialTarget
+      || targetNavigation?.status === 'checking' || categoriesToConfirm.has(expandedCategoryId)) return;
+    const category = categories.find((item) => item.id === expandedCategoryId);
+    if (category) void loadMaps(category);
+  }, [active, categories, categoriesToConfirm, expandedCategoryId, initialTarget, loadMaps, runningBattle, targetNavigation]);
+
   useVisibleRefresh(() => {
-    if (!expandedCategoryId || categoriesToConfirm.has(expandedCategoryId) || mapErrorsByCategory[expandedCategoryId] || runningMapKey) return;
+    if (!active || !expandedCategoryId || categoriesToConfirm.has(expandedCategoryId) || mapErrorsByCategory[expandedCategoryId]
+      || runningBattle || targetNavigation?.status === 'checking') return;
     const category = categories.find((item) => item.id === expandedCategoryId);
     if (category) void loadMaps(category);
   });
 
   useEffect(() => {
-    if (!initialTarget || !authenticated) return;
-    const category = categories.find((candidate) => candidate.id === initialTarget.categoryId);
-    if (!category) return;
+    if (!active || !initialTarget || !authenticated) return;
+    setTargetNavigation({ target: initialTarget, status: 'checking' });
+    onInitialTargetConsumed?.();
+  }, [active, authenticated, initialTarget, onInitialTargetConsumed]);
+
+  useEffect(() => {
+    if (!active || targetNavigation?.status !== 'checking' || isLoading || (!loaded && !errorMessage)) return;
+    const { target } = targetNavigation;
+    const category = categories.find((candidate) => candidate.id === target.categoryId);
+    if (!category) {
+      setTargetNavigation({ target, status: errorMessage ? 'failed' : 'missing' });
+      return;
+    }
+    if (!category.enabled) {
+      setTargetNavigation({ target, status: 'missing' });
+      return;
+    }
+
     let cancelled = false;
     setExpandedCategoryId(category.id);
     if (categoriesToConfirm.has(category.id)) {
-      onInitialTargetConsumed?.();
+      setTargetNavigation(null);
       return;
     }
     void loadMaps(category).then((maps) => {
-      if (cancelled || !maps) return;
-      const targetMap = maps.find((map) => map.mapCode === initialTarget.mapCode);
-      if (!targetMap) return;
-      const group = groupBattleMaps(maps).find((candidate) => candidate.maps.some((map) => map.mapCode === initialTarget.mapCode));
-      setExpandedGroupKeys(group ? [group.key] : []);
-      setExpandedMapKey(buildBattleMapStateKey(targetMap));
-      onInitialTargetConsumed?.();
+      if (cancelled) return;
+      if (!maps) {
+        setTargetNavigation({ target, status: 'failed' });
+        return;
+      }
+      const group = groupBattleMaps(maps).find((candidate) => candidate.maps.some((map) => map.mapCode === target.mapCode));
+      const targetMap = group?.maps.find((map) => map.mapCode === target.mapCode);
+      if (!group || !targetMap) {
+        setTargetNavigation({ target, status: 'missing' });
+        return;
+      }
+      const key = buildBattleMapStateKey(targetMap);
+      setExpandedGroupKeys((current) => current.includes(group.key) ? current : [...current, group.key]);
+      setExpandedMapKey(key);
+      setJumpMapKey(key);
+      setTargetNavigation(null);
     });
     return () => { cancelled = true; };
-  }, [authenticated, categories, categoriesToConfirm, initialTarget?.categoryId, initialTarget?.mapCode, onInitialTargetConsumed, loadMaps]);
+  }, [active, categories, categoriesToConfirm, errorMessage, isLoading, loaded, loadMaps, targetNavigation]);
 
   /**
    * 카테고리 카드를 열고 닫는다.
@@ -229,6 +282,7 @@ export function BattleTabScreen({
    * 새 카테고리를 열 때는 이전 그룹/맵 확장 상태를 초기화한 뒤 해당 카테고리의 맵 목록을 준비한다.
    */
   const toggleCategory = useCallback((category: BattleCategoryResponse) => {
+    setTargetNavigation(null);
     if (expandedCategoryId === category.id) {
       setExpandedCategoryId(null);
       setExpandedGroupKeys([]);
@@ -247,6 +301,7 @@ export function BattleTabScreen({
    * 여러 그룹을 동시에 펼칠 수 있도록 열린 groupKey 목록을 배열로 관리한다.
    */
   const toggleGroup = useCallback((groupKey: string) => {
+    setTargetNavigation(null);
     setExpandedGroupKeys((current) => (
       current.includes(groupKey)
         ? current.filter((key) => key !== groupKey)
@@ -261,6 +316,7 @@ export function BattleTabScreen({
    */
   const toggleMap = useCallback((map: BattleMapResponse) => {
     if (categoriesToConfirm.has(map.categoryId) || loadingCategories[map.categoryId] || mapErrorsByCategory[map.categoryId] || !map.enabled || !map.resolved || map.mapCode == null) return;
+    setTargetNavigation(null);
     const mapKey = buildBattleMapStateKey(map);
     const willExpand = expandedMapKey !== mapKey;
     setExpandedMapKey(willExpand ? mapKey : null);
@@ -334,7 +390,8 @@ export function BattleTabScreen({
     }
 
     runPending.current = true;
-    setRunningMapKey(mapKey);
+    const target = { categoryId: map.categoryId, mapCode: map.mapCode, name: map.name };
+    setRunningBattle({ mapKey, count: battleCount });
     setRunErrorsByMapKey((current) => {
       const next = { ...current };
       delete next[mapKey];
@@ -352,14 +409,18 @@ export function BattleTabScreen({
       const result = await onRunBattle({
         ...request,
       });
-      if (!screenActive.current) return;
+      if (!mounted.current) return;
+      setRecentBattles((current) => [
+        target,
+        ...current.filter((recent) => recent.categoryId !== target.categoryId || recent.mapCode !== target.mapCode),
+      ].slice(0, 3));
       setResultsByMapKey((current) => ({
         ...current,
         [mapKey]: result,
       }));
       refreshMapsAfterBattle(map, battleCount, result);
     } catch (error) {
-      if (!screenActive.current) return;
+      if (!mounted.current) return;
       if (error instanceof ManualResultUnconfirmedError) {
         setExpandedMapKey((current) => (current === mapKey ? null : current));
         setResultsByMapKey((current) => {
@@ -375,7 +436,7 @@ export function BattleTabScreen({
       }));
     } finally {
       runPending.current = false;
-      if (screenActive.current) setRunningMapKey((current) => (current === mapKey ? null : current));
+      if (mounted.current) setRunningBattle(null);
     }
   }, [authenticated, categoriesToConfirm, characters, loadingCategories, mapErrorsByCategory, onRunBattle, refreshMapsAfterBattle]);
 
@@ -472,12 +533,63 @@ export function BattleTabScreen({
     orderedCategories,
   ]);
 
-  const ListHeaderComponent = useMemo(() => (
+  useEffect(() => {
+    if (!active || jumpMapKey === null) return;
+    const index = treeRows.findIndex((row) => row.key === `map:${jumpMapKey}`);
+    if (index >= 0) listRef.current?.scrollToIndex({ index, animated: false });
+    setJumpMapKey(null);
+  }, [active, jumpMapKey, treeRows]);
+
+  const ListHeaderComponent = (
     <View style={styles.headerStack}>
       <ScreenHeader
         title="전투"
         right={<Text style={styles.meta}>{orderedCategories.length}개 분류</Text>}
       />
+
+      {recentBattles.length > 0 ? (
+        <View style={styles.recentBattles}>
+          <Text accessibilityRole="header" style={styles.recentTitle}>최근 전투</Text>
+          <View style={styles.shortcutActions}>
+            {recentBattles.map((target) => (
+              <PrimaryButton
+                key={JSON.stringify([target.categoryId, target.mapCode])}
+                label={target.name}
+                accessibilityLabel={`최근 전투 ${target.name} 선택`}
+                size="compact"
+                variant="secondary"
+                disabled={Boolean(runningBattle) || targetNavigation?.status === 'checking'}
+                onPress={() => setTargetNavigation({ target, status: 'checking' })}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {targetNavigation && targetNavigation.status !== 'checking' ? (
+        <View style={[styles.statePanel, styles.warningStatePanel]}>
+          <Text accessibilityRole="alert" style={[styles.stateText, styles.tintedStateText]}>
+            {targetNavigation.status === 'missing'
+              ? '최신 맵 목록에서 전투 대상을 찾을 수 없습니다.'
+              : '전투 대상을 확인하지 못했습니다.'}
+            {targetNavigation.target.name ? ` (${targetNavigation.target.name})` : ''}
+          </Text>
+          <View style={styles.shortcutActions}>
+            <PrimaryButton
+              label="다시 확인"
+              size="compact"
+              variant="secondary"
+              onPress={() => {
+                if (!categories.some((category) => category.id === targetNavigation.target.categoryId) || errorMessage) {
+                  void onLoadCategories();
+                }
+                setTargetNavigation({ ...targetNavigation, status: 'checking' });
+              }}
+            />
+            <PrimaryButton label="닫기" size="compact" variant="ghost" onPress={() => setTargetNavigation(null)} />
+          </View>
+        </View>
+      ) : null}
 
       {isLoading && orderedCategories.length === 0 ? (
         <View style={styles.statePanel}>
@@ -493,7 +605,7 @@ export function BattleTabScreen({
         </View>
       ) : null}
     </View>
-  ), [errorMessage, isLoading, onLoadCategories, orderedCategories.length]);
+  );
 
   /**
    * treeRows의 row 타입에 맞는 화면 조각을 선택한다.
@@ -537,23 +649,26 @@ export function BattleTabScreen({
             />
           </View>
         );
-      case 'map':
+      case 'map': {
+        const mapKey = buildBattleMapStateKey(item.map);
         return (
           <View style={styles.mapTreeBranch}>
             <BattleMapRow
               map={item.map}
               availabilityState={loadingCategories[item.map.categoryId] ? 'checking' : mapErrorsByCategory[item.map.categoryId] ? 'error' : null}
               characters={characters}
-              expanded={expandedMapKey === buildBattleMapStateKey(item.map)}
-              isRunning={runningMapKey === buildBattleMapStateKey(item.map)}
-              result={resultsByMapKey[buildBattleMapStateKey(item.map)] ?? null}
-              errorMessage={runErrorsByMapKey[buildBattleMapStateKey(item.map)] ?? null}
+              expanded={expandedMapKey === mapKey}
+              isRunning={runningBattle !== null}
+              runningBattleCount={runningBattle?.mapKey === mapKey ? runningBattle.count : undefined}
+              result={resultsByMapKey[mapKey] ?? null}
+              errorMessage={runErrorsByMapKey[mapKey] ?? null}
               partyPresetCatalog={partyPresetCatalog}
               onPress={() => toggleMap(item.map)}
               onRunBattle={(party, battleCount) => runBattle(item.map, party, battleCount)}
             />
           </View>
         );
+      }
     }
   }, [
     characters,
@@ -565,7 +680,7 @@ export function BattleTabScreen({
     resultsByMapKey,
     runBattle,
     runErrorsByMapKey,
-    runningMapKey,
+    runningBattle,
     toggleCategory,
     toggleGroup,
     toggleMap,
@@ -573,6 +688,7 @@ export function BattleTabScreen({
 
   return (
     <FlatList
+      ref={listRef}
       contentContainerStyle={styles.container}
       contentInsetAdjustmentBehavior="automatic"
       data={treeRows}
@@ -580,6 +696,9 @@ export function BattleTabScreen({
       keyExtractor={(item) => item.key}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={ListHeaderComponent}
+      onScrollToIndexFailed={({ index, averageItemLength }) => {
+        listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+      }}
       renderItem={renderItem}
       style={styles.list}
     />
@@ -747,6 +866,7 @@ type BattleMapRowProps = {
   characters: HofCharacter[];
   expanded: boolean;
   isRunning: boolean;
+  runningBattleCount?: 1 | 3;
   result: BattleResultResponse | null;
   errorMessage: string | null;
   partyPresetCatalog: PartyPresetCatalogResource;
@@ -765,6 +885,7 @@ function BattleMapRow({
   characters,
   expanded,
   isRunning,
+  runningBattleCount,
   result,
   errorMessage,
   partyPresetCatalog,
@@ -809,12 +930,14 @@ function BattleMapRow({
           <ChevronRight color={theme.colors.textMuted} size={15} strokeWidth={1.75} />
         )}
       </Pressable>
-      {expanded && !mapUnavailable ? (
+      {expanded ? (
         <BattleRunPanel
           characters={characters}
           partyPresetCatalog={partyPresetCatalog}
           errorMessage={errorMessage}
           isRunning={isRunning}
+          runningBattleCount={runningBattleCount}
+          unavailable={mapUnavailable}
           result={result}
           onRunBattle={onRunBattle}
         />
@@ -842,6 +965,20 @@ const styles = StyleSheet.create({
   headerStack: {
     gap: theme.layout.sectionGap,
     marginBottom: theme.layout.sectionGap,
+  },
+  recentBattles: {
+    gap: theme.spacing.sm,
+  },
+  recentTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  shortcutActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
   },
   treeRowSeparator: {
     height: theme.layout.rowGap,

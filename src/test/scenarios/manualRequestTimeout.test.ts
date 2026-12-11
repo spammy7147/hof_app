@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
-import type { BattleMapResponse, BattleResultResponse, FishingResponse, HofCharacter, PartyPresetCatalogResponse, ShopResponse } from '../../main/types/api';
+import type { BattleMapResponse, BattleResultResponse, FishingResponse, HofCharacter, PartyPresetCatalogResponse, RaidPubResponse, ShopResponse } from '../../main/types/api';
 import { serveScenarioBackend } from './backendStub';
 import { App, api, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
@@ -290,6 +290,131 @@ for (const failure of ['응답 유실', 'UNKNOWN 응답']) {
   });
 }
 
+it('수동 전투에 캡차가 필요하면 조회 오류에서 복구하고, 제출 중 취소하면 늦은 인증 성공에도 전투를 재개하지 않는다', async (t) => {
+  const { map, characters, presets } = battleFixtures();
+  const challenge = {
+    id: 17, accountId: 1, status: 'READY', prompt: '보안문자를 확인하세요.',
+    imageUrl: '/api/captcha/17/image?version=1', sourceUrl: '/battle/71',
+    preparationVersion: 1, createdAt: '2026-12-11T00:00:00Z', answeredAt: null,
+  };
+  const answer = Promise.withResolvers<Response>();
+  t.after(() => { answer.resolve(new Response(null, { status: 503 })); });
+  let preparations = 0;
+  const { writes } = serveBackend(t, (path) => {
+    if (path === '/api/battle/categories') return Response.json([{ id: map.categoryId, label: '전투맵', description: '', order: 1, enabled: true }]);
+    if (path.endsWith('/maps/catalog') || path.endsWith('/maps/availability')) return Response.json([map]);
+    if (path === '/api/characters') return Response.json(characters);
+    if (path === '/api/party-presets/catalog') return Response.json(presets);
+    if (path === '/api/battles/run') return Response.json({ code: 'CAPTCHA_REQUIRED', message: '캡차 확인이 필요합니다.' }, { status: 409 });
+    if (path === '/api/captcha/pass-maintenance') return Response.json({
+      enabled: false, lifecycleState: 'DISABLED', passState: 'REQUIRED', userActionRequired: true,
+    });
+    if (path === '/api/captcha/current/prepare') {
+      preparations += 1;
+      if (preparations === 1) return Response.json({ message: '일시적 서버 오류' }, { status: 503 });
+      if (preparations === 2) return Response.json(challenge);
+      return Response.json({ code: 'RESOURCE_NOT_FOUND', message: '대기 중인 캡차가 없습니다.' }, { status: 404 });
+    }
+    if (path === '/api/captcha/17/answer') return answer.promise;
+  });
+  const user = ui.userEvent.setup();
+  await openAuthenticatedApp();
+  await user.press(ui.screen.getByRole('tab', { name: '전투' }));
+  await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
+  await user.press(await ui.screen.findByRole('button', { name: /연습 지역/ }));
+  await user.press(await ui.screen.findByRole('button', { name: /시나리오 전장/, disabled: false }));
+  await user.press(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
+  await user.press(await ui.screen.findByRole('radio', { name: '연습 파티 프리셋 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
+
+  assert.ok(await ui.screen.findByText('캡차를 확인하지 못했습니다.'));
+  assert.equal(ui.screen.queryByText('대기 중인 캡차가 없습니다.'), null);
+  await user.press(ui.screen.getByRole('button', { name: '다시 확인' }));
+  assert.ok(await ui.screen.findByLabelText('보안문자 이미지'));
+  await user.type(ui.screen.getByLabelText('보안문자 입력'), 'test');
+  await user.press(ui.screen.getByRole('button', { name: '제출' }));
+  assert.ok(ui.screen.getByRole('button', { name: '새로고침', disabled: true }));
+  assert.ok(ui.screen.getByRole('button', { name: '자동 인식 다시 시도', disabled: true }));
+  await user.press(ui.screen.getByRole('button', { name: '전투 취소' }));
+
+  assert.ok(await ui.screen.findByText('수동 전투를 취소했습니다.'));
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  assert.ok(await ui.screen.findByText('수동 요청 계정'));
+  await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
+  await user.press(ui.screen.getByRole('button', { name: '직접 인증', disabled: false }));
+  assert.equal(preparations, 2);
+  assert.equal(ui.screen.queryByText('대기 중인 캡차가 없습니다.'), null);
+  await ui.act(async () => { answer.resolve(Response.json({ ...challenge, status: 'SOLVED' })); });
+  assert.ok(await ui.screen.findByText('대기 중인 캡차가 없습니다.'));
+  assert.deepEqual(writes.filter(({ path }) => path.startsWith('/api/captcha') || path === '/api/battles/run').map(({ path }) => path), [
+    '/api/battles/run', '/api/captcha/current/prepare', '/api/captcha/current/prepare', '/api/captcha/17/answer', '/api/captcha/current/prepare',
+  ]);
+  await ui.fireEvent(ui.screen.getByLabelText('캡차 입력'), 'requestClose');
+  assert.equal(ui.screen.queryByLabelText('캡차 입력'), null);
+});
+
+it('홈을 확인하는 동안 끝난 수동 전투 결과와 맵 선택이 전투 탭에 남는다', async (t) => {
+  const { map, characters, presets } = battleFixtures();
+  const run = Promise.withResolvers<Response>();
+  t.after(() => { run.resolve(Response.json(battleVictory)); });
+  serveBackend(t, (path) => {
+    if (path === '/api/battle/categories') return Response.json([{ id: map.categoryId, label: '전투맵', description: '', order: 1, enabled: true }]);
+    if (path.endsWith('/maps/catalog') || path.endsWith('/maps/availability')) return Response.json([map]);
+    if (path === '/api/characters') return Response.json(characters);
+    if (path === '/api/party-presets/catalog') return Response.json(presets);
+    if (path === '/api/battles/run') return run.promise;
+  });
+  const user = ui.userEvent.setup();
+  await openAuthenticatedApp();
+  await user.press(ui.screen.getByRole('tab', { name: '전투' }));
+  await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
+  await user.press(await ui.screen.findByRole('button', { name: /연습 지역/ }));
+  await user.press(await ui.screen.findByRole('button', { name: /시나리오 전장/, disabled: false }));
+  await user.press(await ui.screen.findByRole('button', { name: '전투 파티 프리셋 선택' }));
+  await user.press(await ui.screen.findByRole('radio', { name: '연습 파티 프리셋 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
+  assert.ok(ui.screen.getByRole('button', { name: '1회 전투', busy: true }));
+  assert.ok(ui.screen.getByRole('button', { name: '3회 전투', busy: false, disabled: true }));
+
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  assert.equal(ui.screen.queryByRole('button', { name: '1회 전투' }), null);
+  await ui.act(async () => { run.resolve(Response.json(battleVictory)); });
+  await user.press(ui.screen.getByRole('tab', { name: '전투' }));
+  assert.ok(await ui.screen.findByText('전투 승리'));
+  await user.press(ui.screen.getByRole('button', { name: '최근 전투 시나리오 전장 선택' }));
+  assert.ok(await ui.screen.findByRole('button', { name: '1회 전투', disabled: false }));
+});
+
+it('마을에서 선택한 전투 대상이 사라지면 목록을 다시 확인해 열 수 있다', async (t) => {
+  const map = { ...battleFixtures().map, categoryId: 'raid' };
+  let available = false;
+  const raid: RaidPubResponse = {
+    raids: [{
+      id: 'raid-1', name: '시나리오 레이드', playable: true, difficulty: null, maxPartySize: null,
+      rewardDamage: null, status: 'READY', statusText: null, waitSeconds: null, applicants: [],
+      joined: true, actions: [], battleTarget: { categoryId: 'raid', mapCode: map.mapCode, cooldownRemainingSeconds: null },
+    }],
+    applied: false, applyWait: false, applyWaitSeconds: null, myStatus: null, globalActions: [], result: null,
+  };
+  serveBackend(t, (path) => {
+    if (path === '/api/town/raid') return Response.json(raid);
+    if (path === '/api/battle/categories') return Response.json([{ id: 'raid', label: '레이드', description: '', order: 1, enabled: true }]);
+    if (path.endsWith('/maps/catalog')) return Response.json([map]);
+    if (path.endsWith('/maps/availability')) return Response.json(available ? [map] : []);
+  });
+  const user = ui.userEvent.setup();
+  await openAuthenticatedApp();
+  await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '전투 정보실 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: 'RAID 전투 화면 열기' }));
+
+  assert.ok(await ui.screen.findByText('최신 맵 목록에서 전투 대상을 찾을 수 없습니다.'));
+  available = true;
+  await user.press(ui.screen.getByRole('button', { name: '다시 확인' }));
+  assert.ok(await ui.screen.findByRole('button', { name: /시나리오 전장/, expanded: true, disabled: false }));
+  assert.equal(ui.screen.queryByText('최신 맵 목록에서 전투 대상을 찾을 수 없습니다.'), null);
+});
+
 it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 수 없고 늦은 응답은 다음 전투를 바꾸지 않는다', async (t) => {
   const { map, characters, presets, fishing } = battleFixtures();
   const requests = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
@@ -350,7 +475,6 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.equal(writes, 1);
   await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
   await user.press(ui.screen.getByRole('tab', { name: '전투' }));
-  await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
   assert.ok(ui.screen.getByText(/결과 미확인/));
 
   await user.press(ui.screen.getByRole('button', { name: '전투 가능 상태 다시 확인' }));
@@ -395,7 +519,6 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   assert.equal(ui.screen.queryByRole('button', { name: '1회 전투', disabled: false }), null);
   await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
   await user.press(ui.screen.getByRole('tab', { name: '전투' }));
-  await user.press(await ui.screen.findByRole('button', { name: /전투맵/ }));
   await selectBattle();
   await user.press(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
   const result = battleVictory;

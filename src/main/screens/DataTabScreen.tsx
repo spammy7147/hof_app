@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { Calendar, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -40,6 +40,7 @@ import type {
 import { BattleLogDetailScreen } from './BattleLogDetailScreen';
 
 type DataTabScreenProps = {
+  active?: boolean;
   authenticated: boolean;
   battle: BattleResource;
   onFullScreenChange?: (open: boolean) => void;
@@ -71,6 +72,7 @@ const LOG_FILTER_OPTIONS = LOG_FILTERS.map((option) => ({
 
 /** Funds 통계와 별도의 전체 전투 로그 화면을 제공하는 데이터 탭이다. */
 export function DataTabScreen({
+  active = true,
   authenticated,
   battle,
   onFullScreenChange,
@@ -82,6 +84,8 @@ export function DataTabScreen({
   const [statsError, setStatsError] = useState<string | null>(null);
   const [logScreenOpen, setLogScreenOpen] = useState(false);
   const [adventureStatsOpen, setAdventureStatsOpen] = useState(false);
+  const closeLogs = useCallback(() => setLogScreenOpen(false), []);
+  const closeAdventureStats = useCallback(() => setAdventureStatsOpen(false), []);
 
   const loadStats = useCallback(async () => {
     if (!authenticated) {
@@ -100,18 +104,15 @@ export function DataTabScreen({
   }, [authenticated, onLoadBattleStats]);
 
   useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
-  useEffect(() => {
-    onFullScreenChange?.(logScreenOpen || adventureStatsOpen);
-    return () => onFullScreenChange?.(false);
-  }, [adventureStatsOpen, logScreenOpen, onFullScreenChange]);
+    if (active) void loadStats();
+  }, [active, loadStats]);
 
   if (adventureStatsOpen) {
     return (
       <AdventureMapStatsScreen
+        active={active}
         authenticated={authenticated}
-        onBack={() => setAdventureStatsOpen(false)}
+        onBack={closeAdventureStats}
         onLoad={onLoadBattleStats}
         peek={battle.peekStats}
       />
@@ -121,8 +122,10 @@ export function DataTabScreen({
   if (logScreenOpen) {
     return (
       <BattleLogScreen
+        active={active}
         authenticated={authenticated}
-        onBack={() => setLogScreenOpen(false)}
+        onBack={closeLogs}
+        onFullScreenChange={onFullScreenChange}
         peek={battle.peekLogs}
         onLoadBattleLogs={onLoadBattleLogs}
         onLoadBattleLogHtml={battle.loadLogHtml}
@@ -150,7 +153,7 @@ export function DataTabScreen({
       />
 
       {(isStatsLoading || statsError) && stats ? (
-        <Text style={styles.description}>이전 통계 · 최신 확인 중...</Text>
+        <Text style={styles.description}>{statsError ? '이전 통계 · 갱신 실패' : '이전 통계 · 최신 확인 중...'}</Text>
       ) : null}
       {isStatsLoading && !stats ? <LoadingPanel label="통계 확인 중" /> : null}
       {statsError ? <StatePanel message={statsError} error /> : null}
@@ -212,11 +215,13 @@ function shiftDate(date: string, days: number): string {
 }
 
 function AdventureMapStatsScreen({
+  active,
   authenticated,
   onBack,
   onLoad,
   peek,
 }: {
+  active: boolean;
   authenticated: boolean;
   onBack: () => void;
   onLoad: (period?: AdventureMapStatsPeriod, date?: string) => Promise<BattleStatsResponse>;
@@ -256,13 +261,14 @@ function AdventureMapStatsScreen({
   }, [authenticated, onLoad, peek, period, date]);
 
   useEffect(() => {
-    void load();
+    if (active) void load();
     return () => {
       requestIdRef.current += 1;
     };
-  }, [load]);
+  }, [active, load]);
 
   useEffect(() => {
+    if (!active) return;
     const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
       if (dateEditorOpen) {
         setDateEditorOpen(false);
@@ -272,7 +278,7 @@ function AdventureMapStatsScreen({
       return true;
     });
     return () => subscription?.remove();
-  }, [dateEditorOpen, onBack]);
+  }, [active, dateEditorOpen, onBack]);
 
   const selectDate = (value: string): boolean => {
     const trimmed = value.trim();
@@ -407,7 +413,7 @@ function AdventureMapStatsScreen({
       </Text>
       {error ? <StatePanel message={error} error /> : null}
       {(loading || error) && maps.length > 0 ? (
-        <Text style={styles.description}>이전 통계 · 최신 확인 중...</Text>
+        <Text style={styles.description}>{error ? '이전 통계 · 갱신 실패' : '이전 통계 · 최신 확인 중...'}</Text>
       ) : null}
       <View style={styles.mapTableHeader}>
         <Text style={styles.mapNameHeader}>맵</Text>
@@ -444,19 +450,11 @@ function AdventureMapStatsScreen({
       />
 
       <AppModal
-        visible={dateEditorOpen}
+        visible={active && dateEditorOpen}
         onClose={() => setDateEditorOpen(false)}
         title="날짜 선택"
         footer={(
           <>
-            <PrimaryButton
-              label="오늘"
-              variant="secondary"
-              size="compact"
-              onPress={() => {
-                if (selectDate(koreanToday())) setDateEditorOpen(false);
-              }}
-            />
             <PrimaryButton
               label="닫기"
               variant="ghost"
@@ -471,6 +469,19 @@ function AdventureMapStatsScreen({
           </>
         )}
       >
+        <View style={styles.quickDates}>
+          {['오늘', '어제', '2일 전'].map((label, offset) => (
+            <PrimaryButton
+              key={label}
+              label={label}
+              variant="secondary"
+              size="compact"
+              onPress={() => {
+                if (selectDate(shiftDate(koreanToday(), -offset))) setDateEditorOpen(false);
+              }}
+            />
+          ))}
+        </View>
         <FormField
           label="조회 날짜"
           hint="오늘 또는 이전 날짜를 YYYY-MM-DD 형식으로 입력하세요."
@@ -497,14 +508,18 @@ function AdventureMapStatsScreen({
 
 /** 전체/승리/패배/무승부 필터와 페이지 로딩을 갖춘 전투 로그 전체 화면이다. */
 function BattleLogScreen({
+  active,
   authenticated,
   onBack,
+  onFullScreenChange,
   onLoadBattleLogs,
   onLoadBattleLogHtml,
   peek,
 }: {
+  active: boolean;
   authenticated: boolean;
   onBack: () => void;
+  onFullScreenChange?: (open: boolean) => void;
   onLoadBattleLogs: (query?: BattleLogQuery) => Promise<BattleLogPageResponse>;
   peek?: (query?: BattleLogQuery) => BattleLogPageResponse | null;
   onLoadBattleLogHtml?: (logId: number) => Promise<BattleLogHtmlResponse>;
@@ -513,7 +528,8 @@ function BattleLogScreen({
   const [detailLog, setDetailLog] = useState<BattleLogResponse | null>(null);
   const [detailNotice, setDetailNotice] = useState<string | undefined>();
   const [detailHtml, setDetailHtml] = useState<string | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [loadingLogId, setLoadingLogId] = useState<number | null>(null);
+  const detailRequestIdRef = useRef(0);
   const [page, setPage] = useState<BattleLogPageResponse>(() => ({
     logs: authenticated ? peek?.({ limit: LOG_PAGE_SIZE })?.logs ?? [] : [],
     nextCursor: null,
@@ -526,7 +542,35 @@ function BattleLogScreen({
   const request = useRef<LogPagination | null>(null);
   const list = useRef<FlatList<BattleLogResponse>>(null);
 
+  useEffect(() => {
+    onFullScreenChange?.(active && detailLog != null);
+    return () => onFullScreenChange?.(false);
+  }, [active, detailLog, onFullScreenChange]);
+
+  const invalidateDetail = useCallback(() => {
+    detailRequestIdRef.current += 1;
+    setLoadingLogId(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!active) invalidateDetail();
+    return () => { detailRequestIdRef.current += 1; };
+  }, [active, invalidateDetail]);
+
+  const closeDetail = useCallback(() => {
+    invalidateDetail();
+    setDetailLog(null);
+    setDetailHtml(null);
+    setDetailNotice(undefined);
+  }, [invalidateDetail]);
+
+  const closeLogs = () => {
+    invalidateDetail();
+    onBack();
+  };
+
   const loadFirstPage = useCallback(async (selectedFilter: LogFilter) => {
+    invalidateDetail();
     const current: LogPagination = { filter: selectedFilter, nextCursor: null, pending: true };
     request.current = current;
     setFilter(selectedFilter);
@@ -558,7 +602,7 @@ function BattleLogScreen({
         setIsLoading(false);
       }
     }
-  }, [authenticated, onLoadBattleLogs, peek]);
+  }, [authenticated, invalidateDetail, onLoadBattleLogs, peek]);
 
   useEffect(() => {
     void loadFirstPage('ALL');
@@ -568,18 +612,17 @@ function BattleLogScreen({
   }, [loadFirstPage]);
 
   useEffect(() => {
+    if (!active) return;
     const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
-      if (detailLog) {
-        setDetailLog(null);
-        setDetailHtml(null);
-        setDetailNotice(undefined);
-        return true;
+      if (detailLog) closeDetail();
+      else {
+        invalidateDetail();
+        onBack();
       }
-      onBack();
       return true;
     });
     return () => subscription?.remove();
-  }, [detailLog, onBack]);
+  }, [active, closeDetail, detailLog, invalidateDetail, onBack]);
 
   const loadMore = useCallback(async () => {
     const current = request.current;
@@ -604,11 +647,47 @@ function BattleLogScreen({
     }
   }, [onLoadBattleLogs]);
 
+  const openDetail = async (log: BattleLogResponse) => {
+    const detailRequestId = ++detailRequestIdRef.current;
+    const isCurrent = () => detailRequestIdRef.current === detailRequestId;
+    if ((!log.hasArchivedHtml && (!log.detailArchiveStatus || log.detailArchiveStatus === 'NONE')) || !onLoadBattleLogHtml) {
+      setLoadingLogId(null);
+      setDetailHtml(null);
+      setDetailNotice(log.outcome === 'DEFEAT' ? '저장된 상세 로그가 없습니다.' : undefined);
+      setDetailLog(log);
+      return;
+    }
+
+    setLoadingLogId(log.id);
+    try {
+      const { html, archiveStatus, kind } = await onLoadBattleLogHtml(log.id);
+      if (!isCurrent()) return;
+      const status = archiveStatus ?? log.detailArchiveStatus ?? 'SUMMARY';
+      setDetailNotice(
+        status === 'PENDING'
+          ? '상세 로그를 보관 중입니다. 잠시 후 다시 확인해 주세요.'
+          : status === 'FAILED'
+            ? '상세 로그를 보관하지 못했습니다. 원본 링크가 만료되었거나 수집에 실패했습니다.'
+            : status === 'SUMMARY' || kind === 'RESPONSE'
+              ? '전투 응답 요약입니다. 턴별 상세 로그 보관본은 없습니다.'
+              : status === 'NONE'
+                ? '저장된 상세 로그가 없습니다.'
+                : undefined,
+      );
+      setDetailHtml(html);
+      setDetailLog(log);
+    } catch (error) {
+      if (isCurrent()) setErrorMessage(error instanceof Error ? error.message : '보관된 HTML을 불러오지 못했습니다.');
+    } finally {
+      if (isCurrent()) setLoadingLogId(null);
+    }
+  };
+
   const header = (
     <View style={styles.logScreenHeaderStack}>
       <ScreenHeader
         title="전투 로그"
-        onBack={onBack}
+        onBack={closeLogs}
         backAccessibilityLabel="돌아가기"
         right={(
           <PrimaryButton
@@ -642,11 +721,7 @@ function BattleLogScreen({
         html={detailHtml ?? undefined}
         notice={detailNotice}
         archiveOnly={detailLog.outcome === 'DEFEAT'}
-        onBack={() => {
-          setDetailLog(null);
-          setDetailHtml(null);
-          setDetailNotice(undefined);
-        }}
+        onBack={closeDetail}
       />
     );
   }
@@ -657,7 +732,6 @@ function BattleLogScreen({
       {isLoading && logs.length > 0 ? (
         <Text style={[styles.description, styles.inlineNotice]}>이전 로그 · 최신 확인 중...</Text>
       ) : null}
-      {loadingDetail ? <ActivityIndicator color={theme.colors.primary} /> : null}
       <FlatList
         ref={list}
         key={filter}
@@ -666,7 +740,19 @@ function BattleLogScreen({
         ItemSeparatorComponent={LogSeparator}
         keyExtractor={(log) => String(log.id)}
         ListEmptyComponent={
-          !isLoading && !errorMessage ? <StatePanel message="저장된 전투 기록이 없습니다." /> : null
+          !isLoading && !errorMessage ? (
+            filter === 'ALL' ? <StatePanel message="저장된 전투 기록이 없습니다." /> : (
+              <View style={styles.filteredEmpty}>
+                <StatePanel message={`${formatBattleOutcome(filter)} 전투 기록이 없습니다.`} />
+                <PrimaryButton
+                  label="전체 기록 보기"
+                  size="compact"
+                  variant="secondary"
+                  onPress={() => { void loadFirstPage('ALL'); }}
+                />
+              </View>
+            )
+          ) : null
         }
         ListFooterComponent={nextCursor !== null ? (
           <View style={styles.logFooter}>
@@ -686,34 +772,8 @@ function BattleLogScreen({
         renderItem={({ item }) => (
           <BattleLogCard
             log={item}
-            onOpenDetail={() => {
-              if (loadingDetail) return;
-              if ((!item.hasArchivedHtml && (!item.detailArchiveStatus || item.detailArchiveStatus === 'NONE')) || !onLoadBattleLogHtml) {
-                setDetailHtml(null);
-                setDetailNotice(item.outcome === 'DEFEAT' ? '저장된 상세 로그가 없습니다.' : undefined);
-                setDetailLog(item);
-                return;
-              }
-              setLoadingDetail(true);
-              void onLoadBattleLogHtml(item.id).then(({ html, archiveStatus, kind }) => {
-                const status = archiveStatus ?? item.detailArchiveStatus ?? 'SUMMARY';
-                setDetailNotice(
-                  status === 'PENDING'
-                    ? '상세 로그를 보관 중입니다. 잠시 후 다시 확인해 주세요.'
-                    : status === 'FAILED'
-                      ? '상세 로그를 보관하지 못했습니다. 원본 링크가 만료되었거나 수집에 실패했습니다.'
-                      : status === 'SUMMARY' || kind === 'RESPONSE'
-                        ? '전투 응답 요약입니다. 턴별 상세 로그 보관본은 없습니다.'
-                        : status === 'NONE'
-                          ? '저장된 상세 로그가 없습니다.'
-                          : undefined,
-                );
-                setDetailHtml(html);
-                setDetailLog(item);
-              }).catch((error: unknown) => {
-                setErrorMessage(error instanceof Error ? error.message : '보관된 HTML을 불러오지 못했습니다.');
-              }).finally(() => setLoadingDetail(false));
-            }}
+            loading={loadingLogId === item.id}
+            onOpenDetail={() => { void openDetail(item); }}
           />
         )}
         style={styles.list}
@@ -727,8 +787,8 @@ function logPageQuery(filter: LogFilter, cursor?: string): BattleLogQuery {
 }
 
 /** 전투 결과, 맵, 파티, Funds를 간결한 카드로 표시하고 카드 탭으로 상세를, 우측 아이콘으로 링크를 복사한다. */
-function BattleLogCard({ log, onOpenDetail }: { log: BattleLogResponse; onOpenDetail: () => void }) {
-  const [copied, setCopied] = useState(false);
+function BattleLogCard({ log, loading, onOpenDetail }: { log: BattleLogResponse; loading: boolean; onOpenDetail: () => void }) {
+  const [copied, setCopied] = useState<symbol | null>(null);
   const detailUrl = safeHttpUrl(log.rawLogUrl);
   const canOpenDetail = Boolean(detailUrl || log.hasArchivedHtml || log.outcome === 'DEFEAT');
   const mapLabel = formatBattleLogMap(log);
@@ -742,10 +802,14 @@ function BattleLogCard({ log, onOpenDetail }: { log: BattleLogResponse; onOpenDe
         : null;
 
   const copyLink = useCallback(async () => {
-    if (!log.rawLogUrl) return;
-    await Clipboard.setStringAsync(log.rawLogUrl);
-    setCopied(true);
+    if (log.rawLogUrl && await Clipboard.setStringAsync(log.rawLogUrl)) setCopied(Symbol());
   }, [log.rawLogUrl]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 2_000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   const cardBody = (
     <>
@@ -772,10 +836,13 @@ function BattleLogCard({ log, onOpenDetail }: { log: BattleLogResponse; onOpenDe
         <Pressable
           accessibilityLabel={`${mapLabel} ${outcomeLabel} 상세 보기`}
           accessibilityRole="button"
+          accessibilityState={{ busy: loading, disabled: loading }}
+          disabled={loading}
           onPress={onOpenDetail}
           style={({ pressed }) => [styles.logCardBody, pressed && styles.logCardBodyPressed]}
         >
           {cardBody}
+          {loading ? <ActivityIndicator color={theme.colors.primary} /> : null}
         </Pressable>
       ) : (
         <View style={styles.logCardBody}>{cardBody}</View>
@@ -848,6 +915,8 @@ function LogSeparator() {
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
+  quickDates: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm },
+  filteredEmpty: { alignItems: 'center', gap: theme.spacing.sm },
   // 관성 스크롤의 터치 처리가 돌아가기·새로고침·필터를 가로채지 않도록 목록 밖에 둔다.
   fixedHeader: {
     paddingHorizontal: theme.layout.screenPadding,

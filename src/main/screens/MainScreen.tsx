@@ -1,6 +1,7 @@
 import { AlertTriangle, Info } from "lucide-react-native";
 import { CharacterSyncControl, type CharacterSyncControls } from "../features/characters/CharacterSyncScreen";
 import {
+  Activity,
   useCallback,
   useEffect,
   useState,
@@ -50,6 +51,7 @@ type MainSession = {
 };
 
 type CharacterSubTabId = "characters" | "presets";
+const PERSISTENT_TABS = ["battle", "characters", "town", "data"] as const;
 
 const CHARACTER_SUB_TAB_OPTIONS: ReadonlyArray<SegmentedControlOption<CharacterSubTabId>> = [
   { value: "characters", label: "캐릭터창" },
@@ -119,7 +121,7 @@ export function MainScreen({
   );
   const [characterSubTabId, setCharacterSubTabId] =
     useState<CharacterSubTabId>("characters");
-  const [characterTabVisited, setCharacterTabVisited] = useState(false);
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<MainTabId>>(() => new Set());
   const selectedCharacter = characterHub.selectedCharacter;
   const [automationEditorOpen, setAutomationEditorOpen] = useState(false);
   const [dataLogOpen, setDataLogOpen] = useState(false);
@@ -130,21 +132,23 @@ export function MainScreen({
   const showBottomTabs =
     activeTabId !== "settings" &&
     !automationEditorOpen &&
-    !dataLogOpen &&
+    !(activeTabId === "data" && dataLogOpen) &&
     !townDetailFullScreen &&
     !isCharacterDetailOpen;
 
+  const activateTab = useCallback((tab: MainTabId) => {
+    setVisitedTabs((current) => current.has(tab) ? current : new Set([...current, tab]));
+    setActiveTabId(tab);
+  }, []);
+
   const navigateToTab = useCallback((tab: MainTabId) => {
-    const navigate = () => {
-      if (tab === "characters") setCharacterTabVisited(true);
-      setActiveTabId(tab);
-    };
+    const navigate = () => activateTab(tab);
     if (activeTabId === "home" && tab !== "home") {
       confirmPresetNavigation(automationController.presetEditor, navigate);
     } else {
       navigate();
     }
-  }, [activeTabId, automationController.presetEditor]);
+  }, [activateTab, activeTabId, automationController.presetEditor]);
 
   useEffect(() => {
     if (activeTabId !== "settings") return undefined;
@@ -157,7 +161,7 @@ export function MainScreen({
 
   const tabArgs: RenderActiveTabArgs = {
     activeTabId,
-    characterTabActive: activeTabId === "characters",
+    tabIsActive: true,
     status,
     authenticated: session?.loggedIn === true,
     battle,
@@ -190,7 +194,7 @@ export function MainScreen({
     passMaintenance,
     onOpenFishingBattle: (target) => {
       setPendingBattleTarget(target);
-      setActiveTabId("battle");
+      activateTab("battle");
     },
     onAutomationEditorModeChange: setAutomationEditorOpen,
     onDataLogModeChange: setDataLogOpen,
@@ -244,14 +248,26 @@ export function MainScreen({
               {passMaintenance.manualAvailable ? <Text style={styles.passWarningAction}>직접 인증</Text> : null}
             </Pressable>
           ) : null}
-          {activeTabId !== "characters" && renderActiveTab(tabArgs)}
-          {characterTabVisited && <View style={activeTabId === "characters" ? styles.persistentTab : styles.hidden}
-            accessibilityElementsHidden={activeTabId !== "characters"}
-            importantForAccessibility={activeTabId === "characters" ? "auto" : "no-hide-descendants"}>
-            <FixedBottomActionHost>
-              {renderActiveTab({ ...tabArgs, activeTabId: "characters" })}
-            </FixedBottomActionHost>
-          </View>}
+          {(activeTabId === "home" || activeTabId === "settings") && renderActiveTab(tabArgs)}
+          {PERSISTENT_TABS.filter((tab) => visitedTabs.has(tab)).map((tab) => {
+            const active = activeTabId === tab;
+            const screen = renderActiveTab({ ...tabArgs, activeTabId: tab, tabIsActive: active });
+            return (
+              <View
+                key={tab}
+                style={active ? styles.persistentTab : styles.hidden}
+                accessibilityElementsHidden={!active}
+                importantForAccessibility={active ? "auto" : "no-hide-descendants"}
+              >
+                <FixedBottomActionHost>
+                  {tab === "town" ? (
+                    // 마을 상세 화면의 뒤로가기와 구독은 마을 탭에서만 동작한다.
+                    <Activity mode={active ? "visible" : "hidden"}>{screen}</Activity>
+                  ) : screen}
+                </FixedBottomActionHost>
+              </View>
+            );
+          })}
         </FixedBottomActionHost>
       </View>
 
@@ -273,7 +289,7 @@ export function MainScreen({
 
 type RenderActiveTabArgs = CharacterSyncControls & {
   activeTabId: MainRouteId;
-  characterTabActive: boolean;
+  tabIsActive: boolean;
   status: HofStatusResponse | null;
   authenticated: boolean;
   battle: BattleResource;
@@ -307,7 +323,7 @@ type RenderActiveTabArgs = CharacterSyncControls & {
  */
 function renderActiveTab({
   activeTabId,
-  characterTabActive,
+  tabIsActive,
   status,
   authenticated,
   battle,
@@ -369,6 +385,7 @@ function renderActiveTab({
     case "battle":
       return (
         <BattleTabScreen
+          active={tabIsActive}
           battle={battle}
           authenticated={authenticated}
           characters={characters}
@@ -417,8 +434,17 @@ function renderActiveTab({
                 />
                 {characterSubTabId === "characters" ? (
                   <CharacterList
+                    authenticated={authenticated}
                     characterHub={characterHub}
-                    active={characterTabActive && !selectedCharacter}
+                    active={tabIsActive && !selectedCharacter}
+                    onSyncRoster={onSyncCharacterRoster}
+                    syncStatus={characterSyncLabel ?? characterRosterError ?? characterRosterResult}
+                    syncBusy={Boolean(characterSyncLabel)
+                      || characterSyncJob?.status === "running"
+                      || characterSyncJob?.status === "pending"
+                      || characterSyncJob?.status === "stopped"
+                      || characterHub.deepSync.status === "running"
+                      || characterHub.deepSync.recoveryBusy}
                   />
                 ) : (
                   <PartyPresetList
@@ -433,7 +459,7 @@ function renderActiveTab({
           </View>
           {selectedCharacter && (
             <View style={[styles.tabPanel, styles.detailPanel]}>
-              <CharacterDetail characterHub={characterHub} active={characterTabActive} />
+              <CharacterDetail characterHub={characterHub} active={tabIsActive} />
             </View>
           )}
         </>
@@ -453,6 +479,7 @@ function renderActiveTab({
     case "data":
       return (
         <DataTabScreen
+          active={tabIsActive}
           authenticated={authenticated}
           battle={battle}
           onFullScreenChange={onDataLogModeChange}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, type TextInput, View } from 'react-native';
 
 import { FormField, ThemedTextInput } from '../components/FormField';
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -21,6 +21,7 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const scrollRef = useRef<ScrollView>(null);
+  const passwordInputRef = useRef<TextInput>(null);
 
   /**
    * 입력값을 검증한 뒤 부모 App의 로그인 흐름으로 넘긴다.
@@ -66,6 +67,7 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
               <ThemedTextInput
                 accessibilityLabel="HOF ID"
                 autoCapitalize="none"
+                autoComplete={Platform.OS === 'ios' ? undefined : 'username'}
                 autoCorrect={false}
                 editable={!isSubmitting}
                 error={Boolean(visibleError) && !loginId.trim()}
@@ -73,8 +75,11 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
                   setLoginId(value);
                   if (localError) setLocalError(null);
                 }}
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 placeholder="HOF ID"
                 returnKeyType="next"
+                submitBehavior="submit"
+                textContentType={Platform.OS === 'ios' ? 'username' : undefined}
                 value={loginId}
               />
             </FormField>
@@ -83,6 +88,7 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
               <ThemedTextInput
                 accessibilityLabel="비밀번호"
                 autoCapitalize="none"
+                autoComplete={Platform.OS === 'ios' ? undefined : 'current-password'}
                 autoCorrect={false}
                 editable={!isSubmitting}
                 error={Boolean(visibleError) && !password}
@@ -94,8 +100,10 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
                   void handleSubmit();
                 }}
                 placeholder="비밀번호"
+                ref={passwordInputRef}
                 returnKeyType="done"
                 secureTextEntry
+                textContentType={Platform.OS === 'ios' ? 'password' : undefined}
                 value={password}
               />
             </FormField>
