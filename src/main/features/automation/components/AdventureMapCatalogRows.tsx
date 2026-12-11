@@ -98,12 +98,12 @@ export function AdventureMapCatalogMapRow({
 }
 
 const styles = StyleSheet.create({
-  copy: { flex: 1 },
+  copy: { flex: 1, minWidth: 0 },
   disabled: { opacity: 0.55 },
   group: {
     alignItems: 'center',
     backgroundColor: theme.colors.surfaceAlt,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.sm,
     borderWidth: 1,
     flexDirection: 'row',
@@ -113,10 +113,15 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.xs,
     minWidth: theme.control.touch,
   },
-  groupName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
+  groupName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   map: {
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
     gap: theme.spacing.xs,
@@ -127,15 +132,43 @@ const styles = StyleSheet.create({
     minWidth: theme.control.touch,
   },
   mapHeading: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs, justifyContent: 'space-between' },
-  mapName: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, fontWeight: '800' },
-  mapSelected: {
-    backgroundColor: 'rgba(124, 224, 181, 0.10)',
-    borderColor: theme.colors.accentGreen,
-    borderLeftWidth: 3,
+  mapName: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
-  meta: { color: theme.colors.textMuted, flexShrink: 1, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
+  mapSelected: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+  },
+  meta: {
+    color: theme.colors.textMuted,
+    flexShrink: 1,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
   metaRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs, marginTop: theme.spacing.hairline },
-  runnable: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  selectedMeta: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  state: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: '800' },
+  runnable: {
+    color: theme.colors.success,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  selectedMeta: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  state: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
 });

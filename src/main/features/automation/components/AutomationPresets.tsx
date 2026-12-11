@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, Copy, FolderOpen, Pause, Plus, RefreshCw, Save, Trash2 } from 'lucide-react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { AppModal } from '../../../components/AppModal';
 import { FixedBottomAction } from '../../../components/FixedBottomAction';
+import { ThemedTextInput } from '../../../components/FormField';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { SectionCard } from '../../../components/SectionCard';
 import { AppAlert } from '../../../platform/AppAlert';
 import { theme } from '../../../styles/theme';
 import type { AutomationPresetEditor } from '../../../domain/automationPresetEditor';
@@ -48,7 +52,7 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
   };
   return (
     <View style={styles.panel}>
-      <View style={styles.appliedCard}>
+      <SectionCard style={styles.appliedCard}>
         <View style={styles.row}>
           <View style={styles.copy}>
             <Text style={styles.helper}>현재 적용 중인 구성</Text>
@@ -57,7 +61,7 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
           <Text style={[styles.runtimeBadge, lifecycle === 'RUNNING' && styles.runningBadge]}>{lifecycleLabels[lifecycle]}</Text>
         </View>
         {state.applied && !state.applied.matchesCurrent ? <Text style={styles.warning}>적용 후 설정이 변경되어 저장본과 달라요.</Text> : null}
-      </View>
+      </SectionCard>
       <View style={styles.section}>
         <View style={styles.row}>
           <Text accessibilityRole="header" style={[styles.title, styles.copy]}>내 프리셋</Text>
@@ -67,13 +71,13 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
             <RefreshCw color={theme.colors.textMuted} size={18} />
           </Pressable>
         </View>
-        {!state.loaded && !state.error ? <ActivityIndicator accessibilityLabel="프리셋 목록 불러오는 중" color={theme.colors.accentGreen} /> : null}
+        {!state.loaded && !state.error ? <ActivityIndicator accessibilityLabel="프리셋 목록 불러오는 중" color={theme.colors.primary} /> : null}
         {state.loaded && state.presets.length === 0 ? <Pressable accessibilityRole="button" accessibilityLabel="기본 프리셋 설정"
           accessibilityHint="현재 자동화 구성을 기본 프리셋으로 편집합니다" disabled={disabled} onPress={() => onOpen(null, '기본')}
           style={({ pressed }) => [styles.presetCard, disabled && styles.disabled, pressed && styles.pressed]}>
-          <View style={styles.presetIcon}><FolderOpen color={theme.colors.accentGreen} size={21} /></View>
+          <View style={styles.presetIcon}><FolderOpen color={theme.colors.primary} size={20} /></View>
           <View style={styles.copy}><Text style={styles.name}>기본</Text><Text style={styles.helper}>저장 전 · 현재 구성으로 시작해요</Text></View>
-          <ChevronRight color={theme.colors.textMuted} size={20} />
+          <ChevronRight color={theme.colors.textMuted} size={18} />
         </Pressable> : null}
         {state.presets.map(preset => <ReanimatedSwipeable key={preset.id}
           ref={node => { if (node) swipeables.current.set(preset.id, node); else swipeables.current.delete(preset.id); }}
@@ -92,25 +96,25 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
             tabIndex={openPresetId === preset.id && !disabled ? 0 : -1}
             disabled={disabled} onPress={() => remove(preset)}
             style={({ pressed }) => [styles.deleteAction, disabled && styles.disabled, pressed && styles.pressed]}>
-            <Trash2 color={theme.colors.buttonText} size={18} /><Text style={styles.deleteActionText}>삭제</Text>
+            <Trash2 color={theme.colors.primaryInk} size={18} /><Text style={styles.deleteActionText}>삭제</Text>
           </Pressable>}>
           <Pressable accessibilityRole="button"
           accessibilityLabel={preset.name + ' 프리셋 설정'} accessibilityHint="프리셋의 자동화 항목을 설정합니다. 왼쪽으로 밀면 삭제 버튼이 나옵니다"
           disabled={disabled} onPress={() => { openSwipeable.current?.close(); onOpen(preset.id); }}
           style={({ pressed }) => [styles.presetCard, disabled && styles.disabled, pressed && styles.pressed]}>
-          <View style={styles.presetIcon}><FolderOpen color={theme.colors.accentGreen} size={21} /></View>
+          <View style={styles.presetIcon}><FolderOpen color={theme.colors.primary} size={20} /></View>
           <View style={styles.copy}>
             <Text numberOfLines={2} style={styles.name}>{preset.name}</Text>
             <Text style={styles.helper}>{preset.entryCount}개 자동화 항목</Text>
           </View>
           {state.applied?.id === preset.id ? <Text style={styles.link}>{state.applied.matchesCurrent ? '현재 적용' : '적용 후 변경'}</Text> : null}
-          <ChevronRight color={theme.colors.textMuted} size={20} />
+          <ChevronRight color={theme.colors.textMuted} size={18} />
           </Pressable>
         </ReanimatedSwipeable>)}
         <Pressable accessibilityRole="button" accessibilityLabel="현재 설정으로 새 프리셋 만들기"
           disabled={disabled || state.presets.length >= 10} onPress={() => onOpen(null)}
           style={({ pressed }) => [styles.newPresetButton, (disabled || state.presets.length >= 10) && styles.disabled, pressed && styles.pressed]}>
-          <Plus color={theme.colors.accentGreen} size={17} /><Text style={styles.link}>새 프리셋 만들기</Text>
+          <Plus color={theme.colors.primary} size={17} /><Text style={styles.link}>새 프리셋 만들기</Text>
         </Pressable>
         <Text style={styles.helper}>{state.presets.length >= 10 ? '프리셋은 최대 10개까지 저장할 수 있어요.' : '새 프리셋은 현재 적용 중인 구성을 복사해 만들어요.'}</Text>
       </View>
@@ -155,9 +159,14 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
           <Text style={styles.label}>프리셋 이름</Text>
           <Text style={[styles.saveState, state.dirty && styles.warning]}>{state.dirty ? '저장하지 않은 변경사항' : state.selectedId == null ? '새 프리셋' : '저장됨'}</Text>
         </View>
-        <TextInput accessibilityLabel="자동화 프리셋 이름" editable={!busy} maxLength={100} value={state.name}
-          onChangeText={name => editor.setName(name)} placeholder="예: 일상 루틴, 사냥 중심"
-          placeholderTextColor={theme.colors.textMuted} style={styles.input} />
+        <ThemedTextInput
+          accessibilityLabel="자동화 프리셋 이름"
+          editable={!busy}
+          maxLength={100}
+          onChangeText={name => editor.setName(name)}
+          placeholder="예: 일상 루틴, 사냥 중심"
+          value={state.name}
+        />
       </View>
 
       {state.selectedId != null ? <View style={styles.manageActions}>
@@ -179,29 +188,51 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
 
       {children}
 
-      {copyName != null ? <Modal transparent visible animationType="fade" onRequestClose={() => { if (!busy) setCopyName(null); }}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalOverlay}>
-          <View accessibilityViewIsModal style={styles.copyDialog}>
-            <Text accessibilityRole="header" style={styles.title}>다른 이름으로 저장</Text>
-            <Text style={styles.helper}>편집한 구성을 새 프리셋으로 저장해요. 기존 프리셋은 그대로 유지돼요.</Text>
-            <TextInput autoFocus accessibilityLabel="새 프리셋 이름" placeholder="새 프리셋 이름" placeholderTextColor={theme.colors.textMuted}
-              maxLength={100} editable={!busy} value={copyName} onChangeText={setCopyName} style={styles.input} />
-            {state.error ? <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text> : null}
-            <View style={styles.actions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="다른 이름으로 저장 취소" disabled={busy} onPress={() => setCopyName(null)}
-                style={[styles.button, styles.saveButton]}><Text style={styles.buttonText}>취소</Text></Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="새 이름으로 저장" disabled={busy || !copyName.trim()}
-                onPress={() => { void saveCopy(); }} style={[styles.button, styles.applyButton, (busy || !copyName.trim()) && styles.disabled]}>
-                <Text style={styles.applyText}>새 이름으로 저장</Text>
-              </Pressable>
-            </View>
+      <AppModal
+        backdropDismissible={!busy}
+        footer={(
+          <View style={styles.modalActions}>
+            <PrimaryButton
+              accessibilityLabel="다른 이름으로 저장 취소"
+              disabled={busy}
+              label="취소"
+              onPress={() => setCopyName(null)}
+              size="compact"
+              style={styles.flexButton}
+              variant="secondary"
+            />
+            <PrimaryButton
+              accessibilityLabel="새 이름으로 저장"
+              disabled={busy || !(copyName ?? '').trim()}
+              label="새 이름으로 저장"
+              onPress={() => { void saveCopy(); }}
+              size="compact"
+              style={styles.flexButton}
+              variant="primary"
+            />
           </View>
-        </KeyboardAvoidingView>
-      </Modal> : null}
+        )}
+        onClose={() => { if (!busy) setCopyName(null); }}
+        presentation="dialog"
+        subtitle="편집한 구성을 새 프리셋으로 저장해요. 기존 프리셋은 그대로 유지돼요."
+        title="다른 이름으로 저장"
+        visible={copyName != null}
+      >
+        <ThemedTextInput
+          accessibilityLabel="새 프리셋 이름"
+          autoFocus
+          editable={!busy}
+          maxLength={100}
+          onChangeText={setCopyName}
+          placeholder="새 프리셋 이름"
+          value={copyName ?? ''}
+        />
+        {state.error ? <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text> : null}
+      </AppModal>
 
       <FixedBottomAction>
         <View style={styles.footer}>
-          {state.busy ? <View style={styles.feedback}><ActivityIndicator accessibilityLabel="프리셋 처리 중" color={theme.colors.accentGreen} size="small" /><Text style={styles.helper}>프리셋 처리 중…</Text></View> : null}
+          {state.busy ? <View style={styles.feedback}><ActivityIndicator accessibilityLabel="프리셋 처리 중" color={theme.colors.primary} size="small" /><Text style={styles.helper}>프리셋 처리 중…</Text></View> : null}
           {state.error ? <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text> : null}
           {state.message && !state.dirty ? <Text accessibilityLiveRegion="polite" style={styles.helper}>{state.message}</Text> : null}
           <View style={styles.footerHint}>
@@ -211,22 +242,31 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
               : !state.name.trim() ? '이름을 입력하고 ‘새 프리셋 저장’을 눌러 주세요.' : '저장 후 자동화에 적용하면 실행 설정이 바뀌어요.'}</Text>
             {lifecycle === 'RUNNING' && !canApplyLive ? <Pressable accessibilityRole="button" accessibilityLabel="자동화 일시정지" disabled={busy}
               onPress={onPause} style={({ pressed }) => [styles.pauseButton, busy && styles.disabled, pressed && styles.pressed]}>
-              <Pause color={theme.colors.accentGreen} size={14} /><Text style={styles.link}>일시정지</Text>
+              <Pause color={theme.colors.primary} size={14} /><Text style={styles.link}>일시정지</Text>
             </Pressable> : null}
             {lifecycle === 'DRAINING' ? <Pressable accessibilityRole="button" accessibilityLabel="자동화 실행 상태 새로고침" disabled={busy}
               onPress={onRefresh} style={({ pressed }) => [styles.pauseButton, busy && styles.disabled, pressed && styles.pressed]}>
-              <RefreshCw color={theme.colors.accentGreen} size={14} /><Text style={styles.link}>상태 확인</Text>
+              <RefreshCw color={theme.colors.primary} size={14} /><Text style={styles.link}>상태 확인</Text>
             </Pressable> : null}
           </View>
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel={saveLabel} disabled={!canSave}
-              onPress={() => { void editor.save(); }} style={({ pressed }) => [styles.button, styles.saveButton, !canSave && styles.disabled, pressed && styles.pressed]}>
-              <Save color={theme.colors.text} size={17} /><Text style={styles.buttonText}>{saveLabel}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="자동화에 전체 적용" disabled={applyDisabled}
-              onPress={apply} style={({ pressed }) => [styles.button, styles.applyButton, applyDisabled && styles.disabled, pressed && styles.pressed]}>
-              <Text style={styles.applyText}>{state.dirty || state.selectedId == null ? '저장하고 적용' : '자동화에 적용'}</Text>
-            </Pressable>
+            <PrimaryButton
+              accessibilityLabel={saveLabel}
+              disabled={!canSave}
+              icon={<Save color={theme.colors.text} size={16} />}
+              label={saveLabel}
+              onPress={() => { void editor.save(); }}
+              style={styles.flexButton}
+              variant="secondary"
+            />
+            <PrimaryButton
+              accessibilityLabel="자동화에 전체 적용"
+              disabled={applyDisabled}
+              label={state.dirty || state.selectedId == null ? '저장하고 적용' : '자동화에 적용'}
+              onPress={apply}
+              style={styles.flexButton}
+              variant="primary"
+            />
           </View>
         </View>
       </FixedBottomAction>
@@ -235,46 +275,176 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: theme.spacing.lg },
-  appliedCard: { gap: theme.spacing.xs, borderLeftColor: theme.colors.accentGreen, borderLeftWidth: 3, borderRadius: theme.radius.md, backgroundColor: theme.colors.header, padding: theme.spacing.md },
+  panel: { gap: theme.layout.sectionGap },
+  appliedCard: { borderColor: theme.colors.primaryBorder, gap: theme.spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm },
   copy: { flex: 1, minWidth: 0 },
-  appliedName: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: '800' },
-  runtimeBadge: { color: theme.colors.textMuted, backgroundColor: theme.colors.surfaceAlt, fontSize: theme.fontSize.caption, fontWeight: '700', paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.hairline, borderRadius: theme.radius.md, overflow: 'hidden' },
-  runningBadge: { color: theme.colors.accentGreen },
+  appliedName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  runtimeBadge: {
+    color: theme.colors.textMuted,
+    backgroundColor: theme.colors.surfaceAlt,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+    borderRadius: theme.radius.pill,
+    overflow: 'hidden',
+  },
+  runningBadge: { backgroundColor: theme.colors.successSoft, color: theme.colors.success },
   section: { gap: theme.spacing.sm },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '800' },
-  helper: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  label: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '700' },
+  title: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  helper: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  label: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
   nameField: { gap: theme.spacing.sm, marginTop: theme.spacing.xs },
-  saveState: { flexShrink: 1, color: theme.colors.textMuted, fontSize: theme.fontSize.caption, textAlign: 'right' },
-  input: { backgroundColor: theme.colors.header, borderColor: theme.colors.border, borderWidth: 1, borderRadius: theme.radius.md, color: theme.colors.text, fontSize: theme.fontSize.body, minHeight: theme.control.input, padding: theme.spacing.lg, minWidth: theme.control.touch, },
-  iconButton: { alignItems: 'center', justifyContent: 'center', minHeight: theme.control.touch, width: 44, borderRadius: theme.radius.md, minWidth: theme.control.touch, },
-  link: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '700' },
-  name: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: '700' },
-  presetCard: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.md, minHeight: theme.control.input, padding: theme.spacing.md, backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1, borderRadius: theme.radius.md, minWidth: theme.control.touch, },
+  saveState: {
+    flexShrink: 1,
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    textAlign: 'right',
+  },
+  iconButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: theme.control.touch,
+    width: theme.control.touch,
+    borderRadius: theme.radius.md,
+    minWidth: theme.control.touch,
+  },
+  link: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  name: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  presetCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.md,
+    minHeight: theme.control.input,
+    padding: theme.layout.cardPadding,
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.radius.md,
+    minWidth: theme.control.touch,
+  },
   presetRow: { borderRadius: theme.radius.md, overflow: 'hidden' },
-  deleteAction: { alignItems: 'center', justifyContent: 'center', gap: theme.spacing.xs, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.xxl, backgroundColor: theme.colors.danger },
-  deleteActionText: { color: theme.colors.buttonText, fontSize: theme.fontSize.caption, fontWeight: '700' },
-  presetIcon: { alignItems: 'center', justifyContent: 'center', width: theme.icon.preset, height: theme.icon.preset, borderRadius: theme.radius.sm, backgroundColor: theme.colors.surfaceAlt },
-  newPresetButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.xs, minHeight: theme.control.touch, borderColor: theme.colors.border, borderWidth: 1, borderRadius: theme.radius.md, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, },
-  manageActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.sm, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing.sm },
-  manageButton: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.xs, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, },
-  deleteText: { color: theme.colors.danger, fontSize: theme.fontSize.caption },
-  modalOverlay: { flex: 1, justifyContent: 'center', padding: theme.spacing.lg, backgroundColor: theme.colors.overlay },
-  copyDialog: { gap: theme.spacing.md, padding: theme.spacing.lg, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  deleteAction: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing.xs,
+    minWidth: theme.control.touch,
+    paddingHorizontal: theme.spacing.xxl,
+    backgroundColor: theme.colors.danger,
+  },
+  deleteActionText: {
+    color: theme.colors.primaryInk,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  presetIcon: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: theme.icon.preset,
+    height: theme.icon.preset,
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.surfaceAlt,
+  },
+  newPresetButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.touch,
+    borderColor: theme.colors.primaryBorder,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  manageActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.borderSubtle,
+    paddingTop: theme.spacing.sm,
+  },
+  manageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  deleteText: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  modalActions: { flex: 1, flexDirection: 'row', gap: theme.spacing.sm },
   footer: { gap: theme.spacing.sm },
-  footerHint: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, flexWrap: 'wrap', },
-  pauseButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.hairline, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, },
+  footerHint: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, flexWrap: 'wrap' },
+  pauseButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
   feedback: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
   actions: { flexDirection: 'row', gap: theme.spacing.sm },
-  button: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: theme.spacing.xs, minHeight: theme.control.primary, padding: theme.spacing.lg, borderRadius: theme.radius.md, minWidth: theme.control.touch, },
-  saveButton: { flex: 1, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.borderStrong },
-  applyButton: { flex: 1, backgroundColor: theme.colors.accentGreen },
-  buttonText: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '700' },
-  applyText: { color: theme.colors.buttonText, fontSize: theme.fontSize.body, fontWeight: '800' },
-  warning: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  error: { color: theme.colors.danger, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption },
-  disabled: { opacity: 0.4 },
+  flexButton: { flex: 1 },
+  warning: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  error: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  disabled: { opacity: 0.48 },
   pressed: { opacity: 0.72 },
 });

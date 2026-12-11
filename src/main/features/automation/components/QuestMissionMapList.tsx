@@ -334,7 +334,7 @@ export function QuestMissionMapList({
             onPress={() => deleteRow(rowKey, map, renderInteractionGeneration)}
             style={({ pressed }) => [styles.deleteAction, pressed && !interactionDisabled && styles.pressed]}
           >
-            <Trash2 color={theme.colors.buttonText} size={18} />
+            <Trash2 color={theme.colors.primaryInk} size={18} />
             <Text style={styles.deleteActionText}>삭제</Text>
           </Pressable>
         )}
@@ -446,16 +446,69 @@ export function QuestMapList({ catalog, disabled, maps, mode, partyPresetCatalog
 
 const styles = StyleSheet.create({
   swipeContainer: { borderRadius: theme.radius.md, overflow: 'hidden' },
-  mapCard: { alignItems: 'stretch', backgroundColor: theme.colors.surfaceAlt, borderColor: 'transparent', borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.xs, paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.hairline },
-  mapCardActive: { borderColor: theme.colors.accentGreen, opacity: 0.82 },
-  dragHandle: { alignItems: 'center', justifyContent: 'center', minHeight: theme.control.touch, width: theme.control.touch, minWidth: theme.control.touch, },
+  mapCard: {
+    alignItems: 'stretch',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: 'transparent',
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.xs,
+    paddingVertical: theme.spacing.hairline,
+  },
+  mapCardActive: { borderColor: theme.colors.primaryBorder, opacity: 0.9 },
+  dragHandle: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: theme.control.touch,
+    width: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
   mapBody: { flex: 1, gap: theme.spacing.hairline, minWidth: 0 },
   mapCopy: { flex: 1, minWidth: 0 },
-  mapName: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  mapContext: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline },
-  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.danger, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  deleteActionText: { color: theme.colors.buttonText, fontSize: theme.fontSize.caption, fontWeight: '900', marginTop: theme.spacing.hairline },
+  mapName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  mapContext: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.regular,
+    marginTop: theme.spacing.hairline,
+  },
+  deleteAction: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.danger,
+    justifyContent: 'center',
+    width: 72,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  deleteActionText: {
+    color: theme.colors.primaryInk,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    marginTop: theme.spacing.hairline,
+  },
   pressed: { opacity: 0.72 },
-  presetButton: { borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, minHeight: theme.control.touch, justifyContent: 'center', paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, },
-  presetButtonText: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: '800' },
+  presetButton: {
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    minHeight: theme.control.touch,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  presetButtonText: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
 });

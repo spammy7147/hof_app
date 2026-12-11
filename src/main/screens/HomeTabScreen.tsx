@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ElementRef, type ReactNode } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft, Info } from 'lucide-react-native';
+import { Info } from 'lucide-react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
 
 import type { BattleResource } from '../features/battle/useBattleResource';
@@ -21,6 +21,8 @@ import { AutomationHistoryScreen } from '../features/automation/components/Autom
 import { theme } from '../styles/theme';
 import { scrollFocusedInputIntoView } from '../components/keyboardAwareScroll';
 import { HomeStatusSummary } from '../components/HomeStatusSummary';
+import { ScreenHeader } from '../components/ScreenHeader';
+import { SectionCard } from '../components/SectionCard';
 import type { TownApi } from '../features/town/api/townApi';
 import type {
   AutomationType,
@@ -436,27 +438,37 @@ export function HomeTabScreen({
 
   const showPageHeader = route !== 'editor';
   const settingsPage = route === 'settings' || route === 'preset';
-  const pageHeader = showPageHeader ? (<View style={[styles.header, settingsPage && styles.fixedHeader]}>
-          {settingsPage ? (
-            <Pressable accessibilityLabel={route === 'preset' ? '프리셋 목록으로' : '통합 자동화로'} accessibilityRole="button"
-              onPress={() => confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'))} style={styles.iconButton}>
-              <ArrowLeft color={theme.colors.text} size={20} />
-            </Pressable>
-          ) : null}
-          <View style={styles.headerCopy}>
-            <Text style={styles.title}>{route === 'dashboard' ? '통합 자동화' : presetEditor && route === 'settings' ? '자동화 프리셋' : '자동화 설정'}</Text>
-            <Text style={styles.subtitle}>{route === 'dashboard' ? '앱을 닫아도 서버에서 계속 진행돼요'
-              : route === 'settings' && presetEditor ? '프리셋을 선택해 자동화를 설정하세요' : '이 프리셋의 자동화 항목과 판단 순서를 설정해요'}</Text>
-          </View>
-          <Pressable
-            accessibilityLabel="자동화 실행 규칙 보기"
-            accessibilityRole="button"
-            onPress={() => setRulesOpen((current) => !current)}
-            style={styles.iconButton}
-          >
-            <Info color={theme.colors.textMuted} size={20} />
-          </Pressable>
-        </View>) : null;
+  const pageTitle = route === 'dashboard'
+    ? '통합 자동화'
+    : presetEditor && route === 'settings'
+      ? '자동화 프리셋'
+      : '자동화 설정';
+  const pageSubtitle = route === 'dashboard'
+    ? '앱을 닫아도 서버에서 계속 진행돼요'
+    : route === 'settings' && presetEditor
+      ? '프리셋을 선택해 자동화를 설정하세요'
+      : '이 프리셋의 자동화 항목과 판단 순서를 설정해요';
+  const pageHeader = showPageHeader ? (
+    <ScreenHeader
+      backAccessibilityLabel={route === 'preset' ? '프리셋 목록으로' : '통합 자동화로'}
+      onBack={settingsPage
+        ? () => confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'))
+        : undefined}
+      right={(
+        <Pressable
+          accessibilityLabel="자동화 실행 규칙 보기"
+          accessibilityRole="button"
+          onPress={() => setRulesOpen((current) => !current)}
+          style={({ pressed }) => [styles.iconButton, pressed && styles.iconButtonPressed]}
+        >
+          <Info color={rulesOpen ? theme.colors.primary : theme.colors.textMuted} size={20} strokeWidth={1.75} />
+        </Pressable>
+      )}
+      style={settingsPage ? styles.fixedHeader : undefined}
+      subtitle={pageSubtitle}
+      title={pageTitle}
+    />
+  ) : null;
   return (
     <View style={styles.scroller}>
     {settingsPage ? pageHeader : null}
@@ -480,23 +492,30 @@ export function HomeTabScreen({
       {!settingsPage ? pageHeader : null}
 
       {showPageHeader && rulesOpen ? (
-        <View style={styles.ruleBand}>
-          <Text style={styles.ruleTitle}>실행 규칙</Text>
+        <SectionCard style={styles.ruleBand} title="실행 규칙">
           <Text style={styles.ruleText}>사용 중인 자동화 항목을 위에서부터 판단 순서대로 확인해요.</Text>
           <Text style={styles.ruleText}>{editing && presetEditor ? '편집·전체 저장은 현재 실행에 영향을 주지 않아요. 전체 적용은 일시정지 후 진행해요.' : '현재 전투 중 설정을 바꾸면 다음 작업을 고를 때부터 적용돼요.'}</Text>
           <Text style={styles.ruleText}>캡차 인증이 필요해요 상태에서는 인증 후 자동화를 이어가요.</Text>
           <Text style={styles.ruleText}>전투에 사용할 파티를 선택해 주세요 상태에서는 해당 설정만 보완하면 돼요.</Text>
-        </View>
+        </SectionCard>
       ) : null}
 
-      {message ? <Text style={styles.message}>{message}</Text> : null}
+      {message ? (
+        <View accessibilityRole="alert" style={styles.messageBanner}>
+          <Text style={styles.messageText}>{message}</Text>
+        </View>
+      ) : null}
       {loading && !aggregate ? (
         <View style={styles.loadingBox}>
-          <ActivityIndicator color={theme.colors.accentGreen} />
+          <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.muted}>자동화 상태 확인 중</Text>
         </View>
       ) : null}
-      {!authenticated ? <Text style={styles.message}>로그인 후 통합 자동화를 설정할 수 있어요.</Text> : null}
+      {!authenticated ? (
+        <View style={styles.messageBanner}>
+          <Text style={styles.messageText}>로그인 후 통합 자동화를 설정할 수 있어요.</Text>
+        </View>
+      ) : null}
 
       {aggregate && route === 'dashboard' ? (
         <UnifiedAutomationDashboard
@@ -556,18 +575,53 @@ export function HomeTabScreen({
 
 const styles = StyleSheet.create({
   scroller: { flex: 1 },
-  draftBanner: { color: theme.colors.accentGreen, backgroundColor: theme.colors.surface, padding: theme.spacing.md, fontSize: theme.fontSize.body },
+  draftBanner: {
+    color: theme.colors.primary,
+    backgroundColor: theme.colors.primarySoft,
+    borderBottomColor: theme.colors.primaryBorder,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
   container: { gap: theme.layout.sectionGap, padding: theme.layout.screenPadding, paddingBottom: theme.spacing.xl },
-  header: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
   fixedHeader: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.spacing.sm },
-  headerCopy: { flex: 1 },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.title, fontWeight: '900' },
-  subtitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline },
-  iconButton: { alignItems: 'center', borderRadius: theme.radius.md, height: 44, justifyContent: 'center', width: 44, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  ruleBand: { borderBottomColor: theme.colors.border, borderBottomWidth: 1, gap: theme.spacing.xs, paddingBottom: theme.spacing.md },
-  ruleTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800', marginBottom: theme.spacing.hairline },
-  ruleText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  loadingBox: { alignItems: 'center', gap: theme.spacing.xs, padding: theme.spacing.xl },
-  message: { borderLeftColor: theme.colors.accentAmber, borderLeftWidth: 3, color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.caption, paddingLeft: theme.spacing.sm },
-  muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
+  iconButton: {
+    alignItems: 'center',
+    borderRadius: theme.radius.sm,
+    height: theme.control.touch,
+    justifyContent: 'center',
+    width: theme.control.touch,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  iconButtonPressed: { backgroundColor: theme.colors.surfacePressed },
+  ruleBand: { gap: theme.spacing.xs },
+  ruleText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  loadingBox: { alignItems: 'center', gap: theme.spacing.sm, padding: theme.spacing.xl },
+  messageBanner: {
+    backgroundColor: theme.colors.warningSoft,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+  },
+  messageText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  muted: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
 });

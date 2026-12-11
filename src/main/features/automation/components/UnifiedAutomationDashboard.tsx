@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, History, Pause, Play, Settings, Square } from 'lucide-react-native';
 
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatAdventureDailyRefresh } from '../../../domain/adventureMapAutomation';
 import { AUTOMATION_TYPE_METADATA, automationEntryDisplayName } from '../../../domain/typedAutomation';
 import { theme } from '../../../styles/theme';
@@ -45,6 +47,18 @@ function retryDelay(nextAttemptAt: string | null, nowMs = Date.now()): string {
   return remainingSeconds < 60 ? `${remainingSeconds}초 후` : `${Math.ceil(remainingSeconds / 60)}분 후`;
 }
 
+function formatCompactRetryTime(iso: string, nowMs: number): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const now = new Date(nowMs);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const sameDay = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  return sameDay ? time : `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${time}`;
+}
+
 /** Typed automation aggregate만 사용해 실행/중지/설정 상태를 한 화면에 분리해 표시한다. */
 export function UnifiedAutomationDashboard({
   aggregate,
@@ -70,15 +84,37 @@ export function UnifiedAutomationDashboard({
   const waitingLogin = automaticRetry && runtime.stopReason === 'AUTHENTICATION';
   const waitingForHof = waiting && !automaticRetry && runtime.waitReason === 'HOF_CONNECTION';
   const waitingForWork = waiting && !waitingForHof;
+  const hasWarningState = waitingCaptcha || waitingLogin || waitingForHof;
   const warnings = [...new Set(runtime.warnings)];
   const warningCount = warnings.length;
+  const effectiveNow = nowMs ?? Date.now();
 
   return (
     <View style={styles.stack}>
-      <View style={[styles.hero, (networkRetry || waitingCaptcha || waitingLogin || waitingForHof) && styles.warningHero]}>
+      <SectionCard
+        style={[
+          styles.hero,
+          hasWarningState && styles.warningHero,
+          networkRetry && styles.dangerHero,
+        ]}
+      >
         <View style={styles.heroHeader}>
-          <View style={[styles.statusDot, networkRetry && styles.dangerDot, (waitingCaptcha || waitingLogin || waitingForHof) && styles.warningDot]} />
-          <Text style={[styles.statusLabel, networkRetry && styles.dangerText, (waitingCaptcha || waitingLogin || waitingForHof) && styles.warningText]}>
+          <View
+            style={[
+              styles.statusDot,
+              !running && styles.idleDot,
+              hasWarningState && styles.warningDot,
+              networkRetry && styles.dangerDot,
+            ]}
+          />
+          <Text
+            style={[
+              styles.statusLabel,
+              !running && styles.idleStatusLabel,
+              hasWarningState && styles.warningStatusLabel,
+              networkRetry && styles.dangerText,
+            ]}
+          >
             {statusLabel(aggregate)}
           </Text>
         </View>
@@ -96,9 +132,14 @@ export function UnifiedAutomationDashboard({
         ) : waitingCaptcha ? (
           <>
             <Text style={styles.stopTitle}>캡차 인증이 필요합니다. 해결될 때까지 자동으로 다시 확인합니다.</Text>
-            <Pressable accessibilityLabel="캡차 인증 열기" accessibilityRole="button" onPress={onOpenCaptcha} style={styles.captchaButton}>
-              <Text style={styles.captchaButtonText}>지금 인증하기</Text>
-            </Pressable>
+            <PrimaryButton
+              accessibilityLabel="캡차 인증 열기"
+              label="지금 인증하기"
+              onPress={onOpenCaptcha}
+              size="compact"
+              style={styles.captchaButton}
+              variant="primary"
+            />
           </>
         ) : waitingLogin ? (
           <Text style={styles.stopTitle}>HOF 로그인이 필요합니다. 저장된 로그인 정보로 {retryDelay(runtime.nextAttemptAt, nowMs)} 다시 시도합니다.</Text>
@@ -115,20 +156,29 @@ export function UnifiedAutomationDashboard({
           </>
         )}
 
-        {running ? runtime.preparationFailures?.map((failure) => {
-          const entry = aggregate.entries.find((item) => item.id === failure.entryId);
-          const label = failure.entryDisplayName ?? (entry ? AUTOMATION_TYPE_METADATA[entry.type].label : '자동화');
-          return <View key={`${failure.entryId}:${failure.targetKey ?? ''}`} accessibilityRole="alert" style={styles.warningList}>
-            <Text style={styles.warningText}>{label} · 준비 실패</Text>
-            {failure.targetName ? <Text style={styles.stopReason}>{failure.targetName}</Text> : null}
-            <Text style={styles.stopReason}>{failure.message}</Text>
-            <Text style={styles.metaText}>
-              {new Date(failure.retryAt).getTime() > (nowMs ?? Date.now())
-                ? `재판단 예정 ${new Date(failure.retryAt).toLocaleString('ko-KR')}`
-                : '예정 시각이 되어 최신 상태를 다시 확인합니다.'}
-            </Text>
-          </View>;
-        }) : null}
+        {running && runtime.preparationFailures && runtime.preparationFailures.length > 0 ? (
+          <View style={styles.warningBlock}>
+            {runtime.preparationFailures.map((failure, index) => {
+              const entry = aggregate.entries.find((item) => item.id === failure.entryId);
+              const label = failure.entryDisplayName ?? (entry ? AUTOMATION_TYPE_METADATA[entry.type].label : '자동화');
+              return (
+                <Fragment key={`${failure.entryId}:${failure.targetKey ?? ''}`}>
+                  {index > 0 ? <CardDivider /> : null}
+                  <View accessibilityRole="alert" style={styles.failureItem}>
+                    <Text style={styles.warningText}>{label} · 준비 실패</Text>
+                    {failure.targetName ? <Text style={styles.stopReason}>{failure.targetName}</Text> : null}
+                    <Text style={styles.stopReason}>{failure.message}</Text>
+                    <Text style={styles.metaText}>
+                      {new Date(failure.retryAt).getTime() > effectiveNow
+                        ? `재판단 예정 ${formatCompactRetryTime(failure.retryAt, effectiveNow)}`
+                        : '예정 시각이 되어 최신 상태를 다시 확인합니다.'}
+                    </Text>
+                  </View>
+                </Fragment>
+              );
+            })}
+          </View>
+        ) : null}
 
         <View style={styles.runtimeMeta}>
           <Text style={styles.metaText}>오늘 모험맵 {formatAdventureDailyRefresh(runtime.dailyRefresh).replace(/^오늘 /, '')}</Text>
@@ -145,43 +195,108 @@ export function UnifiedAutomationDashboard({
                 <Text style={styles.warningText}>설정 경고 {warningCount}개</Text>
                 <Text style={styles.warningToggleHint}>{warningsExpanded ? '접기' : '자세히 보기'}</Text>
                 <ChevronRight
-                  color={theme.colors.accentAmber}
+                  color={theme.colors.warning}
                   size={15}
                   style={warningsExpanded ? styles.warningChevronExpanded : undefined}
                 />
               </Pressable>
               {warningsExpanded ? (
-                <View style={styles.warningList}>
-                  {warnings.map((warning) => (
-                    <WarningRow
-                      key={warning}
-                      entries={aggregate.entries.filter((entry) => entry.warnings.includes(warning))}
-                      allEntries={aggregate.entries}
-                      onOpenModule={onOpenModule}
-                      onOpenSettings={onOpenSettings}
-                      warning={warning}
-                    />
+                <View style={styles.warningBlock}>
+                  {warnings.map((warning, index) => (
+                    <Fragment key={warning}>
+                      {index > 0 ? <CardDivider /> : null}
+                      <WarningRow
+                        entries={aggregate.entries.filter((entry) => entry.warnings.includes(warning))}
+                        allEntries={aggregate.entries}
+                        onOpenModule={onOpenModule}
+                        onOpenSettings={onOpenSettings}
+                        warning={warning}
+                      />
+                    </Fragment>
                   ))}
                 </View>
               ) : null}
             </>
-          ) : (
-            <Text style={styles.metaText}>설정 경고 0개</Text>
-          )}
+          ) : null}
         </View>
         {running && current != null ? <Text style={styles.reevaluate}>현재 행동이 끝나면 전체 우선순위를 다시 확인합니다.</Text> : null}
-      </View>
+      </SectionCard>
 
       <View style={styles.actionRow}>
         {runtime.lifecycle === 'STOPPED' ? (
-          <ActionButton disabled={busy} icon={Play} label="실행" onPress={() => onChangeState('start')} />
+          <PrimaryButton
+            disabled={busy}
+            icon={<Play color={theme.colors.primaryInk} size={15} />}
+            label="실행"
+            onPress={() => onChangeState('start')}
+            size="compact"
+            style={styles.actionButton}
+            variant="primary"
+          />
         ) : null}
-        {runtime.lifecycle === 'RUNNING' ? <ActionButton disabled={busy} icon={Pause} label="일시정지" onPress={() => onChangeState('pause')} /> : null}
-        {runtime.lifecycle === 'DRAINING' ? <ActionButton disabled icon={Pause} label="일시정지 대기" onPress={() => undefined} /> : null}
-        {paused ? <ActionButton disabled={busy} icon={Play} label="실행" onPress={() => onChangeState('resume')} /> : null}
-        {running || paused ? <ActionButton disabled={busy} icon={Square} label="정지" onPress={() => onChangeState('stop')} secondary /> : null}
-        <ActionButton disabled={busy} icon={Settings} label="설정" onPress={onOpenSettings} secondary />
-        <ActionButton disabled={busy} icon={History} label="기록" onPress={onOpenHistory ?? (() => undefined)} secondary />
+        {runtime.lifecycle === 'RUNNING' ? (
+          <PrimaryButton
+            disabled={busy}
+            icon={<Pause color={theme.colors.primaryInk} size={15} />}
+            label="일시정지"
+            onPress={() => onChangeState('pause')}
+            size="compact"
+            style={styles.actionButton}
+            variant="primary"
+          />
+        ) : null}
+        {runtime.lifecycle === 'DRAINING' ? (
+          <PrimaryButton
+            accessibilityLabel="일시정지 대기"
+            disabled
+            icon={<Pause color={theme.colors.primaryInk} size={15} />}
+            label="대기 중"
+            onPress={() => undefined}
+            size="compact"
+            style={styles.actionButton}
+            variant="primary"
+          />
+        ) : null}
+        {paused ? (
+          <PrimaryButton
+            disabled={busy}
+            icon={<Play color={theme.colors.primaryInk} size={15} />}
+            label="실행"
+            onPress={() => onChangeState('resume')}
+            size="compact"
+            style={styles.actionButton}
+            variant="primary"
+          />
+        ) : null}
+        {running || paused ? (
+          <PrimaryButton
+            disabled={busy}
+            icon={<Square color={theme.colors.text} size={14} />}
+            label="정지"
+            onPress={() => onChangeState('stop')}
+            size="compact"
+            style={styles.actionButton}
+            variant="secondary"
+          />
+        ) : null}
+        <PrimaryButton
+          disabled={busy}
+          icon={<Settings color={theme.colors.text} size={15} />}
+          label="설정"
+          onPress={onOpenSettings}
+          size="compact"
+          style={styles.actionButton}
+          variant="secondary"
+        />
+        <PrimaryButton
+          disabled={busy}
+          icon={<History color={theme.colors.text} size={15} />}
+          label="기록"
+          onPress={onOpenHistory ?? (() => undefined)}
+          size="compact"
+          style={styles.actionButton}
+          variant="secondary"
+        />
       </View>
       {running || paused ? (
         <Text style={styles.controlHint}>
@@ -189,18 +304,24 @@ export function UnifiedAutomationDashboard({
         </Text>
       ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>자동화 구성</Text>
-        {aggregate.entries.length === 0 ? <Text style={styles.emptyText}>자동화 구성을 추가해 주세요.</Text> : null}
-        {aggregate.entries.map((entry) => (
-          <EntryRow
-            key={entry.id}
-            entry={entry}
-            label={automationEntryDisplayName(entry, aggregate.entries)}
-            onPress={() => onOpenModule(entry.id)}
-          />
-        ))}
-      </View>
+      <SectionCard padded={false} title="자동화 구성">
+        {aggregate.entries.length === 0 ? (
+          <Text style={styles.emptyText}>자동화 구성을 추가해 주세요.</Text>
+        ) : (
+          <View style={styles.entryList}>
+            {aggregate.entries.map((entry, index) => (
+              <Fragment key={entry.id}>
+                {index > 0 ? <CardDivider /> : null}
+                <EntryRow
+                  entry={entry}
+                  label={automationEntryDisplayName(entry, aggregate.entries)}
+                  onPress={() => onOpenModule(entry.id)}
+                />
+              </Fragment>
+            ))}
+          </View>
+        )}
+      </SectionCard>
     </View>
   );
 }
@@ -241,7 +362,7 @@ function WarningRow({
         <Text style={styles.warningMessage}>{warning}</Text>
         <Text style={styles.warningAction}>{entries.length === 1 ? '해당 설정 열기' : '자동화 설정 확인'}</Text>
       </View>
-      <ChevronRight color={theme.colors.accentAmber} size={16} />
+      <ChevronRight color={theme.colors.warning} size={16} />
     </Pressable>
   );
 }
@@ -290,53 +411,16 @@ function EntryRow({ entry, label, onPress }: { entry: TypedAutomationEntryRespon
       accessibilityLabel={`${label} 설정 열기`}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.summaryRow, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.summaryRow, pressed && styles.summaryRowPressed]}
     >
       <View style={[styles.moduleDot, !entry.enabled && styles.moduleDotOff]} />
       <View style={styles.summaryCopy}>
         <Text style={styles.summaryTitle}>{label}</Text>
-        <Text style={entry.ready ? styles.summaryDetail : styles.warningText}>
+        <Text style={entry.ready ? styles.summaryDetail : styles.warningDetail}>
           {entrySummary(entry)}
         </Text>
       </View>
       <ChevronRight color={theme.colors.textMuted} size={16} />
-    </Pressable>
-  );
-}
-
-type ActionButtonProps = {
-  accessibilityLabel?: string;
-  disabled: boolean;
-  icon: typeof Play;
-  label: string;
-  onPress: () => void;
-  secondary?: boolean;
-};
-
-function ActionButton({
-  accessibilityLabel,
-  disabled,
-  icon: Icon,
-  label,
-  onPress,
-  secondary = false,
-}: ActionButtonProps) {
-  return (
-    <Pressable
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.actionButton,
-        secondary && styles.secondaryButton,
-        disabled && styles.disabled,
-        pressed && styles.pressed,
-      ]}
-    >
-      <Icon color={secondary ? theme.colors.text : theme.colors.buttonText} size={16} />
-      <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={[styles.actionText, secondary && styles.secondaryText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -392,54 +476,206 @@ function entrySummary(entry: TypedAutomationEntryResponse): string {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: theme.spacing.md },
-  hero: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
-  warningHero: { borderColor: theme.colors.accentAmber },
-  heroHeader: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs },
-  statusDot: { backgroundColor: theme.colors.accentGreen, borderRadius: 4, height: 8, width: 8 },
+  stack: { gap: theme.layout.sectionGap },
+  hero: { gap: theme.spacing.sm },
+  warningHero: { borderColor: theme.colors.warning },
+  dangerHero: { borderColor: theme.colors.danger },
+  heroHeader: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
+  statusDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 8, width: 8 },
+  idleDot: { backgroundColor: theme.colors.textMuted },
   dangerDot: { backgroundColor: theme.colors.danger },
-  warningDot: { backgroundColor: theme.colors.accentAmber },
-  statusLabel: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '800' },
+  warningDot: { backgroundColor: theme.colors.warning },
+  statusLabel: {
+    color: theme.colors.success,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  idleStatusLabel: { color: theme.colors.textSecondary },
+  warningStatusLabel: { color: theme.colors.warning },
   dangerText: { color: theme.colors.danger },
-  warningText: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: '700' },
-  currentLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.xs },
-  currentAction: { gap: theme.spacing.hairline },
-  currentGroup: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  actionLabel: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900', lineHeight: theme.lineHeight.section },
-  currentTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900', lineHeight: theme.lineHeight.title },
-  actionMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  battleDetail: { color: theme.colors.accentBlue, fontSize: theme.fontSize.body, fontWeight: '800' },
-  stopTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900', lineHeight: theme.lineHeight.section, marginTop: theme.spacing.xs },
-  stopReason: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  runtimeMeta: { borderTopColor: theme.colors.border, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.hairline, marginTop: theme.spacing.xs, paddingTop: theme.spacing.sm },
-  metaText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption },
-  warningToggle: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  warningToggleHint: { color: theme.colors.textMuted, flex: 1, fontSize: theme.fontSize.caption, textAlign: 'right' },
+  warningText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  currentLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  currentAction: { gap: theme.spacing.xs },
+  currentGroup: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  actionLabel: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  currentTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.title,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  actionMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  battleDetail: {
+    color: theme.colors.info,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  stopTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  stopReason: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  runtimeMeta: {
+    borderTopColor: theme.colors.borderSubtle,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: theme.spacing.xs,
+    paddingTop: theme.spacing.md,
+  },
+  metaText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  warningToggle: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  warningToggleHint: {
+    color: theme.colors.textMuted,
+    flex: 1,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'right',
+  },
   warningChevronExpanded: { transform: [{ rotate: '90deg' }] },
-  warningList: { borderLeftColor: theme.colors.accentAmberDark, borderLeftWidth: 2, gap: theme.spacing.hairline, marginTop: theme.spacing.hairline, paddingLeft: theme.spacing.sm },
-  warningRow: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.sm, flexDirection: 'row', gap: theme.spacing.xs, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  warningCopy: { flex: 1, gap: theme.spacing.hairline },
-  warningSource: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  warningMessage: { color: theme.colors.text, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  warningAction: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline },
-  reevaluate: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  captchaButton: { alignItems: 'center', backgroundColor: theme.colors.accentAmber, borderRadius: theme.radius.sm, marginTop: theme.spacing.xs, padding: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  captchaButtonText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: '800' },
+  warningBlock: {
+    backgroundColor: theme.colors.warningSoft,
+    borderRadius: theme.radius.md,
+    overflow: 'hidden',
+  },
+  failureItem: {
+    gap: theme.spacing.xs,
+    padding: theme.layout.cardPadding,
+  },
+  warningRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  warningCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  warningSource: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  warningMessage: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  warningAction: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+  },
+  reevaluate: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  captchaButton: { marginTop: theme.spacing.xs },
   actionRow: { flexDirection: 'row', flexWrap: 'nowrap', gap: theme.spacing.sm, width: '100%' },
-  actionButton: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.sm, flex: 1, flexDirection: 'row', gap: theme.spacing.xs, justifyContent: 'center', minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.xs },
-  secondaryButton: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.border, borderWidth: 1 },
-  actionText: { color: theme.colors.buttonText, fontSize: theme.fontSize.body, fontWeight: '800' },
-  controlHint: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  secondaryText: { color: theme.colors.text },
-  disabled: { opacity: 0.45 },
+  actionButton: { flex: 1, paddingHorizontal: theme.spacing.sm },
+  controlHint: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
   pressed: { opacity: 0.78 },
-  card: { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, padding: theme.layout.cardPadding },
-  sectionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800', marginBottom: theme.spacing.hairline },
-  emptyText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, paddingVertical: theme.spacing.md },
-  summaryRow: { alignItems: 'center', borderBottomColor: theme.colors.border, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  moduleDot: { backgroundColor: theme.colors.accentGreen, borderRadius: 4, height: 8, width: 8 },
-  moduleDotOff: { backgroundColor: theme.colors.textMuted },
-  summaryCopy: { flex: 1, minWidth: 0, },
-  summaryTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '700' },
-  summaryDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline, lineHeight: theme.lineHeight.caption, },
+  entryList: {
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingBottom: theme.spacing.sm,
+  },
+  emptyText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingBottom: theme.layout.cardPadding,
+  },
+  summaryRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  summaryRowPressed: { opacity: 0.78 },
+  moduleDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 8, width: 8 },
+  moduleDotOff: { backgroundColor: theme.colors.textDisabled },
+  summaryCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  summaryTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  summaryDetail: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  warningDetail: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
 });

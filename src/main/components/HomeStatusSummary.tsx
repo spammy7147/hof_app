@@ -54,6 +54,7 @@ export function HomeStatusSummary({
     ? formatPlayerDisplayName(status.playerName)
     : '플레이어 정보 확인 중';
   const timeText = estimatedTime == null ? '-' : formatActionTime(estimatedTime);
+  const timeFull = estimatedTime != null && estimatedTime.max > 0 && estimatedTime.current >= estimatedTime.max;
   const fundsText = status?.funds == null ? '$-' : formatStatusBarFunds(status.funds);
   const workText = formatStatusBarStateValue(status?.work);
   const auctionText = formatStatusBarStateValue(status?.auction);
@@ -70,21 +71,20 @@ export function HomeStatusSummary({
         <Pressable
           accessibilityLabel="앱 설정 열기"
           accessibilityRole="button"
-
           onPress={onOpenSettings}
           style={({ pressed }) => [
             styles.settingsButton,
             pressed && styles.settingsButtonPressed,
           ]}
         >
-          <Settings color={theme.colors.textMuted} size={22} />
+          <Settings color={theme.colors.textMuted} size={20} strokeWidth={1.75} />
         </Pressable>
       </View>
 
       <View style={styles.metrics}>
         <View style={styles.metricRow}>
           <Text style={styles.metricLabel}>Time</Text>
-          <Text style={styles.metricValue}>{timeText}</Text>
+          <Text style={[styles.metricValue, timeFull && styles.metricValueHealthy]}>{timeText}</Text>
         </View>
         <View style={styles.metricRow}>
           <Text style={styles.metricLabel}>Fund</Text>
@@ -108,10 +108,10 @@ export function HomeStatusSummary({
 
 const styles = StyleSheet.create({
   container: {
-    borderBottomColor: theme.colors.border,
-    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: theme.spacing.sm,
-    paddingBottom: theme.spacing.md,
+    paddingBottom: theme.spacing.lg,
   },
   topRow: {
     alignItems: 'center',
@@ -122,8 +122,10 @@ const styles = StyleSheet.create({
   playerName: {
     color: theme.colors.text,
     flex: 1,
-    fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    minWidth: 0,
+    fontSize: theme.fontSize.title,
+    lineHeight: theme.lineHeight.title,
+    fontWeight: theme.fontWeight.bold,
   },
   settingsButton: {
     alignItems: 'center',
@@ -135,7 +137,7 @@ const styles = StyleSheet.create({
     minWidth: theme.control.touch,
   },
   settingsButtonPressed: {
-    backgroundColor: theme.colors.surfaceAlt,
+    backgroundColor: theme.colors.surfacePressed,
   },
   metrics: {
     flexDirection: 'row',
@@ -153,27 +155,34 @@ const styles = StyleSheet.create({
   metricLabel: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
-    width: 'auto',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
   },
   metricValue: {
-    color: theme.colors.statusGreen,
+    color: theme.colors.text,
     fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
     fontVariant: ['tabular-nums'],
-    fontWeight: '900',
+    fontWeight: theme.fontWeight.semibold,
+  },
+  metricValueHealthy: {
+    color: theme.colors.success,
   },
   fundsValue: {
-    color: theme.colors.statusGreen,
+    color: theme.colors.primary,
     fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
     fontVariant: ['tabular-nums'],
-    fontWeight: '900',
+    fontWeight: theme.fontWeight.bold,
     flexGrow: 0,
     flexShrink: 0,
   },
   subStatusText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
     flexShrink: 1,
   },
 });
