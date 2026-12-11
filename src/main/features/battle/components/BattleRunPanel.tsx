@@ -39,7 +39,9 @@ import {
 type BattleRunPanelProps = {
   characters: HofCharacter[];
   partyPresetCatalog: PartyPresetCatalogResource;
-  isRunning: boolean;
+  isRunning?: boolean;
+  runningBattleCount?: 1 | 3;
+  unavailable?: boolean;
   result: BattleResultResponse | null;
   errorMessage: string | null;
   allowedBattleCounts?: readonly (1 | 3)[];
@@ -55,7 +57,9 @@ type BattleRunPanelProps = {
 export function BattleRunPanel({
   characters,
   partyPresetCatalog,
-  isRunning,
+  isRunning = false,
+  runningBattleCount,
+  unavailable = false,
   result,
   errorMessage,
   allowedBattleCounts = [1, 3],
@@ -71,6 +75,8 @@ export function BattleRunPanel({
   const ready = isBattlePartyReady(party, characters);
   const sortieCount = party.filter((member) => member.characterId != null).length;
   const partySelectionComplete = selectedMode != null;
+  const activeCount = runningBattleCount ?? (isRunning && allowedBattleCounts.length === 1 ? allowedBattleCounts[0] : undefined);
+  const runDisabled = isRunning || activeCount != null || unavailable || !ready;
 
   useEffect(() => {
     const previousCharacters = previousCharactersRef.current;
@@ -122,7 +128,7 @@ export function BattleRunPanel({
 
   return (
     <View style={styles.runPanel}>
-      <Text style={styles.stepLabel}>STEP 1 · 파티 선택</Text>
+      <Text style={styles.stepLabel}>파티 선택</Text>
       <BattlePartyPresetPicker
         characters={characters}
         catalog={partyPresetCatalog.catalog}
@@ -154,8 +160,8 @@ export function BattleRunPanel({
                   {allowedBattleCounts.includes(1) ? (
                     <PrimaryButton
                       label="1회 전투"
-                      loading={isRunning}
-                      disabled={isRunning || !ready}
+                      loading={activeCount === 1}
+                      disabled={runDisabled}
                       onPress={() => onRunBattle(party, 1)}
                       style={styles.actionButton}
                     />
@@ -164,8 +170,8 @@ export function BattleRunPanel({
                     <PrimaryButton
                       label="3회 전투"
                       variant="secondary"
-                      loading={isRunning}
-                      disabled={isRunning || !ready}
+                      loading={activeCount === 3}
+                      disabled={runDisabled}
                       onPress={() => onRunBattle(party, 3)}
                       style={styles.actionButton}
                     />
@@ -174,10 +180,10 @@ export function BattleRunPanel({
               </FixedBottomAction>
             </>
           ) : null}
-          {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
-          {result ? <BattleResultSummary result={result} /> : null}
         </>
       ) : null}
+      {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
+      {result ? <BattleResultSummary result={result} /> : null}
     </View>
   );
 }

@@ -122,6 +122,77 @@ it('결과 필터를 변경하면 이전 목록의 늦은 응답을 버리고 �
   assert.deepEqual(requests, [[null, null], ['전체-위치', null], [null, 'DEFEAT'], ['패배-위치', 'DEFEAT']]);
 });
 
+it('상세 조회 중인 카드만 진행을 표시하고 필터 변경이나 뒤로가기 이후 도착한 상세를 무시한다', async (t) => {
+  const afterFilter = Promise.withResolvers<Response>();
+  const afterBack = Promise.withResolvers<Response>();
+  t.after(() => {
+    afterFilter.resolve(new Response(null, { status: 503 }));
+    afterBack.resolve(new Response(null, { status: 503 }));
+  });
+  let detailReads = 0;
+  serveBattleLogs(t, (_, outcome) => outcome === 'DEFEAT'
+    ? page([], null)
+    : page([{ ...log(3, '상세 조회 전투'), hasArchivedHtml: true }, log(2, '다른 전투', 'DEFEAT')], null), {
+    detail: () => (++detailReads === 1 ? afterFilter : afterBack).promise,
+  });
+  const user = await openBattleLogs();
+  const openDetail = async () => user.press(await ui.screen.findByRole('button', { name: '상세 조회 전투 승리 상세 보기' }));
+  const html = () => Response.json({ html: '<p>이전 상세</p>', archiveStatus: 'READY' });
+  await openDetail();
+
+  assert.ok(ui.screen.getByRole('button', { name: '상세 조회 전투 승리 상세 보기', busy: true }));
+  assert.ok(ui.screen.getByRole('button', { name: '다른 전투 패배 상세 보기', busy: false, disabled: false }));
+  await user.press(ui.screen.getByRole('tab', { name: '패배' }));
+  await ui.act(async () => { afterFilter.resolve(html()); });
+
+  assert.ok(await ui.screen.findByText('패배 전투 기록이 없습니다.'));
+  assert.equal(ui.screen.queryByText('상세 조회 전투'), null);
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  assert.equal(ui.screen.queryByRole('tab', { name: '패배' }), null);
+  await user.press(ui.screen.getByRole('tab', { name: '데이터' }));
+  assert.ok(ui.screen.getByRole('tab', { name: '패배', selected: true }));
+  await user.press(ui.screen.getByRole('button', { name: '전체 기록 보기' }));
+  assert.ok(await ui.screen.findByText('상세 조회 전투'));
+
+  await openDetail();
+  await user.press(ui.screen.getByRole('button', { name: '돌아가기' }));
+  await ui.act(async () => { afterBack.resolve(html()); });
+  assert.ok(ui.screen.getByRole('button', { name: '로그 보기' }));
+  assert.equal(ui.screen.queryByText('상세 조회 전투'), null);
+});
+
+it('이전 통계를 보존한 갱신 실패와 날짜 빠른 조회를 구분한다', async (t) => {
+  let refreshed = false;
+  const dateRequests: string[] = [];
+  serveBattleLogs(t, () => page([], null), {
+    stats: (date) => {
+      if (date) dateRequests.push(date);
+      if (!date && refreshed) return Response.json({ message: '통계 서버 오류' }, { status: 503 });
+      refreshed = true;
+      return Response.json(statsFixture);
+    },
+  });
+  await refreshTokenStorage.save('battle-logs-refresh');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '데이터' }));
+  await user.press(await ui.screen.findByRole('button', { name: '새로고침', disabled: false }));
+  assert.ok(await ui.screen.findByText('이전 통계 · 갱신 실패'));
+  assert.equal(ui.screen.queryByText('이전 통계 · 최신 확인 중...'), null);
+
+  await user.press(ui.screen.getByRole('button', { name: '통계 보기' }));
+  await user.press(await ui.screen.findByRole('button', { name: /조회 날짜 .* 오늘 변경/ }));
+  const today = dateRequests[0];
+  assert.ok(today);
+  assert.ok(ui.screen.getByRole('button', { name: '오늘' }));
+  assert.ok(ui.screen.getByRole('button', { name: '2일 전' }));
+  await user.press(ui.screen.getByRole('button', { name: '어제' }));
+
+  const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  assert.ok(await ui.screen.findByRole('button', { name: `조회 날짜 ${yesterday} 변경` }));
+  assert.deepEqual([...new Set(dateRequests)], [today, yesterday]);
+});
+
 async function openBattleLogs() {
   await refreshTokenStorage.save('battle-logs-refresh');
   await ui.render(React.createElement(App));
@@ -131,7 +202,14 @@ async function openBattleLogs() {
   return user;
 }
 
-function serveBattleLogs(t: TestContext, respond: (cursor: string | null, outcome: string | null) => Response | Promise<Response>) {
+function serveBattleLogs(
+  t: TestContext,
+  respond: (cursor: string | null, outcome: string | null) => Response | Promise<Response>,
+  overrides?: {
+    detail?: () => Response | Promise<Response>;
+    stats?: (date: string | null) => Response;
+  },
+) {
   const requests: [string | null, string | null][] = [];
   serveScenarioBackend(t, {
     accessToken: 'battle-logs-access',
@@ -141,12 +219,11 @@ function serveBattleLogs(t: TestContext, respond: (cursor: string | null, outcom
         accountId: 1, playerName: '전투 계정', funds: 1000, timeCurrent: 80, timeMax: 100, work: '', auction: '',
         totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt: '2026-12-11T00:00:00Z',
       },
-      '/api/battle/stats': {
-        accountId: 1, dailyFunds: 0, weeklyFunds: 0, monthlyFunds: 0,
-        dailyBattles: 0, weeklyBattles: 0, monthlyBattles: 0, adventureMapOutcomes: [],
-      },
+      '/api/battle/stats': statsFixture,
     },
     respond: ({ method, path, url }) => {
+      if (method === 'GET' && path === '/api/battle/logs/3/html') return overrides?.detail?.();
+      if (method === 'GET' && path === '/api/battle/stats') return overrides?.stats?.(url.searchParams.get('date'));
       if (method === 'GET' && path === '/api/battle/logs/page') {
         const request: (typeof requests)[number] = [url.searchParams.get('cursor'), url.searchParams.get('outcome')];
         requests.push(request);
@@ -157,6 +234,11 @@ function serveBattleLogs(t: TestContext, respond: (cursor: string | null, outcom
   });
   return requests;
 }
+
+const statsFixture = {
+  accountId: 1, dailyFunds: 0, weeklyFunds: 0, monthlyFunds: 0,
+  dailyBattles: 0, weeklyBattles: 0, monthlyBattles: 0, adventureMapOutcomes: [],
+};
 
 function page(logs: BattleLogResponse[], nextCursor: string | null): Response {
   return Response.json({ logs, nextCursor });

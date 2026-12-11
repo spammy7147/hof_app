@@ -14,7 +14,7 @@ import { AppAlert as Alert } from "../platform/AppAlert";
 import { focusAccessibilityTarget, getAccessibilityFocusTarget } from "../platform/accessibilityFocus";
 
 import { AppModal } from "./AppModal";
-import { ThemedTextInput } from "./FormField";
+import { FormField, ThemedTextInput } from "./FormField";
 import { PrimaryButton } from "./PrimaryButton";
 import { SearchInput } from "./SearchInput";
 import { SegmentedControl } from "./SegmentedControl";
@@ -32,6 +32,16 @@ import type { CharacterManagementHubResource } from "../domain/characterManageme
 type CharacterListProps = {
   characterHub: CharacterManagementHubResource;
   active?: boolean;
+  authenticated: boolean;
+  onSyncRoster?: () => Promise<void>;
+  syncBusy?: boolean;
+  syncStatus?: string | null;
+};
+
+const EMPTY_LIFECYCLE = {
+  ACTIVE: "사용 중인 캐릭터가 없습니다.",
+  MISSING: "사라진 캐릭터가 없습니다.",
+  ARCHIVED: "보관된 캐릭터가 없습니다.",
 };
 
 /**
@@ -40,6 +50,10 @@ type CharacterListProps = {
 export function CharacterList({
   characterHub,
   active = true,
+  authenticated,
+  onSyncRoster,
+  syncBusy = false,
+  syncStatus,
 }: CharacterListProps) {
   const { characters } = characterHub;
   const [lifecycle, setLifecycle] = useState<"ACTIVE" | "MISSING" | "ARCHIVED">(
@@ -87,6 +101,7 @@ export function CharacterList({
     [characters],
   );
   const hasSecondaryLifecycles = missingCount > 0 || archivedCount > 0 || lifecycle !== "ACTIVE";
+  const lifecycleCount = { ACTIVE: activeCount, MISSING: missingCount, ARCHIVED: archivedCount }[lifecycle];
   const visibleCharacters = useMemo(
     () =>
       characters.filter(
@@ -241,11 +256,22 @@ export function CharacterList({
   );
   if (characters.length === 0) {
     return (
-      <View ref={lifecycleRef} accessible accessibilityRole="header" accessibilityLabel="캐릭터 0명" style={styles.empty}>
-        <Text style={styles.emptyTitle}>캐릭터 0명</Text>
-        <Text style={styles.emptyText}>
-          로그인 후 캐릭터 동기화를 진행하세요.
+      <View ref={lifecycleRef} style={styles.empty}>
+        <Text accessibilityRole="header" style={styles.emptyTitle}>
+          {authenticated ? "동기화된 캐릭터가 없습니다" : "캐릭터 0명"}
         </Text>
+        {!authenticated ? <Text style={styles.emptyText}>로그인 후 캐릭터 동기화를 진행하세요.</Text> : null}
+        {authenticated && onSyncRoster ? (
+          <PrimaryButton
+            label="목록 동기화"
+            size="compact"
+            disabled={syncBusy}
+            onPress={() => { void onSyncRoster(); }}
+          />
+        ) : null}
+        {authenticated && syncStatus ? (
+          <Text accessibilityLiveRegion="polite" style={styles.emptyText}>{syncStatus}</Text>
+        ) : null}
       </View>
     );
   }
@@ -309,7 +335,18 @@ export function CharacterList({
         style={styles.list}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyText}>표시할 캐릭터가 없습니다.</Text>
+            {query.trim() && lifecycleCount > 0 ? (
+              <>
+                <Text style={styles.emptyText}>“{query}” 검색 결과가 없습니다.</Text>
+                <PrimaryButton
+                  label="검색어 지우기"
+                  accessibilityLabel="캐릭터 검색어 지우기"
+                  size="compact"
+                  variant="secondary"
+                  onPress={() => setQuery("")}
+                />
+              </>
+            ) : <Text style={styles.emptyText}>{EMPTY_LIFECYCLE[lifecycle]}</Text>}
           </View>
         }
       />
@@ -345,17 +382,18 @@ export function CharacterList({
         title="새 HOF ID 연결"
         visible={linkTarget != null}
       >
-        <ThemedTextInput
-          accessibilityLabel="새 HOF 캐릭터 ID"
-          autoCapitalize="none"
-          editable={!linkPending}
-          onChangeText={(value) => {
-            setNewHofCharacterId(value);
-            setLinkError(null);
-          }}
-          placeholder="새 HOF 캐릭터 ID"
-          value={newHofCharacterId}
-        />
+        <FormField label="새 HOF 캐릭터 ID" hint="HOF 캐릭터 목록에 표시되는 ID를 입력하세요. 예) 202">
+          <ThemedTextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!linkPending}
+            onChangeText={(value) => {
+              setNewHofCharacterId(value);
+              setLinkError(null);
+            }}
+            value={newHofCharacterId}
+          />
+        </FormField>
         {linkError ? (
           <ScrollView style={styles.linkErrorScroll} keyboardShouldPersistTaps="handled">
             <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.modalText, styles.dangerText]}>

@@ -19,6 +19,11 @@ it('로그인한 사용자가 홈에서 계정을 확인하고 설정에서 로�
   assert.ok(await ui.screen.findByText('시나리오 계정'));
   assert.equal(await refreshTokenStorage.load(), 'scenario-refresh');
 
+  await user.press(ui.screen.getByRole('tab', { name: '캐릭' }));
+  assert.ok(await ui.screen.findByText('동기화된 캐릭터가 없습니다'));
+  assert.ok(ui.screen.getByRole('button', { name: '목록 동기화' }));
+
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
   await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
   await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
   assert.ok(await ui.screen.findByRole('button', { name: '로그인' }));
@@ -27,6 +32,21 @@ it('로그인한 사용자가 홈에서 계정을 확인하고 설정에서 로�
     { method: 'POST', path: '/api/auth/login', body: { loginId: 'scenario', password: 'scenario-password', clientType: 'NATIVE' } },
     { method: 'POST', path: '/api/auth/logout', body: { refreshToken: 'scenario-refresh' } },
   ]);
+});
+
+it('마을 탭을 다시 열면 검색어와 검색 결과가 남아 있다', async (t) => {
+  serveScenarioBackend(t);
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.type(ui.screen.getByLabelText('마을 메뉴 검색'), '일반상점');
+  assert.ok(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+  await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  assert.equal(ui.screen.queryByLabelText('마을 메뉴 검색'), null);
+  await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+  assert.ok(ui.screen.getByDisplayValue('일반상점'));
+  assert.ok(ui.screen.getByRole('button', { name: '일반상점 열기' }));
 });
 
 it('저장된 세션으로 홈에 돌아와 자동화를 실행하고 일시정지·재개한 뒤 정지한다', async (t) => {
@@ -332,7 +352,6 @@ it('같은 밀리초의 오래된 명단을 완료로 처리하지 않고 다음
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
   await user.press(await ui.screen.findByRole('tab', { name: '캐릭' }));
-  await user.press(await ui.screen.findByRole('button', { name: '동기화 · 확인 필요' }));
   assert.ok(await ui.screen.findByText('캐릭터 목록을 반영하지 못했습니다. 목록 동기화를 다시 시도해 주세요.'));
   await user.press(ui.screen.getByRole('button', { name: '목록 동기화' }));
   assert.ok(await ui.screen.findByText(/목록 동기화 완료/));

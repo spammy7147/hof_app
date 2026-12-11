@@ -2,7 +2,6 @@ import { Image, type ImageSource } from 'expo-image';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -54,17 +53,12 @@ export function CaptchaChallengeModal({
   const [answer, setAnswer] = useState('');
   const [imageErrorMessage, setImageErrorMessage] = useState<string | null>(null);
   const trimmedAnswer = answer.trim();
+  const busy = isLoading || isSubmitting || isAutoSolving;
 
   /**
    * 새 캡차가 열릴 때 이전 입력값을 지워서 다른 캡차 답이 섞이지 않게 한다.
    */
   useEffect(() => {
-    if (!visible) {
-      setAnswer('');
-      setImageErrorMessage(null);
-      return;
-    }
-
     setAnswer('');
     setImageErrorMessage(null);
   }, [captcha?.id, captcha?.preparationVersion, visible]);
@@ -73,9 +67,6 @@ export function CaptchaChallengeModal({
     setImageErrorMessage('캡차 이미지를 불러오지 못했습니다. 새로고침해 주세요.');
   }, []);
 
-  /**
-   * 모달 닫기 요청을 처리한다. blocking 모드에서는 부모가 닫기 거부 메시지를 표시한다.
-   */
   const requestClose = useCallback(() => {
     onRequestClose?.();
   }, [onRequestClose]);
@@ -84,36 +75,33 @@ export function CaptchaChallengeModal({
    * 입력값을 부모 컴포넌트로 전달하고, 성공/재시도 여부에 따라 입력칸을 비운다.
    */
   const submit = useCallback(async () => {
-    if (!trimmedAnswer || isSubmitting) return;
+    if (!trimmedAnswer || busy) return;
 
     const shouldClearAnswer = await onSubmit(trimmedAnswer);
     if (shouldClearAnswer !== false) {
       setAnswer('');
     }
-  }, [isSubmitting, onSubmit, trimmedAnswer]);
-
-  const fallbackMessage = '대기 중인 캡차가 없습니다.';
+  }, [busy, onSubmit, trimmedAnswer]);
 
   return (
     <AppModal
       accessibilityLabel="캡차 입력"
       animationType="fade"
-      backdropDismissible={!blocking}
       cardStyle={styles.modalCard}
       footer={
-        !isLoading && captcha ? (
-          <View style={styles.actionRow}>
+        <View style={styles.actionRow}>
+          <PrimaryButton
+            disabled={busy}
+            label={captcha ? '새로고침' : '다시 확인'}
+            loading={isLoading}
+            onPress={onRefresh}
+            size="compact"
+            style={styles.actionButton}
+            variant="secondary"
+          />
+          {captcha ? (
             <PrimaryButton
-              disabled={isAutoSolving}
-              label="새로고침"
-              loading={isLoading}
-              onPress={onRefresh}
-              size="compact"
-              style={styles.actionButton}
-              variant="secondary"
-            />
-            <PrimaryButton
-              disabled={trimmedAnswer.length === 0 || isAutoSolving}
+              disabled={!trimmedAnswer || busy}
               label="제출"
               loading={isSubmitting}
               onPress={() => {
@@ -122,19 +110,8 @@ export function CaptchaChallengeModal({
               size="compact"
               style={styles.actionButton}
             />
-          </View>
-        ) : !isLoading && !captcha ? (
-          <View style={styles.actionRow}>
-            <PrimaryButton
-              label="다시 확인"
-              loading={isLoading}
-              onPress={onRefresh}
-              size="compact"
-              style={styles.actionButton}
-              variant="secondary"
-            />
-          </View>
-        ) : undefined
+          ) : null}
+        </View>
       }
       onClose={requestClose}
       presentation="dialog"
@@ -144,15 +121,12 @@ export function CaptchaChallengeModal({
         <Text accessibilityRole="header" style={styles.modalTitle}>
           캡차 입력
         </Text>
-        {blocking ? null : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={requestClose}
-            style={({ pressed }) => [styles.closeButton, pressed && styles.closeButtonPressed]}
-          >
-            <Text style={styles.closeText}>닫기</Text>
-          </Pressable>
-        )}
+        <PrimaryButton
+          label={blocking ? '전투 취소' : '닫기'}
+          onPress={requestClose}
+          size="compact"
+          variant="secondary"
+        />
       </View>
 
       <ScrollView
@@ -161,10 +135,16 @@ export function CaptchaChallengeModal({
         keyboardShouldPersistTaps="handled"
         style={styles.modalScroll}
       >
-        {isLoading ? (
+        {blocking ? (
+          <Text style={styles.mutedText}>
+            닫으면 대기 중인 수동 전투가 취소됩니다. 홈 또는 설정에서 전투 관문 대기를 다시 열 수 있으며, 비전투 자동화는 계속됩니다.
+          </Text>
+        ) : null}
+
+        {!captcha && busy ? (
           <View style={styles.statePanel}>
             <ActivityIndicator color={theme.colors.primary} />
-            <Text style={styles.mutedText}>캡차 확인 중</Text>
+            <Text style={styles.mutedText}>{isLoading ? '캡차 확인 중' : '캡차 인증 요청 처리 중'}</Text>
           </View>
         ) : null}
 
@@ -175,6 +155,8 @@ export function CaptchaChallengeModal({
               <>
                 <View style={styles.imageFrame}>
                   <Image
+                    accessibilityLabel="보안문자 이미지"
+                    accessible
                     cachePolicy="none"
                     contentFit="contain"
                     onError={handleImageError}
@@ -183,13 +165,13 @@ export function CaptchaChallengeModal({
                     style={styles.captchaImage}
                   />
                 </View>
-                {imageErrorMessage ? <Text style={styles.errorText}>{imageErrorMessage}</Text> : null}
+                {imageErrorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{imageErrorMessage}</Text> : null}
               </>
             ) : (
-              <Text style={styles.mutedText}>캡차 이미지 주소가 없습니다.</Text>
+              <Text accessibilityRole="alert" style={styles.errorText}>캡차 이미지가 없습니다. 새로고침해 주세요.</Text>
             )}
             <PrimaryButton
-              disabled={isSubmitting || isLoading}
+              disabled={busy}
               label="자동 인식 다시 시도"
               loading={isAutoSolving}
               onPress={onAutoRetry}
@@ -200,7 +182,8 @@ export function CaptchaChallengeModal({
               accessibilityLabel="보안문자 입력"
               autoCapitalize="none"
               autoCorrect={false}
-              editable={!isSubmitting && !isAutoSolving}
+              autoFocus
+              editable={!busy}
               onChangeText={setAnswer}
               onSubmitEditing={() => {
                 void submit();
@@ -212,9 +195,13 @@ export function CaptchaChallengeModal({
           </View>
         ) : null}
 
-        {!isLoading && !captcha ? (
+        {!busy && !captcha ? (
           <View style={styles.statePanel}>
-            <Text style={styles.mutedText}>{message ?? fallbackMessage}</Text>
+            {errorMessage ? (
+              <Text accessibilityRole="alert" style={styles.errorText}>캡차를 확인하지 못했습니다.</Text>
+            ) : (
+              <Text style={styles.mutedText}>대기 중인 캡차가 없습니다.</Text>
+            )}
           </View>
         ) : null}
 
@@ -247,25 +234,6 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.section,
     lineHeight: theme.lineHeight.section,
     fontWeight: theme.fontWeight.semibold,
-  },
-  closeButton: {
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.borderDefault,
-    borderRadius: theme.radius.sm,
-    paddingHorizontal: theme.spacing.md,
-  },
-  closeButtonPressed: {
-    backgroundColor: theme.colors.surfacePressed,
-  },
-  closeText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.caption,
-    lineHeight: theme.lineHeight.caption,
-    fontWeight: theme.fontWeight.medium,
   },
   body: {
     gap: theme.spacing.md,
