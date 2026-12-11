@@ -11,15 +11,11 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react-native';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
-import type { BattleResource } from '../features/battle/useBattleResource';
-import {
-  type BattlePartyMember,
-  toRunBattleRequest,
-} from '../domain/battleParty';
+import { PrimaryButton } from '../components/PrimaryButton';
+import { ScreenHeader } from '../components/ScreenHeader';
 import { orderBattleCategories } from '../domain/battleCategories';
 import {
   buildBattleMapStateKey,
@@ -29,9 +25,16 @@ import {
   mergeBattleMapAvailability,
   type BattleMapGroup,
 } from '../domain/battleMaps';
+import {
+  type BattlePartyMember,
+  toRunBattleRequest,
+} from '../domain/battleParty';
 import { getBattleResultRounds } from '../domain/battleResults';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import { BattleRunPanel } from '../features/battle/components/BattleRunPanel';
+import type { BattleResource } from '../features/battle/useBattleResource';
+import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
+import { ManualResultUnconfirmedError } from '../services/backendApi';
 import { theme } from '../styles/theme';
 import type {
   BattleCategoryResponse,
@@ -40,8 +43,6 @@ import type {
   FishingBattleTarget,
   HofCharacter,
 } from '../types/api';
-import { PrimaryButton } from '../components/PrimaryButton';
-import { ManualResultUnconfirmedError } from '../services/backendApi';
 
 type BattleTabScreenProps = {
   authenticated: boolean;
@@ -263,7 +264,6 @@ export function BattleTabScreen({
     const mapKey = buildBattleMapStateKey(map);
     const willExpand = expandedMapKey !== mapKey;
     setExpandedMapKey(willExpand ? mapKey : null);
-
   }, [categoriesToConfirm, expandedMapKey, loadingCategories, mapErrorsByCategory]);
 
   /**
@@ -361,7 +361,7 @@ export function BattleTabScreen({
     } catch (error) {
       if (!screenActive.current) return;
       if (error instanceof ManualResultUnconfirmedError) {
-        setExpandedMapKey((current) => current === mapKey ? null : current);
+        setExpandedMapKey((current) => (current === mapKey ? null : current));
         setResultsByMapKey((current) => {
           const next = { ...current };
           delete next[mapKey];
@@ -402,9 +402,9 @@ export function BattleTabScreen({
 
       if (!categoryExpanded) continue;
 
-      const errorMessage = mapErrorsByCategory[category.id] ?? null;
+      const categoryError = mapErrorsByCategory[category.id] ?? null;
       if (categoriesToConfirm.has(category.id)) {
-        rows.push({ type: 'state', key: `state:${category.id}:unconfirmed`, category, state: 'unconfirmed', errorMessage });
+        rows.push({ type: 'state', key: `state:${category.id}:unconfirmed`, category, state: 'unconfirmed', errorMessage: categoryError });
         continue;
       }
       if (loadingCategories[category.id]) {
@@ -417,19 +417,19 @@ export function BattleTabScreen({
         });
       }
 
-      if (errorMessage && !loadingCategories[category.id]) {
+      if (categoryError && !loadingCategories[category.id]) {
         rows.push({
           type: 'state',
           key: `state:${category.id}:error`,
           category,
           state: 'error',
-          errorMessage,
+          errorMessage: categoryError,
         });
       }
 
       const groups = groupBattleMaps(maps);
       if (groups.length === 0) {
-        if (loadingCategories[category.id] || errorMessage) continue;
+        if (loadingCategories[category.id] || categoryError) continue;
         rows.push({
           type: 'state',
           key: `state:${category.id}:empty`,
@@ -471,28 +471,30 @@ export function BattleTabScreen({
     mapsByCategory,
     orderedCategories,
   ]);
+
   const ListHeaderComponent = useMemo(() => (
     <View style={styles.headerStack}>
-      <View style={styles.header}>
-        <Text style={styles.title}>전투</Text>
-        <Text style={styles.meta}>{orderedCategories.length}개 분류</Text>
-      </View>
+      <ScreenHeader
+        title="전투"
+        right={<Text style={styles.meta}>{orderedCategories.length}개 분류</Text>}
+      />
 
       {isLoading && orderedCategories.length === 0 ? (
         <View style={styles.statePanel}>
-          <ActivityIndicator color={theme.colors.accentGreen} />
+          <ActivityIndicator color={theme.colors.primary} />
           <Text style={styles.stateText}>전투 목록 확인 중</Text>
         </View>
       ) : null}
 
       {errorMessage != null && errorMessage.length > 0 && orderedCategories.length === 0 ? (
-        <View style={styles.statePanel}>
+        <View style={[styles.statePanel, styles.errorStatePanel]}>
           <Text style={styles.errorText}>{errorMessage}</Text>
-          <PrimaryButton label="다시 시도" variant="secondary" onPress={onLoadCategories} />
+          <PrimaryButton label="다시 시도" variant="secondary" size="compact" onPress={onLoadCategories} />
         </View>
       ) : null}
     </View>
   ), [errorMessage, isLoading, onLoadCategories, orderedCategories.length]);
+
   /**
    * treeRows의 row 타입에 맞는 화면 조각을 선택한다.
    *
@@ -613,21 +615,27 @@ function BattleCategoryCard({ expanded, category, mapCount, onPress }: BattleCat
         pressed && styles.pressedCard,
       ]}
     >
-      <View style={styles.iconBox}>
-        <Icon color={category.enabled ? theme.colors.accentAmber : theme.colors.textMuted} size={22} />
+      <View style={[styles.iconBox, expanded && styles.activeIconBox]}>
+        <Icon
+          color={category.enabled ? (expanded ? theme.colors.primary : theme.colors.textSecondary) : theme.colors.textDisabled}
+          size={20}
+          strokeWidth={expanded ? 2 : 1.75}
+        />
       </View>
       <View style={styles.cardText}>
-        <Text style={styles.cardTitle} numberOfLines={1}>
+        <Text style={[styles.cardTitle, expanded && styles.activeCardTitle]} numberOfLines={1}>
           {category.label}
         </Text>
         <Text style={styles.cardDescription} numberOfLines={1}>
           {category.description}
         </Text>
       </View>
-      <Text style={[styles.badge, !category.enabled && styles.disabledBadge]}>
-        {category.enabled ? (mapCount == null ? '열기' : `${mapCount}개`) : '비활성'}
-      </Text>
-      <Chevron color={theme.colors.textMuted} size={16} />
+      <View style={[styles.badge, expanded && styles.activeBadge, !category.enabled && styles.disabledBadge]}>
+        <Text style={[styles.badgeText, expanded && styles.activeBadgeText, !category.enabled && styles.disabledBadgeText]}>
+          {category.enabled ? (mapCount == null ? '열기' : `${mapCount}개`) : '비활성'}
+        </Text>
+      </View>
+      <Chevron color={expanded ? theme.colors.primary : theme.colors.textMuted} size={16} strokeWidth={1.75} />
     </Pressable>
   );
 }
@@ -654,11 +662,11 @@ function BattleCategoryStatePanel({
 }: BattleCategoryStatePanelProps) {
   if (state === 'unconfirmed') {
     return (
-      <View style={styles.treeStatePanel}>
-        <Text accessibilityRole="alert" style={styles.errorText}>결과 미확인. 전투 가능 상태를 확인한 뒤 새로 선택해 주세요.</Text>
+      <View style={[styles.treeStatePanel, styles.warningStatePanel]}>
+        <Text accessibilityRole="alert" style={styles.warningText}>결과 미확인. 전투 가능 상태를 확인한 뒤 새로 선택해 주세요.</Text>
         <Text style={styles.stateText}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
         {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
-        <PrimaryButton label="전투 가능 상태 다시 확인" variant="secondary" loading={recovering} onPress={onRetry} />
+        <PrimaryButton label="전투 가능 상태 다시 확인" variant="secondary" size="compact" loading={recovering} onPress={onRetry} />
       </View>
     );
   }
@@ -666,7 +674,7 @@ function BattleCategoryStatePanel({
   if (state === 'loading') {
     return (
       <View style={styles.treeStatePanel}>
-        <ActivityIndicator color={theme.colors.accentGreen} />
+        <ActivityIndicator color={theme.colors.primary} />
         <Text style={styles.stateText}>전투 가능 상태 확인 중</Text>
       </View>
     );
@@ -674,9 +682,9 @@ function BattleCategoryStatePanel({
 
   if (state === 'error') {
     return (
-      <View style={styles.treeStatePanel}>
+      <View style={[styles.treeStatePanel, styles.errorStatePanel]}>
         <Text style={styles.errorText}>{errorMessage ?? '맵 목록을 불러오지 못했습니다.'}</Text>
-        <PrimaryButton label="다시 시도" variant="secondary" onPress={onRetry} />
+        <PrimaryButton label="다시 시도" variant="secondary" size="compact" onPress={onRetry} />
       </View>
     );
   }
@@ -718,18 +726,18 @@ function BattleMapGroupRow({ expanded, group, onPress }: BattleMapGroupRowProps)
         pressed && styles.pressedCard,
       ]}
     >
-      <View style={styles.groupIconBox}>
-        <FolderIcon color={theme.colors.accentGreen} size={18} />
+      <View style={[styles.groupIconBox, expanded && styles.activeIconBox]}>
+        <FolderIcon color={expanded ? theme.colors.primary : theme.colors.textSecondary} size={16} strokeWidth={1.75} />
       </View>
       <View style={styles.groupText}>
-        <Text style={styles.groupName} numberOfLines={1}>
+        <Text style={[styles.groupName, expanded && styles.activeCardTitle]} numberOfLines={1}>
           {group.name}
         </Text>
         <Text style={styles.groupMetaText} numberOfLines={1}>
           {groupMeta}
         </Text>
       </View>
-      <Chevron color={theme.colors.textMuted} size={15} />
+      <Chevron color={expanded ? theme.colors.primary : theme.colors.textMuted} size={15} strokeWidth={1.75} />
     </Pressable>
   );
 }
@@ -768,8 +776,8 @@ function BattleMapRow({
   const mapUnavailable = availabilityState != null || !map.enabled || unresolved;
   const unavailableReason = availabilityState === 'checking' ? '전투 가능 상태 확인 중'
     : availabilityState === 'error' ? '전투 가능 상태 확인 실패'
-    : !map.enabled && !unresolved ? '현재 전투 불가'
-    : getAutomationMapSkipReason(map);
+      : !map.enabled && !unresolved ? '현재 전투 불가'
+        : getAutomationMapSkipReason(map);
   const mapMeta = [formatBattleMapMeta(map), unavailableReason].filter(Boolean).join(' · ');
 
   return (
@@ -787,7 +795,7 @@ function BattleMapRow({
         ]}
       >
         <View style={styles.mapRowText}>
-          <Text style={styles.mapName} numberOfLines={2}>
+          <Text style={[styles.mapName, expanded && styles.activeCardTitle]} numberOfLines={2}>
             {map.name}
           </Text>
           {mapMeta.length > 0 ? (
@@ -797,9 +805,9 @@ function BattleMapRow({
           ) : null}
         </View>
         {expanded ? (
-          <ChevronDown color={theme.colors.textMuted} size={15} />
+          <ChevronDown color={theme.colors.primary} size={15} strokeWidth={1.75} />
         ) : (
-          <ChevronRight color={theme.colors.textMuted} size={15} />
+          <ChevronRight color={theme.colors.textMuted} size={15} strokeWidth={1.75} />
         )}
       </Pressable>
       {expanded && !mapUnavailable ? (
@@ -828,244 +836,244 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   container: {
-    padding: theme.spacing.lg,
-    paddingBottom: theme.spacing.xl,
+    padding: theme.layout.screenPadding,
+    paddingBottom: theme.spacing.xxl,
   },
   headerStack: {
-    gap: theme.spacing.md,
-    marginBottom: theme.spacing.md,
+    gap: theme.layout.sectionGap,
+    marginBottom: theme.layout.sectionGap,
   },
   treeRowSeparator: {
-    height: 6,
-  },
-  header: {
-    minHeight: 34,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-  },
-  title: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.title,
-    fontWeight: '900',
+    height: theme.layout.rowGap,
   },
   meta: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: '800',
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
   },
   statePanel: {
-    minHeight: 76,
+    minHeight: 72,
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.layout.cardPadding,
+  },
+  errorStatePanel: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderColor: theme.colors.borderSubtle,
+  },
+  warningStatePanel: {
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.borderSubtle,
   },
   stateText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'center',
+  },
+  warningText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    textAlign: 'center',
   },
   errorText: {
     color: theme.colors.danger,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
     textAlign: 'center',
   },
-  treeList: {
-    gap: theme.spacing.sm,
-  },
   treeBranch: {
-    marginLeft: theme.spacing.md,
+    paddingLeft: theme.spacing.xl,
     gap: theme.spacing.sm,
-    borderLeftWidth: 1,
-    borderLeftColor: theme.colors.border,
-    paddingLeft: theme.spacing.sm,
-    paddingBottom: theme.spacing.xs,
   },
   treeStatePanel: {
-    minHeight: 55,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
-  },
-  groupList: {
-    gap: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
   },
   mapTreeBranch: {
-    marginLeft: theme.spacing.md,
+    paddingLeft: theme.spacing.xxl,
     gap: theme.spacing.xs,
-    borderLeftWidth: 1,
-    borderLeftColor: theme.colors.border,
-    paddingLeft: theme.spacing.sm,
-    paddingBottom: 0,
   },
   mapItem: {
-    gap: theme.spacing.xs,
-  },
-  mapSection: {
     gap: theme.spacing.sm,
-    paddingTop: theme.spacing.sm,
-  },
-  mapHeader: {
-    minHeight: 30,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-  },
-  mapTitle: {
-    minWidth: 0,
-    flex: 1,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.section,
-    fontWeight: '900',
   },
   mapMeta: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: '800',
-  },
-  mapList: {
-    gap: theme.spacing.sm,
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   card: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
-    minWidth: theme.control.touch,
+    padding: theme.layout.cardPadding,
   },
   activeCard: {
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.surface,
   },
   disabledCard: {
-    opacity: 0.58,
+    opacity: 0.52,
   },
   pressedCard: {
-    opacity: 0.78,
+    backgroundColor: theme.colors.surfacePressed,
   },
   iconBox: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
     borderRadius: theme.radius.sm,
     backgroundColor: theme.colors.surfaceAlt,
+  },
+  activeIconBox: {
+    backgroundColor: theme.colors.primarySoft,
   },
   cardText: {
     minWidth: 0,
     flex: 1,
-    gap: theme.spacing.hairline,
+    gap: theme.spacing.xs,
   },
   cardTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  activeCardTitle: {
+    color: theme.colors.primary,
   },
   cardDescription: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '700',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   badge: {
-    minWidth: 54,
-    color: theme.colors.buttonText,
-    overflow: 'hidden',
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.accentAmber,
-    paddingHorizontal: theme.spacing.sm,
+    minWidth: 48,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.surfaceAlt,
+    paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.xs,
-    fontSize: theme.fontSize.caption,
-    fontWeight: '900',
-    textAlign: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeBadge: {
+    backgroundColor: theme.colors.primarySoft,
   },
   disabledBadge: {
-    color: theme.colors.textMuted,
     backgroundColor: theme.colors.surfaceAlt,
+  },
+  badgeText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  activeBadgeText: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  disabledBadgeText: {
+    color: theme.colors.textDisabled,
   },
   groupRow: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surfaceAlt,
-    paddingHorizontal: theme.spacing.md,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: theme.layout.cardPadding,
     paddingVertical: theme.spacing.sm,
-    minWidth: theme.control.touch,
   },
   activeGroupRow: {
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   groupIconBox: {
-    width: 30,
-    height: 30,
+    width: 28,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
     borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.surfaceAlt,
   },
   groupText: {
     minWidth: 0,
     flex: 1,
-    gap: theme.spacing.hairline,
+    gap: theme.spacing.xs,
   },
   groupName: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   groupMetaText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   mapRow: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.hairline,
-    minWidth: theme.control.touch,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.sm,
   },
   activeMapRow: {
-    borderColor: theme.colors.accentBlue,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   mapRowText: {
     minWidth: 0,
     flex: 1,
-    gap: theme.spacing.hairline,
+    gap: theme.spacing.xs,
   },
   mapName: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
 });

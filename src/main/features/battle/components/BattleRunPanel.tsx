@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BattlePartySelector } from '../../../components/BattlePartySelector';
-import { PrimaryButton } from '../../../components/PrimaryButton';
 import { FixedBottomAction } from '../../../components/FixedBottomAction';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import {
   type BattlePartyMember,
   isBattlePartyReady,
-  sanitizeBattlePartyForCharacters,
   replaceBattlePartyCharacterIds,
+  sanitizeBattlePartyForCharacters,
 } from '../../../domain/battleParty';
 import {
   formatBattleOutcome,
@@ -16,6 +16,7 @@ import {
   formatBattleSideRow,
   getBattleResultRounds,
 } from '../../../domain/battleResults';
+import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import {
   createExecutablePartyFromPreset,
   createPartyFromPreset,
@@ -24,7 +25,6 @@ import {
   rehydrateExecutablePartyFromPresetSeed,
 } from '../../../domain/partyPresets';
 import { theme } from '../../../styles/theme';
-import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import type {
   BattleResultResponse,
   BattleRoundResultResponse,
@@ -206,10 +206,16 @@ function BattleRoundSummary({
   round: BattleRoundResultResponse;
   roundIndex: number | null;
 }) {
+  const outcomeTone = round.outcome === 'DEFEAT'
+    ? styles.outcomeDefeat
+    : round.outcome === 'DRAW'
+      ? styles.outcomeDraw
+      : styles.outcomeVictory;
+
   return (
     <View style={styles.resultPanel}>
       <View style={styles.resultHeader}>
-        <Text style={styles.resultOutcome}>{formatBattleOutcome(round.outcome)}</Text>
+        <Text style={[styles.resultOutcome, outcomeTone]}>{formatBattleOutcome(round.outcome)}</Text>
         <Text style={styles.resultTurns}>
           {[
             roundIndex == null ? null : `${roundIndex + 1}회차`,
@@ -237,23 +243,121 @@ function BattleRoundSummary({
 }
 
 const styles = StyleSheet.create({
-  runPanel: { gap: theme.spacing.sm, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.sm, backgroundColor: theme.colors.surfaceAlt, padding: theme.spacing.md },
-  stepLabel: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900' },
-  stateText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, fontWeight: '800' },
-  errorText: { color: theme.colors.danger, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, textAlign: 'center' },
-  actionRow: { flexDirection: 'row', gap: theme.spacing.sm },
-  sortieCountText: { minWidth: 0, color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900', textAlign: 'right' },
-  actionButton: { minWidth: theme.control.touch, flex: 1 },
-  resultStack: { gap: theme.spacing.sm },
-  resultPanel: { gap: theme.spacing.xs, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, backgroundColor: theme.colors.surface, padding: theme.spacing.md },
-  resultHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md },
-  resultOutcome: { color: theme.colors.accentAmber, fontSize: theme.fontSize.body, fontWeight: '900' },
-  resultTurns: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '800' },
-  resultTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900', lineHeight: theme.lineHeight.caption },
-  resultRows: { gap: theme.spacing.hairline },
-  resultText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700', lineHeight: theme.lineHeight.caption },
-  lootSection: { gap: theme.spacing.hairline },
-  lootTitle: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: '900' },
-  lootText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '800', lineHeight: theme.lineHeight.caption },
-  questText: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, fontWeight: '800', lineHeight: theme.lineHeight.caption },
+  runPanel: {
+    gap: theme.spacing.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surface,
+    padding: theme.layout.cardPadding,
+  },
+  stepLabel: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  stateText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+  },
+  errorText: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    textAlign: 'center',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+  },
+  sortieCountText: {
+    minWidth: 0,
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'right',
+  },
+  actionButton: {
+    minWidth: theme.control.touch,
+    flex: 1,
+  },
+  resultStack: {
+    gap: theme.spacing.sm,
+  },
+  resultPanel: {
+    gap: theme.spacing.xs,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+    padding: theme.layout.cardPadding,
+  },
+  resultHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: theme.spacing.md,
+  },
+  resultOutcome: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  outcomeVictory: {
+    color: theme.colors.success,
+  },
+  outcomeDefeat: {
+    color: theme.colors.danger,
+  },
+  outcomeDraw: {
+    color: theme.colors.info,
+  },
+  resultTurns: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  resultTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  resultRows: {
+    gap: theme.spacing.hairline,
+  },
+  resultText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  lootSection: {
+    gap: theme.spacing.hairline,
+  },
+  lootTitle: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  lootText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  questText: {
+    color: theme.colors.info,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
 });

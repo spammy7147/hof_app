@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AppModal } from '../../../components/AppModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import { BattlePartyPresetPicker, type PartySelectionMode } from '../../battle/components/BattlePartyPresetPicker';
 import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
@@ -166,14 +168,41 @@ function ColosseumTeamSlots({ busy, fighters, openSlot, selectedTeam, onOpenSlot
       <View style={styles.teamSlotText}><Text style={styles.teamSlotName} numberOfLines={1}>{fighter?.label ?? '캐릭터 선택'}</Text><Text style={styles.teamSlotDetail} numberOfLines={1}>{fighter?.detail ?? '비어 있음'}</Text></View><Text style={styles.dropdownMark}>⌄</Text>
     </Pressable>;
   })}
-    {openSlot != null ? <Modal animationType="slide" onRequestClose={close} presentationStyle="overFullScreen" transparent visible>
-      <View style={styles.modalRoot}><Pressable accessibilityLabel="캐릭터 선택 닫기" accessibilityRole="button" onPress={close} style={styles.modalBackdrop} />
-        <View style={styles.modalSheet}><View style={styles.modalHeader}><Text style={styles.modalTitle}>{openSlot + 1}번 팀원 선택</Text><Pressable accessibilityLabel="캐릭터 선택 닫기" accessibilityRole="button" onPress={close}><Text style={styles.link}>닫기</Text></Pressable></View>
-          <TextInput accessibilityLabel={`${openSlot + 1}번 팀원 검색`} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder="캐릭터 이름 / 상세 정보 검색" placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} value={query} />
-          <FlatList data={options} keyExtractor={(fighter) => fighter.id} keyboardShouldPersistTaps="handled" ListHeaderComponent={<Pressable accessibilityLabel="선택 없음" accessibilityRole="button" accessibilityState={{ selected: selectedFighter == null }} onPress={() => select(null)} style={styles.pickerOption}><Text style={styles.teamSlotName}>선택 없음</Text></Pressable>} ListEmptyComponent={<Text style={styles.empty}>검색 결과가 없습니다.</Text>} renderItem={({ item }) => <Pressable accessibilityLabel={`${item.label} 팀원 선택`} accessibilityRole="button" accessibilityState={{ selected: item.id === selectedFighter?.id }} onPress={() => select(item.id)} style={[styles.pickerOption, item.id === selectedFighter?.id && styles.pickerOptionSelected]}><View style={styles.teamSlotText}><Text style={styles.teamSlotName}>{item.label}</Text>{item.detail ? <Text style={styles.teamSlotDetail}>{item.detail}</Text> : null}</View>{selectedTeam.includes(item.id) ? <Text style={styles.selectedMark}>{item.id === selectedFighter?.id ? '선택됨' : '다른 슬롯'}</Text> : null}</Pressable>} />
-        </View>
-      </View>
-    </Modal> : null}
+    {openSlot != null ? (
+      <AppModal
+        visible
+        onClose={close}
+        presentation="sheet"
+        title={`${openSlot + 1}번 팀원 선택`}
+        cardStyle={styles.modalSheet}
+        footer={<PrimaryButton label="닫기" accessibilityLabel="캐릭터 선택 닫기" variant="secondary" size="compact" onPress={close} />}
+      >
+        <TextInput accessibilityLabel={`${openSlot + 1}번 팀원 검색`} autoCapitalize="none" autoCorrect={false} onChangeText={setQuery} placeholder="캐릭터 이름 / 상세 정보 검색" placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} value={query} />
+        <FlatList
+          data={options}
+          keyExtractor={(fighter) => fighter.id}
+          keyboardShouldPersistTaps="handled"
+          style={styles.modalList}
+          ListHeaderComponent={<Pressable accessibilityLabel="선택 없음" accessibilityRole="button" accessibilityState={{ selected: selectedFighter == null }} onPress={() => select(null)} style={styles.pickerOption}><Text style={styles.teamSlotName}>선택 없음</Text></Pressable>}
+          ListEmptyComponent={<Text style={styles.empty}>검색 결과가 없습니다.</Text>}
+          renderItem={({ item }) => (
+            <Pressable
+              accessibilityLabel={`${item.label} 팀원 선택`}
+              accessibilityRole="button"
+              accessibilityState={{ selected: item.id === selectedFighter?.id }}
+              onPress={() => select(item.id)}
+              style={[styles.pickerOption, item.id === selectedFighter?.id && styles.pickerOptionSelected]}
+            >
+              <View style={styles.teamSlotText}>
+                <Text style={styles.teamSlotName}>{item.label}</Text>
+                {item.detail ? <Text style={styles.teamSlotDetail}>{item.detail}</Text> : null}
+              </View>
+              {selectedTeam.includes(item.id) ? <Text style={styles.selectedMark}>{item.id === selectedFighter?.id ? '선택됨' : '다른 슬롯'}</Text> : null}
+            </Pressable>
+          )}
+        />
+      </AppModal>
+    ) : null}
   </View>;
 }
 
@@ -196,7 +225,7 @@ function ColosseumShopPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   </View>;
 }
 
-function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ label, loading, error, reload }: { label: string; loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? `${label} 정보를 불러오는 중...` : error ?? `${label} 정보가 없습니다.`}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
 function info(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 const EMPTY_PRESET_CATALOG = { folders: [], presets: [] };
@@ -214,4 +243,37 @@ function teamSlotsFromPreset(preset: PartyPresetResponse, fighters: readonly Col
 }
 function selectedFighterIds(slots: readonly (string | null)[]): string[] { return slots.filter((id): id is string => id != null); }
 function identifyApi(api: TownApi) { const key = api as object; const existing = apiKeys.get(key); if (existing != null) return existing; const next = nextApiKey++; apiKeys.set(key, next); return next; }
-const styles = StyleSheet.create({ container: { flex: 1, gap: theme.spacing.md }, section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm }, fixedActions: { gap: theme.spacing.sm }, title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, stepLabel: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '900' }, hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body }, button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.input, minWidth: theme.control.touch, }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 }, pressed: { opacity: 0.82 }, resultBox: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.spacing.md }, resultTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, reward: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: '800' }, link: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800', paddingVertical: theme.spacing.sm }, detail: { color: theme.colors.textMuted, lineHeight: theme.lineHeight.caption }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }, chip: { borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, minHeight: theme.control.touch, justifyContent: 'center', paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, chipSelected: { borderColor: theme.colors.accentGreen }, chipText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '700' }, input: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, teamEditor: { borderTopColor: theme.colors.border, borderTopWidth: 1, gap: theme.spacing.sm, marginTop: theme.spacing.sm, paddingTop: theme.spacing.md }, teamTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, teamSlots: { gap: theme.spacing.xs }, teamSlot: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.xs, minWidth: theme.control.touch, }, teamSlotText: { flex: 1, gap: theme.spacing.hairline, minWidth: 0 }, teamSlotName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' }, teamSlotDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.body }, dropdownMark: { color: theme.colors.textMuted, fontSize: theme.fontSize.section }, modalRoot: { backgroundColor: 'rgba(0,0,0,0.55)', flex: 1, justifyContent: 'flex-end' }, modalBackdrop: { flex: 1, minHeight: theme.control.touch, minWidth: theme.control.touch, }, modalSheet: { backgroundColor: theme.colors.surface, borderTopLeftRadius: theme.radius.md, borderTopRightRadius: theme.radius.md, gap: theme.spacing.sm, maxHeight: '78%', padding: theme.spacing.md }, modalHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, modalTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, searchInput: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, pickerOption: { alignItems: 'center', borderBottomColor: theme.colors.border, borderBottomWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm, minWidth: theme.control.touch, }, pickerOptionSelected: { backgroundColor: theme.colors.surfaceAlt }, selectedMark: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' }, empty: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, padding: theme.spacing.xl, textAlign: 'center' } });
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: theme.spacing.md },
+  section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
+  fixedActions: { gap: theme.spacing.sm },
+  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  stepLabel: { color: theme.colors.primary, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.semibold },
+  hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  resultBox: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
+  resultTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  reward: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.success, fontWeight: theme.fontWeight.semibold },
+  link: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.info, fontWeight: theme.fontWeight.medium, paddingVertical: theme.spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
+  chip: { borderColor: theme.colors.borderSubtle, backgroundColor: theme.colors.surface, borderRadius: theme.radius.pill, borderWidth: 1, minHeight: theme.control.touch, minWidth: theme.control.touch, justifyContent: 'center', paddingHorizontal: theme.spacing.lg },
+  chipSelected: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.primarySoft },
+  chipText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.medium },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  teamEditor: { borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.sm, marginTop: theme.spacing.sm, paddingTop: theme.spacing.md },
+  teamTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  teamSlots: { gap: theme.spacing.xs },
+  teamSlot: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.xs },
+  teamSlotText: { flex: 1, gap: theme.spacing.hairline, minWidth: 0 },
+  teamSlotName: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
+  teamSlotDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.regular },
+  dropdownMark: { color: theme.colors.textMuted, fontSize: theme.fontSize.section },
+  modalSheet: { maxHeight: '78%' },
+  modalList: { maxHeight: 280 },
+  searchInput: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  pickerOption: { alignItems: 'center', borderBottomColor: theme.colors.borderSubtle, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm },
+  pickerOptionSelected: { backgroundColor: theme.colors.primarySoft },
+  selectedMark: { color: theme.colors.primary, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.semibold },
+  empty: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, padding: theme.spacing.xl, textAlign: 'center' },
+});
