@@ -107,19 +107,16 @@ export function SettingsTabScreen({
               <StatusRow label="남은 시간" value={passDescription?.remainingLabel ?? '확인되지 않음'} />
             </View>
 
-            <CardDivider />
-
-            <View style={styles.statusGroup}>
-              <Text style={styles.groupTitle}>예정 시각</Text>
-              <StatusRow
-                label="다음 인증"
-                value={formatPassTimestamp(passMaintenance?.nextAuthenticationAt ?? null)}
-              />
-              <StatusRow
-                label="다음 상태 확인"
-                value={formatPassTimestamp(passMaintenance?.nextRefreshAt ?? null)}
-              />
-            </View>
+            {passMaintenance?.enabled && passMaintenance.lifecycleState !== 'DISABLED' ? (
+              <>
+                <CardDivider />
+                <View style={styles.statusGroup}>
+                  <Text style={styles.groupTitle}>예정 시각</Text>
+                  <StatusRow label="다음 인증" value={formatPassTimestamp(passMaintenance.nextAuthenticationAt ?? null)} />
+                  <StatusRow label="다음 상태 확인" value={formatPassTimestamp(passMaintenance.nextRefreshAt ?? null)} />
+                </View>
+              </>
+            ) : null}
 
             <CardDivider />
 

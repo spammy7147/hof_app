@@ -46,6 +46,26 @@ function flatList<T>({ data, keyExtractor, renderItem, ListHeaderComponent, List
     ListFooterComponent);
 }
 
+function panGesture() {
+  const gesture = {
+    enabled: () => gesture,
+    activateAfterLongPress: () => gesture,
+    onStart: () => gesture,
+    onUpdate: () => gesture,
+    onEnd: () => gesture,
+    onFinalize: () => gesture,
+    runOnJS: () => gesture,
+  };
+  return gesture;
+}
+
+function swipeable({ children, renderRightActions }: {
+  children?: React.ReactNode;
+  renderRightActions?: () => React.ReactNode;
+}) {
+  return React.createElement('View', null, children, renderRightActions?.());
+}
+
 export class DeviceFile {
   static downloadFileAsync = defaultDownloadFileAsync;
 
@@ -66,6 +86,8 @@ export const installer = { startActivityAsync: defaultStartActivityAsync };
 export const backHandler = { addEventListener: defaultSubscription, exitApp: defaultExitApp };
 export const application = { nativeBuildVersion: DEFAULT_NATIVE_BUILD_VERSION };
 export const deviceAlert = { alert: defaultAlert };
+const defaultClipboardWrite = async (_value: string) => true;
+export const clipboard = { setStringAsync: defaultClipboardWrite };
 export const secureStore = { ...defaultSecureStore };
 const appStateListeners = new Set<(state: string) => void>();
 const subscribeAppState = (_type: string, listener: (state: string) => void) => {
@@ -107,14 +129,16 @@ const nativeModules: Record<string, unknown> = {
   'react-native-safe-area-context': {
     SafeAreaProvider: 'View', SafeAreaView: 'View', useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
   },
-  'react-native-gesture-handler': { GestureHandlerRootView: 'View', GestureDetector: 'View' },
-  'react-native-gesture-handler/ReanimatedSwipeable': 'View',
+  'react-native-gesture-handler': {
+    GestureHandlerRootView: 'View', GestureDetector: 'View', Gesture: { Pan: panGesture },
+  },
+  'react-native-gesture-handler/ReanimatedSwipeable': swipeable,
   'react-native-draggable-flatlist': {
-    __esModule: true, default: 'FlatList', NestableDraggableFlatList: flatList, NestableScrollContainer: scrollView,
+    __esModule: true, default: flatList, NestableDraggableFlatList: flatList, NestableScrollContainer: scrollView,
   },
   'lucide-react-native': new Proxy({}, { get: () => 'Icon' }),
   'expo-image': { Image: 'Image' },
-  'expo-clipboard': {},
+  'expo-clipboard': clipboard,
   'expo-status-bar': { StatusBar: 'StatusBar' },
   'expo-application': application,
   'expo-file-system': fileSystem,
@@ -168,6 +192,7 @@ export async function resetNativeAppState(): Promise<void> {
   backHandler.exitApp = defaultExitApp;
   application.nativeBuildVersion = DEFAULT_NATIVE_BUILD_VERSION;
   deviceAlert.alert = defaultAlert;
+  clipboard.setStringAsync = defaultClipboardWrite;
   platform.OS = 'android';
   appStateListeners.clear();
   appState.currentState = 'active';

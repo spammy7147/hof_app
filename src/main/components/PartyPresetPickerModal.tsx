@@ -1,4 +1,4 @@
-import { X } from 'lucide-react-native';
+import { Check, X } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
 import {
   ActivityIndicator,
@@ -182,9 +182,12 @@ const SyntheticOptionRow = memo(function SyntheticOptionRow({
         pressed && !disabled ? styles.pressed : null,
       ]}
     >
-      <Text numberOfLines={1} style={[styles.syntheticLabel, option.selected ? styles.selectedLabel : null]}>
-        {option.label}
-      </Text>
+      <View style={styles.headingRow}>
+        {option.selected ? <Check aria-hidden color={theme.colors.primary} size={16} /> : null}
+        <Text style={[styles.syntheticLabel, option.selected ? styles.selectedLabel : null]}>
+          {option.label}
+        </Text>
+      </View>
       {option.description != null ? (
         <Text numberOfLines={2} style={styles.syntheticDescription}>{option.description}</Text>
       ) : null}
@@ -242,6 +245,8 @@ const styles = StyleSheet.create({
   selected: { backgroundColor: theme.colors.primarySoft, borderColor: theme.colors.primaryBorder },
   selectedLabel: { color: theme.colors.primary },
   syntheticLabel: {
+    flexShrink: 1,
+    minWidth: 0,
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,

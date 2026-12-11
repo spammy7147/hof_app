@@ -1,4 +1,5 @@
 import type { BattleLogResponse } from '../types/api';
+import { formatFunds } from './hofStatus';
 
 const KOREA_LOG_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Seoul',
@@ -28,7 +29,18 @@ export function formatBattleLogMap(log: Pick<BattleLogResponse, 'mapName' | 'map
 }
 
 export function formatBattleLogFunds(log: Pick<BattleLogResponse, 'funds'>): string {
-  return log.funds == null ? 'Funds 없음' : `Funds ${log.funds.toLocaleString('en-US')}`;
+  return log.funds == null ? 'Funds 없음' : 'Funds ' + formatFunds(log.funds);
+}
+
+/** 원본 전투 로그는 HOF 호스트에서만 연다. */
+export function safeBattleLogUrl(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^https?:\/\/hof\.zerosic\.com(?:[/?#]|$)/i.test(trimmed)) return null;
+  try {
+    return new URL(trimmed).href;
+  } catch {
+    return null;
+  }
 }
 
 export function formatBattleLogItems(log: Pick<BattleLogResponse, 'loots'>): string {

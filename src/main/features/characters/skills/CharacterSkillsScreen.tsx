@@ -1,9 +1,11 @@
+import { Check } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { FixedBottomAction } from "../../../components/FixedBottomAction";
 import { ThemedTextInput } from "../../../components/FormField";
 import { PrimaryButton } from "../../../components/PrimaryButton";
+import { useConfirmedAction } from "../../../components/useConfirmedAction";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { HofCharacterSkill } from "../../../types/api";
 import { theme } from "../../../styles/theme";
@@ -20,6 +22,7 @@ export function CharacterSkillsScreen({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<HofCharacterSkill | null>(null);
   const [category, setCategory] = useState<string | null>(null);
+  const { confirm, pending: learning } = useConfirmedAction();
   const skills = mode === "owned" ? detail.learnedSkills : detail.learnableSkills;
   const categories = useMemo(
     () => Array.from(new Set(skills.map((skill) => skill.category || "기타"))),
@@ -49,6 +52,22 @@ export function CharacterSkillsScreen({
     setCategory(null);
     setQuery("");
   };
+
+  const selectedSkill = mode === "learn" ? skills.find((skill) => skill.value === selected?.value) : undefined;
+  const cost = selectedSkill?.spCost;
+  const points = detail.stats.skillPoints;
+  const insufficientPoints = points != null && (points <= 0 || (cost != null && cost > points));
+
+  function confirmLearnSkill() {
+    if (!learnSkill || !selectedSkill || insufficientPoints || learning) return;
+    confirm({
+      title: "스킬 배우기",
+      message: cost == null
+        ? selectedSkill.name + " 스킬에 포인트를 투자할까요?"
+        : selectedSkill.name + " 스킬에 포인트 " + cost + "점을 투자할까요?",
+      label: "배우기",
+    }, () => learnSkill(selectedSkill.value));
+  }
 
   return (
     <View style={styles.screen}>
@@ -102,8 +121,8 @@ export function CharacterSkillsScreen({
                 <SkillRow
                   key={`${skill.value}-${skill.name}-${index}`}
                   skill={skill}
-                  selected={selected === skill}
-                  selectable={mode === "learn"}
+                  selected={selectedSkill === skill}
+                  selectable={mode === "learn" && !learning}
                   onPress={() => mode === "learn" && setSelected(skill)}
                 />
               ))}
@@ -113,19 +132,20 @@ export function CharacterSkillsScreen({
         {groups.length === 0 && <Text style={styles.empty}>표시할 스킬이 없습니다.</Text>}
       </View>
 
-      {mode === "learn" && selected ? (
+      {selectedSkill ? (
         <FixedBottomAction>
           <View style={styles.learnBar}>
             <View style={styles.learnSummary}>
               <Text style={styles.learnLabel}>선택한 스킬</Text>
-              <Text style={styles.learnName}>{selected.name}</Text>
-              <Text style={styles.learnCost}>필요 {selected.spCost ?? 0} point</Text>
+              <Text style={styles.learnName}>{selectedSkill.name}</Text>
+              {cost != null ? <Text style={styles.learnCost}>필요 Skill Point {cost}</Text> : null}
+              {insufficientPoints ? <Text style={styles.insufficientPoints}>Skill Point 부족</Text> : null}
             </View>
             <PrimaryButton
               label="배우기"
-              onPress={() => {
-                void learnSkill?.(selected.value);
-              }}
+              disabled={!learnSkill || insufficientPoints}
+              loading={learning}
+              onPress={confirmLearnSkill}
               size="compact"
               style={styles.learn}
             />
@@ -140,6 +160,7 @@ function Filter({ label, active, onPress }: { label: string; active: boolean; on
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ selected: active }}
       onPress={onPress}
       style={({ pressed }) => [
         styles.filter,
@@ -147,9 +168,14 @@ function Filter({ label, active, onPress }: { label: string; active: boolean; on
         pressed && !active && styles.pressed,
       ]}
     >
+      {active ? <Check aria-hidden color={theme.colors.primary} size={14} /> : null}
       <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
     </Pressable>
   );
+}
+
+function cleanSkillText(value: string): string {
+  return value.replace(/\binvalid\b/gi, "").replace(/\s+/g, " ").trim();
 }
 
 function SkillRow({
@@ -163,16 +189,22 @@ function SkillRow({
   selectable: boolean;
   onPress: () => void;
 }) {
+  const metadata = [skill.targetText, skill.scopeText, skill.multiplierText]
+    .flatMap((value) => (value ?? "").split("·"))
+    .map((value) => cleanSkillText(value))
+    .filter(Boolean);
+  const spToken = /^\d+\s*sp$/i;
+  const fallbackCost = metadata.find((part) => spToken.test(part));
+  const cost = skill.spCost ?? (fallbackCost == null ? null : Number.parseInt(fallbackCost, 10));
   const judgement = [
-    skill.targetText,
-    skill.scopeText,
-    skill.spCost == null ? null : `${skill.spCost} SP`,
-    skill.multiplierText,
+    ...new Set(metadata.filter((part) => !spToken.test(part))),
+    cost == null ? null : cost + " SP",
   ].filter(Boolean).join(" · ");
-  const description = (skill.description ?? "").replace(/항상\s*적용[.·\s]*/gi, "").trim();
+  const description = cleanSkillText((skill.description ?? "").replace(/항상\s*적용[.·\s]*/gi, ""));
   return (
     <Pressable
       accessibilityRole={selectable ? "button" : undefined}
+      accessibilityState={selectable ? { selected } : undefined}
       disabled={!selectable}
       onPress={onPress}
       style={({ pressed }) => [
@@ -191,6 +223,7 @@ function SkillRow({
         {judgement ? <Text style={styles.judgement}>{judgement}</Text> : null}
         {description ? <Text style={styles.description}>{description}</Text> : null}
       </View>
+      {selected ? <Check aria-hidden color={theme.colors.primary} size={16} /> : null}
     </Pressable>
   );
 }
@@ -228,6 +261,8 @@ const styles = StyleSheet.create({
   },
   filters: { gap: theme.spacing.xs },
   filter: {
+    flexDirection: "row",
+    gap: theme.spacing.xs,
     minHeight: theme.control.touch,
     alignItems: "center",
     justifyContent: "center",
@@ -360,5 +395,6 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     marginTop: theme.spacing.hairline,
   },
+  insufficientPoints: { color: theme.colors.danger, fontSize: theme.fontSize.caption },
   learn: { minWidth: 88 },
 });

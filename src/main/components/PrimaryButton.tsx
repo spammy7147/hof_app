@@ -73,12 +73,16 @@ export function PrimaryButton({
         style,
       ]}
     >
-      <View style={[styles.content, loading && styles.contentHidden]}>
+      <View
+        accessibilityElementsHidden={loading}
+        importantForAccessibility={loading ? 'no-hide-descendants' : 'auto'}
+        style={[styles.content, loading && styles.contentHidden]}
+      >
         {icon != null ? <View style={styles.iconSlot}>{icon}</View> : null}
         <Text style={[styles.label, variantLabelStyles[variant], textStyle]}>{label}</Text>
       </View>
       {loading ? (
-        <View pointerEvents="none" style={styles.loadingOverlay}>
+        <View style={styles.loadingOverlay}>
           <ActivityIndicator color={indicatorColor} size="small" />
         </View>
       ) : null}
@@ -118,6 +122,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loadingOverlay: {
+    pointerEvents: 'none',
     position: 'absolute',
     top: 0,
     right: 0,

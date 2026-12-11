@@ -6,6 +6,7 @@ import {
   FolderOpen,
   LucideIcon,
   Map,
+  RefreshCw,
   Shield,
   ShipWheel,
   Swords,
@@ -16,9 +17,11 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { SearchInput, useDebouncedSearch } from '../components/SearchInput';
 import { orderBattleCategories } from '../domain/battleCategories';
 import {
   buildBattleMapStateKey,
+  filterDisplayBattleMaps,
   formatBattleMapMeta,
   getAutomationMapSkipReason,
   groupBattleMaps,
@@ -122,6 +125,10 @@ export function BattleTabScreen({
 
   const [expandedCategoryId, setExpandedCategoryId] = useState<string | null>(null);
   const [mapsByCategory, setMapsByCategory] = useState<Record<string, BattleMapResponse[]>>({});
+  const { query, filter, changeQuery } = useDebouncedSearch();
+  const mapQuery = filter.trim().toLowerCase();
+  const searching = mapQuery.length > 0;
+  const [catalogStatus, setCatalogStatus] = useState<Record<string, 'loaded' | 'error'>>({});
   const [loadingCategories, setLoadingCategories] = useState<Record<string, boolean>>({});
   const mapRequestIds = useRef<Record<string, number>>({});
   const [mapErrorsByCategory, setMapErrorsByCategory] = useState<Record<string, string>>({});
@@ -164,8 +171,9 @@ export function BattleTabScreen({
           ...current,
           [category.id]: mergeBattleMapAvailability(maps, current[category.id] ?? []),
         }));
+        setCatalogStatus((current) => ({ ...current, [category.id]: 'loaded' }));
       }).catch(() => {
-        // 카탈로그 조회 실패 시 카테고리를 열어 최신 원본 목록을 다시 조회한다.
+        if (!cancelled) setCatalogStatus((current) => ({ ...current, [category.id]: 'error' }));
       });
     }
     return () => { cancelled = true; };
@@ -237,9 +245,10 @@ export function BattleTabScreen({
 
   useEffect(() => {
     if (!active || !initialTarget || !authenticated) return;
+    changeQuery('');
     setTargetNavigation({ target: initialTarget, status: 'checking' });
     onInitialTargetConsumed?.();
-  }, [active, authenticated, initialTarget, onInitialTargetConsumed]);
+  }, [active, authenticated, changeQuery, initialTarget, onInitialTargetConsumed]);
 
   useEffect(() => {
     if (!active || targetNavigation?.status !== 'checking' || isLoading || (!loaded && !errorMessage)) return;
@@ -452,15 +461,22 @@ export function BattleTabScreen({
     const rows: BattleTreeRow[] = [];
 
     for (const category of orderedCategories) {
-      const categoryExpanded = category.id === expandedCategoryId;
-      const maps = mapsByCategory[category.id] ?? [];
+      const categoryMaps = mapsByCategory[category.id] ?? [];
+      const maps = searching
+        ? filterDisplayBattleMaps(categoryMaps).filter((map) =>
+          map.name.toLowerCase().includes(mapQuery)
+          || (map.groupName?.trim() || '기타').toLowerCase().includes(mapQuery))
+        : categoryMaps;
+      const catalogFailed = mapsByCategory[category.id] == null && catalogStatus[category.id] === 'error';
+      if (searching && maps.length === 0 && !catalogFailed) continue;
+      const categoryExpanded = searching || category.id === expandedCategoryId;
 
       rows.push({
         type: 'category',
         key: `category:${category.id}`,
         category,
         expanded: categoryExpanded,
-        mapCount: mapsByCategory[category.id]?.length ?? null,
+        mapCount: searching ? maps.length : mapsByCategory[category.id]?.length ?? null,
       });
 
       if (!categoryExpanded) continue;
@@ -468,9 +484,8 @@ export function BattleTabScreen({
       const categoryError = mapErrorsByCategory[category.id] ?? null;
       if (categoriesToConfirm.has(category.id)) {
         rows.push({ type: 'state', key: `state:${category.id}:unconfirmed`, category, state: 'unconfirmed', errorMessage: categoryError });
-        continue;
-      }
-      if (loadingCategories[category.id]) {
+        if (!searching) continue;
+      } else if (loadingCategories[category.id]) {
         rows.push({
           type: 'state',
           key: `state:${category.id}:loading`,
@@ -478,16 +493,21 @@ export function BattleTabScreen({
           state: 'loading',
           errorMessage: null,
         });
-      }
-
-      if (categoryError && !loadingCategories[category.id]) {
+      } else if (categoryError || (searching && catalogFailed)) {
         rows.push({
           type: 'state',
           key: `state:${category.id}:error`,
           category,
           state: 'error',
-          errorMessage: categoryError,
+          errorMessage: categoryError ?? '맵 목록을 불러오지 못했습니다.',
         });
+      }
+
+      if (searching) {
+        for (const map of maps) {
+          rows.push({ type: 'map', key: 'map:' + buildBattleMapStateKey(map), map });
+        }
+        continue;
       }
 
       const groups = groupBattleMaps(maps);
@@ -526,13 +546,16 @@ export function BattleTabScreen({
 
     return rows;
   }, [
+    catalogStatus,
     categoriesToConfirm,
     expandedCategoryId,
     expandedGroupKeys,
     loadingCategories,
     mapErrorsByCategory,
+    mapQuery,
     mapsByCategory,
     orderedCategories,
+    searching,
   ]);
 
   useEffect(() => {
@@ -544,12 +567,7 @@ export function BattleTabScreen({
 
   const ListHeaderComponent = (
     <View style={styles.headerStack}>
-      <ScreenHeader
-        title="전투"
-        right={<Text style={styles.meta}>{orderedCategories.length}개 분류</Text>}
-      />
-
-      {recentBattles.length > 0 ? (
+      {!searching && recentBattles.length > 0 ? (
         <View style={styles.recentBattles}>
           <Text accessibilityRole="header" style={styles.recentTitle}>최근 전투</Text>
           <View style={styles.shortcutActions}>
@@ -561,7 +579,10 @@ export function BattleTabScreen({
                 size="compact"
                 variant="secondary"
                 disabled={Boolean(runningBattle) || targetNavigation?.status === 'checking'}
-                onPress={() => setTargetNavigation({ target, status: 'checking' })}
+                onPress={() => {
+                  changeQuery('');
+                  setTargetNavigation({ target, status: 'checking' });
+                }}
               />
             ))}
           </View>
@@ -622,7 +643,16 @@ export function BattleTabScreen({
             expanded={item.expanded}
             category={item.category}
             mapCount={item.mapCount}
-            onPress={() => toggleCategory(item.category)}
+            searchResult={searching}
+            onPress={() => {
+              if (searching) {
+                if (!loadingCategories[item.category.id]) {
+                  void loadMaps(item.category, categoriesToConfirm.has(item.category.id));
+                }
+              } else {
+                toggleCategory(item.category);
+              }
+            }}
           />
         );
       case 'state':
@@ -657,7 +687,11 @@ export function BattleTabScreen({
           <View style={styles.mapTreeBranch}>
             <BattleMapRow
               map={item.map}
-              availabilityState={loadingCategories[item.map.categoryId] ? 'checking' : mapErrorsByCategory[item.map.categoryId] ? 'error' : null}
+              availabilityState={
+                loadingCategories[item.map.categoryId] ? 'checking'
+                  : categoriesToConfirm.has(item.map.categoryId) ? 'unconfirmed'
+                    : mapErrorsByCategory[item.map.categoryId] ? 'error' : null
+              }
               characters={characters}
               expanded={expandedMapKey === mapKey}
               isRunning={runningBattle !== null}
@@ -673,6 +707,7 @@ export function BattleTabScreen({
       }
     }
   }, [
+    categoriesToConfirm,
     characters,
     expandedMapKey,
     loadMaps,
@@ -683,27 +718,51 @@ export function BattleTabScreen({
     runBattle,
     runErrorsByMapKey,
     runningBattle,
+    searching,
     toggleCategory,
     toggleGroup,
     toggleMap,
   ]);
 
+  const waitingForCatalog = orderedCategories.some(({ id }) => catalogStatus[id] == null);
   return (
-    <FlatList
-      ref={listRef}
-      contentContainerStyle={styles.container}
-      contentInsetAdjustmentBehavior="automatic"
-      data={treeRows}
-      ItemSeparatorComponent={TreeRowSeparator}
-      keyExtractor={(item) => item.key}
-      keyboardShouldPersistTaps="handled"
-      ListHeaderComponent={ListHeaderComponent}
-      onScrollToIndexFailed={({ index, averageItemLength }) => {
-        listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
-      }}
-      renderItem={renderItem}
-      style={styles.list}
-    />
+    <View style={styles.list}>
+      <View style={styles.searchHeader}>
+        <ScreenHeader
+          title="전투"
+          right={<Text style={styles.meta}>{orderedCategories.length}개 분류</Text>}
+        />
+        <SearchInput
+          accessibilityLabel="전투 맵 검색"
+          onChangeText={changeQuery}
+          placeholder="맵·그룹 이름 검색"
+          value={query}
+        />
+      </View>
+      <FlatList
+        ref={listRef}
+        contentContainerStyle={styles.container}
+        contentInsetAdjustmentBehavior="automatic"
+        data={treeRows}
+        ItemSeparatorComponent={TreeRowSeparator}
+        keyExtractor={(item) => item.key}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={ListHeaderComponent}
+        ListEmptyComponent={searching && loaded ? (
+          <View style={styles.statePanel}>
+            {waitingForCatalog ? <ActivityIndicator color={theme.colors.primary} /> : null}
+            <Text style={styles.stateText}>
+              {waitingForCatalog ? '맵 목록 확인 중' : '검색 결과가 없습니다.'}
+            </Text>
+          </View>
+        ) : null}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+        }}
+        renderItem={renderItem}
+        style={styles.list}
+      />
+    </View>
   );
 }
 
@@ -711,6 +770,7 @@ type BattleCategoryCardProps = {
   category: BattleCategoryResponse;
   expanded: boolean;
   mapCount: number | null;
+  searchResult: boolean;
   onPress: () => void;
 };
 
@@ -719,14 +779,15 @@ type BattleCategoryCardProps = {
  *
  * 비활성 카테고리는 누를 수 없게 하고, 이미 로드된 맵 개수가 있으면 우측 배지에 표시한다.
  */
-function BattleCategoryCard({ expanded, category, mapCount, onPress }: BattleCategoryCardProps) {
+function BattleCategoryCard({ expanded, category, mapCount, searchResult, onPress }: BattleCategoryCardProps) {
   const Icon = categoryIcons[category.id] ?? Compass;
-  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const ActionIcon = searchResult ? RefreshCw : expanded ? ChevronDown : ChevronRight;
 
   return (
     <Pressable
+      accessibilityLabel={searchResult ? category.label + ' 전투 가능 상태 확인' : undefined}
       accessibilityRole="button"
-      accessibilityState={{ expanded, disabled: !category.enabled }}
+      accessibilityState={{ expanded: searchResult ? undefined : expanded, disabled: !category.enabled }}
       disabled={!category.enabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -755,7 +816,7 @@ function BattleCategoryCard({ expanded, category, mapCount, onPress }: BattleCat
           {category.enabled ? (mapCount == null ? '열기' : `${mapCount}개`) : '비활성'}
         </Text>
       </View>
-      <Chevron color={expanded ? theme.colors.primary : theme.colors.textMuted} size={16} strokeWidth={1.75} />
+      <ActionIcon color={expanded ? theme.colors.primary : theme.colors.textMuted} size={16} strokeWidth={1.75} />
     </Pressable>
   );
 }
@@ -864,7 +925,7 @@ function BattleMapGroupRow({ expanded, group, onPress }: BattleMapGroupRowProps)
 
 type BattleMapRowProps = {
   map: BattleMapResponse;
-  availabilityState: 'checking' | 'error' | null;
+  availabilityState: 'checking' | 'error' | 'unconfirmed' | null;
   characters: HofCharacter[];
   expanded: boolean;
   isRunning: boolean;
@@ -898,6 +959,7 @@ function BattleMapRow({
   const mapUnavailable = availabilityState != null || !map.enabled || unresolved;
   const unavailableReason = availabilityState === 'checking' ? '전투 가능 상태 확인 중'
     : availabilityState === 'error' ? '전투 가능 상태 확인 실패'
+      : availabilityState === 'unconfirmed' ? '전투 가능 상태 확인 필요'
       : !map.enabled && !unresolved ? '현재 전투 불가'
         : getAutomationMapSkipReason(map);
   const mapMeta = [formatBattleMapMeta(map), unavailableReason].filter(Boolean).join(' · ');
@@ -963,6 +1025,11 @@ const styles = StyleSheet.create({
     paddingTop: theme.layout.screenPadding,
     paddingHorizontal: theme.layout.screenPadding,
     paddingBottom: theme.spacing.xxl,
+  },
+  searchHeader: {
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.layout.screenPadding,
+    gap: theme.spacing.sm,
   },
   headerStack: {
     gap: theme.layout.sectionGap,

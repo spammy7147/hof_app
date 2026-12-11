@@ -10,13 +10,25 @@ afterEach(async () => {
 });
 
 it('로그인한 사용자가 홈에서 계정을 확인하고 설정에서 로그아웃한다', async (t) => {
-  const { writes } = serveScenarioBackend(t);
+  const { writes } = serveScenarioBackend(t, {
+    reads: {
+      '/api/captcha/pass-maintenance': {
+        enabled: false, lifecycleState: 'DISABLED', passState: 'UNKNOWN', userActionRequired: false,
+        nextAuthenticationAt: '2060-01-01T00:00:00Z', nextRefreshAt: '2060-01-01T01:00:00Z',
+      },
+    },
+  });
   const alert = t.mock.method(deviceAlert, 'alert');
+  const back = t.mock.method(backHandler, 'addEventListener', (_event: string, _listener: () => boolean) => ({ remove() {} }));
   await ui.render(React.createElement(App));
   const user = ui.userEvent.setup();
   await user.type(await ui.screen.findByPlaceholderText('HOF ID'), 'scenario');
-  await user.type(ui.screen.getByPlaceholderText('비밀번호'), 'scenario-password');
-  await user.press(ui.screen.getByRole('button', { name: '로그인' }));
+  const password = ui.screen.getByPlaceholderText('비밀번호');
+  await user.type(password, 'scenario-password');
+  await ui.fireEvent(password, 'submitEditing', { nativeEvent: { isComposing: true } });
+  await ui.fireEvent(password, 'submitEditing', { nativeEvent: { keyCode: 229 } });
+  assert.equal(writes.length, 0);
+  await ui.fireEvent(password, 'submitEditing', { nativeEvent: { isComposing: false, keyCode: 13 } });
   assert.ok(await ui.screen.findByText('시나리오 계정'));
   assert.equal(await refreshTokenStorage.load(), 'scenario-refresh');
 
@@ -25,6 +37,13 @@ it('로그인한 사용자가 홈에서 계정을 확인하고 설정에서 로�
   assert.ok(ui.screen.getByRole('button', { name: '목록 동기화' }));
 
   await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+  await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
+  assert.ok(await ui.screen.findByRole('switch', { name: '통행증 자동 갱신', checked: false }));
+  assert.equal(ui.screen.queryByText('다음 인증'), null);
+  assert.equal(ui.screen.queryByText('다음 상태 확인'), null);
+  const closeSettings = back.mock.calls.at(-1)?.arguments[1];
+  assert.ok(closeSettings);
+  await ui.act(() => { assert.equal(closeSettings(), true); });
   await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
   await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
   const [, logoutMessage, logoutButtons] = alert.mock.calls.at(-1)?.arguments ?? [];

@@ -577,7 +577,7 @@ it('전투 제한 시간이 지나면 새로 선택하기 전까지 실행할 �
   const result = battleVictory;
   await ui.act(() => { requests[0].resolve(Response.json({ ...result, funds: 999 })); });
   assert.ok(ui.screen.getByText('요청 처리 중'));
-  assert.ok(ui.screen.queryByText(/Funds 999/) == null);
+  assert.ok(ui.screen.queryByText(/Funds \$999/) == null);
   await ui.act(() => { requests[1].resolve(Response.json(result)); });
   assert.ok(await ui.screen.findByText('승리'));
   assert.ok(ui.screen.queryByText('요청 처리 중') == null);

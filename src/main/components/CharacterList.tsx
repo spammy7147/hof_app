@@ -183,13 +183,45 @@ export function CharacterList({
     },
     [characterHub.actions, restoringCharacterId],
   );
+  const archiveCharacter = characterHub.actions.archiveCharacter;
+  const deleteCharacterPermanently = characterHub.actions.deleteCharacterPermanently;
+  const handleArchiveCharacter = useCallback((id: number) => {
+    void archiveCharacter?.(id);
+  }, [archiveCharacter]);
+  const handleDeleteCharacter = useCallback((id: number) => {
+    const target = charactersById.get(id);
+    if (!target || !deleteCharacterPermanently) return;
+    Alert.alert(
+      "영구 삭제",
+      target.name + "의 보관된 설정을 영구 삭제하시겠습니까?",
+      [
+        { text: "취소", style: "cancel" },
+        { text: "삭제", style: "destructive", onPress: () => void deleteCharacterPermanently(id) },
+      ],
+    );
+  }, [charactersById, deleteCharacterPermanently]);
+  const handleLinkCharacter = useCallback((id: number) => {
+    const target = charactersById.get(id);
+    if (!target) return;
+    setNewHofCharacterId("");
+    setLinkError(null);
+    setLinkTarget(target);
+  }, [charactersById]);
+  const handleCopyCharacter = useCallback((id: number) => {
+    const target = charactersById.get(id);
+    if (!target) return;
+    setCopyQuery("");
+    setCopySource(target);
+  }, [charactersById]);
+  const linkRequestPending = useRef(false);
   const linkAction = characterHub.actions.linkRosterCharacter;
   const canSubmitLink = linkAction != null && !linkPending && newHofCharacterId.trim().length > 0;
   const closeLink = () => {
     if (!linkPending) setLinkTarget(null);
   };
   const submitLink = async () => {
-    if (!linkAction || !linkTarget || !canSubmitLink) return;
+    if (!linkAction || !linkTarget || !canSubmitLink || linkRequestPending.current) return;
+    linkRequestPending.current = true;
     Keyboard.dismiss();
     setLinkError(null);
     setLinkPending(true);
@@ -199,6 +231,7 @@ export function CharacterList({
     } catch (error) {
       setLinkError(toUserFacingErrorMessage(error));
     } finally {
+      linkRequestPending.current = false;
       setLinkPending(false);
     }
   };
@@ -216,38 +249,21 @@ export function CharacterList({
         lifecycle={item.lifecycle ?? "ACTIVE"}
         onPressCharacter={handlePressCharacter}
         onRowRef={setRowRef}
-        onArchive={() => void characterHub.actions.archiveCharacter?.(item.id)}
+        onArchive={handleArchiveCharacter}
         restoring={restoringCharacterId === item.id}
         restoreDisabled={restoringCharacterId !== null}
-        onRestore={() => void handleRestoreCharacter(item.id)}
-        onDelete={() =>
-          Alert.alert(
-            "영구 삭제",
-            `${item.name}의 보관된 설정을 영구 삭제하시겠습니까?`,
-            [
-              { text: "취소", style: "cancel" },
-              {
-                text: "삭제",
-                style: "destructive",
-                onPress: () => void characterHub.actions.deleteCharacterPermanently?.(item.id),
-              },
-            ],
-          )
-        }
-        onLink={() => {
-          setLinkTarget(item);
-          setNewHofCharacterId("");
-          setLinkError(null);
-        }}
-        onCopy={() => {
-          setCopyQuery("");
-          setCopySource(item);
-        }}
+        onRestore={handleRestoreCharacter}
+        onDelete={handleDeleteCharacter}
+        onLink={handleLinkCharacter}
+        onCopy={handleCopyCharacter}
       />
     ),
     [
+      handleArchiveCharacter,
+      handleCopyCharacter,
+      handleDeleteCharacter,
+      handleLinkCharacter,
       handlePressCharacter,
-      characterHub.actions,
       handleRestoreCharacter,
       restoringCharacterId,
       setRowRef,
@@ -364,7 +380,7 @@ export function CharacterList({
             />
             <PrimaryButton
               disabled={!canSubmitLink}
-              label={linkPending ? "연결 중…" : "연결"}
+              label="연결"
               loading={linkPending}
               onPress={() => {
                 void submitLink();
@@ -390,6 +406,8 @@ export function CharacterList({
               setNewHofCharacterId(value);
               setLinkError(null);
             }}
+            onSubmitEditing={() => { void submitLink(); }}
+            returnKeyType="done"
             value={newHofCharacterId}
           />
         </FormField>
@@ -465,13 +483,13 @@ type CharacterRowProps = {
   lifecycle: "ACTIVE" | "MISSING" | "ARCHIVED";
   onPressCharacter: (characterId: number) => void;
   onRowRef: (id: number, node: View | null) => void;
-  onArchive: () => void;
-  onRestore: () => void;
+  onArchive: (characterId: number) => void;
+  onRestore: (characterId: number) => void;
   restoring?: boolean;
   restoreDisabled?: boolean;
-  onDelete: () => void;
-  onLink: () => void;
-  onCopy: () => void;
+  onDelete: (characterId: number) => void;
+  onLink: (characterId: number) => void;
+  onCopy: (characterId: number) => void;
 };
 
 /**
@@ -540,21 +558,21 @@ const CharacterRow = memo(function CharacterRow({
             <>
               <PrimaryButton
                 label="새 ID 연결"
-                onPress={onLink}
+                onPress={() => onLink(characterId)}
                 size="compact"
                 style={styles.rowAction}
                 variant="secondary"
               />
               <PrimaryButton
                 label="설정 복사"
-                onPress={onCopy}
+                onPress={() => onCopy(characterId)}
                 size="compact"
                 style={styles.rowAction}
                 variant="secondary"
               />
               <PrimaryButton
                 label="보관"
-                onPress={onArchive}
+                onPress={() => onArchive(characterId)}
                 size="compact"
                 style={styles.rowAction}
                 variant="secondary"
@@ -564,7 +582,7 @@ const CharacterRow = memo(function CharacterRow({
             <>
               <PrimaryButton
                 label="설정 복사"
-                onPress={onCopy}
+                onPress={() => onCopy(characterId)}
                 size="compact"
                 style={styles.rowAction}
                 variant="secondary"
@@ -573,14 +591,14 @@ const CharacterRow = memo(function CharacterRow({
                 disabled={restoreDisabled}
                 label={restoring ? "복원 중…" : "복원"}
                 loading={restoring}
-                onPress={onRestore}
+                onPress={() => onRestore(characterId)}
                 size="compact"
                 style={styles.rowAction}
                 variant="secondary"
               />
               <PrimaryButton
                 label="영구 삭제"
-                onPress={onDelete}
+                onPress={() => onDelete(characterId)}
                 size="compact"
                 style={styles.rowAction}
                 variant="danger"

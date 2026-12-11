@@ -1,3 +1,4 @@
+import { Check } from "lucide-react-native";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
@@ -8,6 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useConfirmedAction } from '../../../components/useConfirmedAction';
 import { AppAlert as Alert } from '../../../platform/AppAlert';
 import {
   NestableDraggableFlatList,
@@ -42,6 +44,7 @@ export function CharacterPatternScreen({
   const savePattern = characterHub.actions.savePattern;
   const onLoadSaved = characterHub.actions.loadSavedPattern;
   const onDeleteSaved = characterHub.actions.deleteSavedPattern;
+  const { confirm: confirmSlotAction, pending: deletingSlot } = useConfirmedAction();
   const onBeginEdit = characterHub.actions.beginPatternEdit;
   const initial = useMemo<Row[]>(
     () =>
@@ -580,10 +583,17 @@ export function CharacterPatternScreen({
                     <SlotAction
                       danger
                       label="삭제"
-                      disabled={pending}
+                      disabled={pending || deletingSlot || !onDeleteSaved}
                       onPress={() => {
-                        setSlotsOpen(false);
-                        void onDeleteSaved?.(slot.slot);
+                        if (!onDeleteSaved) return;
+                        confirmSlotAction({
+                          title: "저장 패턴 삭제",
+                          message: "“" + slot.label + "” 저장 패턴을 삭제할까요?",
+                          label: "삭제",
+                          destructive: true,
+                        }, async () => {
+                          await onDeleteSaved(slot.slot);
+                        });
                       }}
                     />
                   </>
@@ -752,9 +762,12 @@ function Pill({
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
       onPress={onPress}
       style={[styles.pill, active && styles.pillActive]}
     >
+      {active ? <Check aria-hidden color={theme.colors.primary} size={14} /> : null}
       <Text style={[styles.pillText, active && styles.pillTextActive]}>
         {label}
       </Text>
@@ -1073,6 +1086,8 @@ const styles = StyleSheet.create({
   segmentRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs },
   guardOptions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs },
   pill: {
+    flexDirection: "row",
+    gap: theme.spacing.xs,
     minHeight: theme.control.touch,
     paddingHorizontal: theme.spacing.md,
     borderRadius: theme.radius.md,

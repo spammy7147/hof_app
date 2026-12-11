@@ -1,13 +1,26 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useEffect } from 'react';
+import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
+import { BattleLogCopyButton } from '../components/BattleLogCopyButton';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { safeBattleLogUrl } from '../domain/battleLogs';
 import { theme } from '../styles/theme';
 import type { BattleLogDetailScreenProps } from './BattleLogDetailScreen';
 
 /** 패배 HTML 보관본 또는 공개 로그 URL을 앱 내부 WebView로 표시한다. */
-export function BattleLogDetailScreen({ title, url, html, notice, archiveOnly, onBack }: BattleLogDetailScreenProps) {
+export function BattleLogDetailScreen({ active = true, title, url, html, notice, archiveOnly, onBack }: BattleLogDetailScreenProps) {
+  const liveUrl = safeBattleLogUrl(url);
+  useEffect(() => {
+    if (!active) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onBack();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [active, onBack]);
+
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -17,17 +30,23 @@ export function BattleLogDetailScreen({ title, url, html, notice, archiveOnly, o
         style={styles.header}
       />
       {notice ? <Text style={[styles.stateText, styles.notice]}>{notice}</Text> : null}
-      {!html && archiveOnly ? (
+      {liveUrl ? (
+        <View style={styles.linkActions}>
+          <BattleLogCopyButton url={liveUrl} />
+        </View>
+      ) : null}
+      {!html && (archiveOnly || !liveUrl) ? (
         <View style={styles.statePanel}>
-          <Text style={styles.stateText}>상세 보관본이 없습니다.</Text>
+          <Text style={styles.stateText}>{archiveOnly ? '상세 보관본이 없습니다.' : '원본 전투 로그 주소를 확인할 수 없습니다.'}</Text>
         </View>
       ) : (
         <WebView
           allowsBackForwardNavigationGestures
-          mixedContentMode="always"
-          originWhitelist={html ? ['about:*'] : ['http://*', 'https://*']}
+          originWhitelist={['*']}
           javaScriptEnabled={!html}
-          onShouldStartLoadWithRequest={(request: ShouldStartLoadRequest) => !html || request.url === 'about:blank'}
+          onShouldStartLoadWithRequest={(request: ShouldStartLoadRequest) => (
+            html ? request.url === 'about:blank' : safeBattleLogUrl(request.url) != null
+          )}
           renderError={() => (
             <View style={styles.statePanel}>
               <Text style={styles.errorText}>전투 로그를 열지 못했습니다.</Text>
@@ -40,7 +59,7 @@ export function BattleLogDetailScreen({ title, url, html, notice, archiveOnly, o
             </View>
           )}
           setSupportMultipleWindows={false}
-          source={html ? { html } : { uri: url }}
+          source={html ? { html } : { uri: liveUrl ?? '' }}
           startInLoadingState
           style={styles.webView}
         />
@@ -59,6 +78,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.layout.screenPadding,
   },
   notice: {
+    paddingHorizontal: theme.layout.screenPadding,
+  },
+  linkActions: {
+    alignItems: 'flex-end',
     paddingHorizontal: theme.layout.screenPadding,
   },
   webView: {
