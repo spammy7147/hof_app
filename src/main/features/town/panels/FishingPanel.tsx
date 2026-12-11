@@ -30,16 +30,15 @@ type FishingPanelProps = {
   characters?: HofCharacter[];
   partyPresetCatalog?: PartyPresetCatalogResource;
   battle?: ManualBattleResource;
-  onNavigateMode?: (mode: 'fishing' | 'exchange') => void;
 };
 
-export function FishingPanel({ api, mode = 'fishing', resolveCaptcha, characters, partyPresetCatalog, battle, onNavigateMode }: FishingPanelProps) {
+export function FishingPanel({ api, mode = 'fishing', resolveCaptcha, characters, partyPresetCatalog, battle }: FishingPanelProps) {
   return mode === 'exchange'
-    ? <FishingExchangePanel api={api} onNavigateMode={onNavigateMode} resolveCaptcha={resolveCaptcha} />
-    : <FishingLoopPanel api={api} characters={characters} partyPresetCatalog={partyPresetCatalog} onNavigateMode={onNavigateMode} battle={battle} resolveCaptcha={resolveCaptcha} />;
+    ? <FishingExchangePanel api={api} resolveCaptcha={resolveCaptcha} />
+    : <FishingLoopPanel api={api} characters={characters} partyPresetCatalog={partyPresetCatalog} battle={battle} resolveCaptcha={resolveCaptcha} />;
 }
 
-function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog, battle, onNavigateMode }: Omit<FishingPanelProps, 'mode'>) {
+function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog, battle }: Omit<FishingPanelProps, 'mode'>) {
   const [actionState, setActionState] = useState<FishingResponse | null>(null);
   const load = useCallback(() => api.load<FishingResponse>('/api/town/fishing'), [api]);
   const submitAction = useCallback(async (action: FishingAction): Promise<TownActionResultResponse> => {
@@ -52,23 +51,28 @@ function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog,
     submitAction,
     resolveCaptcha,
     featureKey: 'fishing',
+    onReloaded: () => setActionState(null),
   });
   const state = actionState ?? town.data;
 
+  const escapeSeconds = useEscapeCountdown(state);
   if (!state && town.status === 'loading') return <Text style={styles.muted}>낚시터를 불러오는 중...</Text>;
   if (!state) return <ErrorState message={town.error} onRetry={town.reload} />;
 
-  const primary = state.primaryAction === 'CATCH' ? 'CATCH' : state.primaryAction === 'START' ? 'START' : null;
+  const completed = state.remainingCasts === 0 && state.primaryAction !== 'CATCH';
+  const primary = completed || state.primaryAction === 'NONE' ? null : state.primaryAction;
   return (
     <View style={styles.container}>
       {state.notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{state.notice}</Text> : null}
       <View style={styles.summary}>
+        <Text style={styles.summaryLabel}>낚시 위치</Text>
+        <Text style={styles.waterStatus}>{state.locationName || '확인 불가'}</Text>
         <Text style={styles.summaryLabel}>남은 낚시 횟수</Text>
         <Text style={styles.remainingCasts}>{value(state.remainingCasts, '회')}</Text>
         <Text style={styles.summaryLabel}>현재 물고기 상태</Text>
         <Text style={styles.waterStatus}>{fishingStatus(state.waterStatus)}</Text>
         <Text style={styles.baitStatus}>미끼 경단 {value(state.baitCount, '개')} · 빛나는 미끼 {value(state.shiningBaitCount, '개')}</Text>
-        {state.escapeSeconds !== null ? <Text style={styles.warning}>도망까지 {state.escapeSeconds}초</Text> : null}
+        {escapeSeconds !== null ? <Text style={styles.warning}>도망까지 {escapeSeconds}초</Text> : null}
         {state.combo !== null ? <Text style={styles.notice}>현재 {state.combo} 콤보</Text> : null}
       </View>
 
@@ -85,6 +89,8 @@ function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog,
           }}
           battle={battle}
         />
+      ) : completed ? (
+        <Text style={styles.notice}>오늘 낚시를 완료했습니다. 일일 횟수가 초기화되면 다시 시작할 수 있습니다.</Text>
       ) : primary ? (
         <Pressable
           accessibilityLabel={primary === 'START' ? '낚시를 시작한다' : '낚는다'}
@@ -97,15 +103,39 @@ function FishingLoopPanel({ api, resolveCaptcha, characters, partyPresetCatalog,
 
       {!state.blockedByBattle ? (
         <View style={styles.secondaryActions}>
-          <SecondaryAction action="STATUS" enabled={state.availableActions.includes('STATUS')} label="상태를 본다" onPress={town.submit} />
-          <SecondaryAction action="FILTER" enabled={state.availableActions.includes('FILTER')} label="거른다" onPress={town.submit} />
+          <SecondaryAction action="STATUS" enabled={town.canSubmit && state.availableActions.includes('STATUS')} label="상태를 본다" onPress={town.submit} />
+          <SecondaryAction action="FILTER" enabled={town.canSubmit && state.availableActions.includes('FILTER')} label="거른다" onPress={town.submit} />
         </View>
       ) : null}
-      {state.lastOutcome === 'ESCAPED' ? <Text style={styles.muted}>물고기가 도망쳤습니다. 다음 낚시를 시작할 수 있습니다.</Text> : null}
-      {town.error ? <Text style={styles.error}>{town.error}</Text> : null}
-      <NavigateButton label="낚시 교환소로 이동" onPress={() => onNavigateMode?.('exchange')} />
+      {state.catches?.length ? <View style={styles.summary}>
+        <Text style={styles.summaryLabel}>어획물</Text>
+        {state.catches.map((item, index) => <Text key={item.name + '-' + index} style={styles.muted}>
+          {item.name} ×{item.quantity}{item.remainingUses == null ? '' : ' · 남은 사용 ' + item.remainingUses + '회'}{item.effect ? ' · ' + item.effect : ''}
+        </Text>)}
+      </View> : null}
+      {actionState?.result ? <TownActionResult result={actionState.result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}
+      {state.battleObservationComplete === false ? <ErrorState message="낚시 전투 정보를 확인하지 못했습니다." onRetry={town.reload} /> : null}
+      {state.lastOutcome === 'ESCAPED' && !completed ? <Text style={styles.muted}>물고기가 도망쳤습니다. 다음 낚시를 시작할 수 있습니다.</Text> : null}
+      {town.error ? <ErrorState message={town.error} onRetry={town.reload} /> : null}
     </View>
   );
+}
+
+function useEscapeCountdown(state: FishingResponse | null): number | null {
+  const [elapsed, setElapsed] = useState(0);
+  const seconds = state?.escapeSeconds ?? null;
+  useEffect(() => {
+    setElapsed(0);
+    if (seconds == null || seconds <= 0) return;
+    const observedAt = Date.now();
+    const timer = setInterval(() => {
+      const next = Math.floor((Date.now() - observedAt) / 1_000);
+      setElapsed(next);
+      if (next >= seconds) clearInterval(timer);
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [seconds, state]);
+  return seconds == null ? null : Math.max(0, seconds - elapsed);
 }
 
 function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh, battle }: {
@@ -204,7 +234,7 @@ function FishingBattlePanel({ characters, partyPresetCatalog, target, onRefresh,
   );
 }
 
-function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<FishingPanelProps, 'api' | 'resolveCaptcha' | 'onNavigateMode'>) {
+function FishingExchangePanel({ api, resolveCaptcha }: Pick<FishingPanelProps, 'api' | 'resolveCaptcha'>) {
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -222,8 +252,17 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
     setSelectedIds((current) => current.filter((id) => response.items.some((item) => item.id === id && item.selectable)).slice(0, 1));
     return response.result ?? informational('교환 결과를 갱신했습니다.');
   }, [api]);
-  const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: `fishing-exchange-${categoryId ?? 'default'}` });
-  const data = actionResponse ?? town.data;
+  const town = useTownFeature({
+    load, submitAction, resolveCaptcha,
+    featureKey: 'fishing-exchange-' + (categoryId ?? 'default'),
+    onReloaded: () => setActionResponse(null),
+  });
+  const current = actionResponse ?? town.data;
+  const lastData = useRef<FishingExchangeResponse | null>(null);
+  if (current) lastData.current = current;
+  const data = current ?? lastData.current;
+  const changingCategory = categoryId != null && categoryId !== current?.currentCategoryId;
+  const busy = town.status === 'submitting' || town.status === 'awaiting-captcha';
   useEffect(() => {
     if (!data) return;
     setSelectedIds((current) => current.filter((id) => data.items.some((item) => item.id === id && item.selectable)).slice(0, 1));
@@ -236,11 +275,11 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
   if (!data && town.status === 'loading') return <Text style={styles.muted}>낚시 교환소를 불러오는 중...</Text>;
   if (!data) return <ErrorState message={town.error} onRetry={town.reload} />;
   const selected = selectedIds[0];
-  const quantityValid = /^[1-9]\d*$/.test(quantity) && Number.isSafeInteger(Number(quantity));
+  const quantityValid = /^[1-9]\d*$/.test(quantity) && Number.isSafeInteger(Number(quantity)) && Number(quantity) <= 2_147_483_647;
   const parsedQuantity = quantityValid ? Number(quantity) : null;
-  const quantityError = quantityValid ? null : '수량은 1 이상의 10진 정수로 입력하세요.';
-  const canExchange = Boolean(selected && data.currentCategoryId && quantityValid && town.status !== 'submitting');
+  const quantityError = quantityValid ? null : '수량은 1~2,147,483,647 사이의 정수로 입력하세요.';
   const selectedItem = data.items.find((item) => item.id === selected) ?? null;
+  const canExchange = Boolean(town.canSubmit && !busy && !changingCategory && selectedItem?.selectable && data.currentCategoryId && quantityValid);
   const currentCategory = data.categories.find((category) => category.current)
     ?? data.categories.find((category) => category.id === data.currentCategoryId)
     ?? null;
@@ -252,8 +291,8 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
         <Pressable
           accessibilityLabel="교환 품목 분류 선택"
           accessibilityRole="button"
-          accessibilityState={{ expanded: categoryDropdownOpen, disabled: data.categories.length === 0 || town.status === 'submitting' }}
-          disabled={data.categories.length === 0 || town.status === 'submitting'}
+          accessibilityState={{ expanded: categoryDropdownOpen, disabled: data.categories.length === 0 || busy }}
+          disabled={data.categories.length === 0 || busy}
           onPress={() => setCategoryDropdownOpen(true)}
           style={[styles.categoryDropdownButton, data.categories.length === 0 && styles.disabled]}
         >
@@ -282,11 +321,15 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
                 key={category.id}
                 accessibilityLabel={`${category.label} 분류`}
                 accessibilityRole="menuitem"
-                accessibilityState={{ selected: category.current, disabled: town.status === 'submitting' }}
-                disabled={town.status === 'submitting'}
+                accessibilityState={{ selected: category.current, disabled: busy }}
+                disabled={busy}
                 onPress={() => {
                   setCategoryDropdownOpen(false);
-                  if (!category.current) setCategoryId(category.id);
+                  if (category.id !== (categoryId ?? data.currentCategoryId)) {
+                    setSelectedIds([]);
+                    setActionResponse(null);
+                    setCategoryId(category.id);
+                  }
                 }}
                 style={[styles.categoryDropdownOption, category.current && styles.categoryDropdownOptionSelected]}
               >
@@ -296,12 +339,10 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
           </ScrollView>
         </AppModal>
       </View>
+      {changingCategory && !town.error ? <Text accessibilityLiveRegion="polite" style={styles.muted}>선택한 분류를 불러오는 중...</Text> : null}
+      {town.result ? <TownActionResult result={town.result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}
+      {town.error ? <ErrorState message={town.error} onRetry={town.reload} /> : null}
       <TownItemList
-        footer={<View style={styles.exchangeListFooter}>
-          {data.result ? <TownActionResult result={data.result} /> : null}
-          {town.error ? <Text style={styles.error}>{town.error}</Text> : null}
-          <NavigateButton label="낚시터로 이동" onPress={() => onNavigateMode?.('fishing')} />
-        </View>}
         onSelectionChange={setSelectedIds}
         renderItemFooter={(item) => {
           const materials = materialsByItemId.get(item.id) ?? [];
@@ -313,8 +354,8 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
                 <Pressable
                   accessibilityLabel={`${item.label} 교환 재료`}
                   accessibilityRole="radio"
-                  accessibilityState={{ checked: itemSelected, disabled: !item.selectable || town.status === 'submitting' }}
-                  disabled={!item.selectable || town.status === 'submitting'}
+                  accessibilityState={{ checked: itemSelected, disabled: !item.selectable || busy || changingCategory }}
+                  disabled={!item.selectable || busy || changingCategory}
                   onPress={() => setSelectedIds([item.id])}
                   style={({ pressed }) => [styles.exchangeMaterials, pressed && styles.pressed]}
                 >
@@ -339,7 +380,7 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
           );
         }}
         rows={data.items}
-        selectionDisabled={town.status === 'submitting'}
+        selectionDisabled={busy || changingCategory}
         selectedIds={selectedIds}
         selectionMode="single"
         showSelectionAvailability
@@ -364,10 +405,6 @@ function FishingExchangePanel({ api, resolveCaptcha, onNavigateMode }: Pick<Fish
   );
 }
 
-function NavigateButton({ label, onPress }: { label: string; onPress: () => void }) {
-  return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress} style={styles.secondaryButton}><Text style={styles.buttonText}>{label}</Text></Pressable>;
-}
-
 function SecondaryAction({ action, enabled, label, onPress }: {
   action: FishingAction;
   enabled: boolean;
@@ -378,7 +415,7 @@ function SecondaryAction({ action, enabled, label, onPress }: {
 }
 
 function ErrorState({ message, onRetry }: { message: string | null; onRetry: () => Promise<unknown> }) {
-  return <View style={styles.container}><Text style={styles.error}>{message ?? '낚시 정보를 불러오지 못했습니다.'}</Text><Pressable accessibilityLabel="낚시 정보 다시 불러오기" onPress={() => void onRetry().catch(() => undefined)} style={styles.secondaryButton}><Text style={styles.buttonText}>다시 시도</Text></Pressable></View>;
+  return <View style={styles.container}><Text style={styles.error}>{message ?? '낚시 정보를 불러오지 못했습니다.'}</Text><Pressable accessibilityLabel="낚시 정보 다시 불러오기" accessibilityRole="button" onPress={() => void onRetry().catch(() => undefined)} style={styles.secondaryButton}><Text style={styles.buttonText}>다시 시도</Text></Pressable></View>;
 }
 
 function informational(message: string): TownActionResultResponse {
@@ -428,7 +465,6 @@ const styles = StyleSheet.create({
   container: { gap: theme.spacing.md },
   exchangeScreen: { flex: 1, gap: theme.spacing.sm, minHeight: 0 },
   exchangeList: { flex: 1, minHeight: 0 },
-  exchangeListFooter: { gap: theme.spacing.md, paddingBottom: theme.spacing.sm },
   exchangeItemFooter: { gap: theme.spacing.sm },
   exchangeMaterials: { gap: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch },
   exchangeMaterialsTitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.medium },

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isCaptchaRequiredError } from '../../../domain/captchaGate';
 import type { TownActionResultResponse } from '../../../types/api';
 import { normalizeTownResult } from '../api/townApi';
+import { useTownFacilityRefresh, type TownRefreshScope } from './useTownFacility';
 
 export type TownFeatureStatus = 'idle' | 'loading' | 'awaiting-captcha' | 'ready' | 'submitting' | 'error';
 
@@ -12,6 +13,8 @@ type UseTownFeatureOptions<TData, TRequest> = {
   resolveCaptcha?: () => Promise<void>;
   describeError?: (error: unknown) => string;
   autoLoad?: boolean;
+  refreshScope?: TownRefreshScope;
+  onReloaded?: (data: TData) => void;
   initialData?: () => TData | null;
   projectAction?: (raw: unknown) => { data: TData; result: TownActionResultResponse };
   /** 같은 panel instance가 다른 기능을 표시할 때 이전 요청과 CAPTCHA 재개를 폐기한다. */
@@ -46,6 +49,8 @@ export function useTownFeature<TData, TRequest = never>({
   resolveCaptcha,
   describeError = defaultDescribeError,
   autoLoad = true,
+  refreshScope = 'facility',
+  onReloaded,
   featureKey,
   initialData,
   projectAction,
@@ -73,6 +78,8 @@ export function useTownFeature<TData, TRequest = never>({
   const mutationBusyRef = useRef(false);
   const featureKeyRef = useRef(featureKey);
   const loadRef = useRef(load);
+  const onReloadedRef = useRef(onReloaded);
+  onReloadedRef.current = onReloaded;
   const projectActionRef = useRef(projectAction);
   projectActionRef.current = projectAction;
   const submitActionRef = useRef(submitAction);
@@ -117,6 +124,7 @@ export function useTownFeature<TData, TRequest = never>({
       readVerifiedRef.current = true;
       dataOwnerRef.current = featureGeneration;
       setData(nextData);
+      onReloadedRef.current?.(nextData);
       if (!mutationBusyRef.current) setStatus('ready');
       return nextData;
     }).catch((cause: unknown) => {
@@ -215,9 +223,12 @@ export function useTownFeature<TData, TRequest = never>({
     };
   }, [autoLoad, featureKey, reload]);
 
+  const busy = mutationBusyRef.current || status === 'submitting' || status === 'awaiting-captcha';
+  useTownFacilityRefresh({ reload, loading: status === 'loading', locked: busy }, refreshScope);
+
   return {
     status,
-    canSubmit: status !== 'submitting' && !latestLoadPendingRef.current && readVerifiedRef.current,
+    canSubmit: !busy && !latestLoadPendingRef.current && readVerifiedRef.current,
     data: dataOwnerRef.current === featureGeneration ? data : null,
     result: resultOwnerRef.current === featureGeneration ? result : null,
     error: errorOwnerRef.current === featureGeneration ? error : null,

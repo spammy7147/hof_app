@@ -12,7 +12,7 @@ import { useTownFeature } from '../hooks/useTownFeature';
 type Props = { api: TownApi; resolveCaptcha?: () => Promise<void>; onOpenBattle?: (target: RaidBattleTarget) => void };
 type ScopedResponse = { apiKey: number; data: RaidPubResponse } | null;
 const apiKeys = new WeakMap<object, number>(); let nextApiKey = 1;
-const GLOBAL_ACTIONS = ['REFRESH', 'REWARD', 'WAIT_RESET'] as const satisfies readonly RaidAction[];
+const GLOBAL_ACTIONS = ['REWARD', 'WAIT_RESET'] as const satisfies readonly RaidAction[];
 const RAID_ACTIONS = ['REGISTER', 'LEAVE', 'START', 'RESET'] as const satisfies readonly RaidAction[];
 
 export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
@@ -32,7 +32,7 @@ export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
     if (activeApi.current === api) staged.current = next;
     return next.result ?? info('전투 정보실 상태를 갱신했습니다.');
   }, [api]);
-  const town = useTownFeature<RaidPubResponse, RaidPubActionRequest>({ load, submitAction, resolveCaptcha, featureKey: `raidpub-${apiKey}`, describeError: toUserFacingErrorMessage });
+  const town = useTownFeature<RaidPubResponse, RaidPubActionRequest>({ load, submitAction, resolveCaptcha, featureKey: `raidpub-${apiKey}`, onReloaded: () => setResponseState(null), describeError: toUserFacingErrorMessage });
   const response = responseState?.apiKey === apiKey ? responseState.data : null;
   const data = response ?? town.data;
 
@@ -43,16 +43,16 @@ export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
     setSelectedId((current) => current && data.raids.some((raid) => raid.id === current) ? current : data.raids.find((raid) => raid.joined)?.id ?? data.raids[0]?.id ?? null);
   }, [data]);
 
-  const hasCountdown = Boolean(data && (positive(data.applyWaitSeconds) || data.raids.some((raid) => positive(raid.waitSeconds))));
+  const timers = raidTimers(data);
+  const hasCountdown = timers.some(positive);
   useEffect(() => {
     if (!hasCountdown) return;
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, [hasCountdown, data]);
   const elapsed = Math.max(0, Math.floor((now - loadedAt) / 1_000));
-  const reachedZero = Boolean(data && [data.applyWaitSeconds, ...data.raids.map((raid) => raid.waitSeconds)]
-    .some((seconds) => positive(seconds) && Math.max(0, seconds! - elapsed) === 0));
-  const busy = town.status === 'loading' || town.status === 'submitting';
+  const reachedZero = timers.some((seconds) => positive(seconds) && elapsed >= seconds);
+  const busy = town.status === 'loading' || town.status === 'submitting' || town.status === 'awaiting-captcha';
   useEffect(() => {
     if (!reachedZero || busy || zeroReloaded.current) return;
     zeroReloaded.current = true;
@@ -77,8 +77,12 @@ export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
     : applyWaitRemaining == null ? null : `신청 가능까지 ${formatDuration(applyWaitRemaining)}`;
   const rows = data.raids.map((raid): TownRowResponse => {
     const wait = remaining(raid.waitSeconds);
+    const cooldown = remaining(raid.battleTarget?.cooldownRemainingSeconds ?? null);
+    const reward = rewardWindowLabel(raid, remaining(raid.rewardWaitSeconds ?? null));
     const detail = [raid.difficulty, raid.maxPartySize == null ? null : `${raid.applicants.length}/${raid.maxPartySize}명`, raid.rewardDamage ? `특별 보상 ${raid.rewardDamage}` : null,
-      wait != null ? (wait > 0 ? `${formatDuration(wait)} 후 출발` : '출발 가능') : raid.statusText,
+      raid.status !== 'COMPLETED' && wait != null && wait > 0 ? formatDuration(wait) + ' 후 출발' : raid.statusText,
+      cooldown != null && cooldown > 0 ? '전투 쿨다운 ' + formatDuration(cooldown) : null,
+      reward,
       raid.applicants.length ? `신청자 ${raid.applicants.join(', ')}` : '신청자 없음'].filter(Boolean).join(' · ');
     return { id: raid.id, label: raid.name, accessibilityLabel: `${raid.name}${raid.joined ? ' 내가 참가 중' : ''}${raid.playable && !busy ? ' 선택' : ' 선택 불가'}`, detail, imageUrl: null, price: null, quantity: null, selectable: raid.playable && !busy };
   });
@@ -87,7 +91,7 @@ export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
       if (!canUseGlobalAction(data, action)) return;
     } else {
       const raid = data.raids.find((candidate) => candidate.id === raidId);
-      if (!raid || !canUseRaidAction(raid, action, registerBlockedRef.current, data.applyWait)) return;
+      if (!raid || !canUseRaidAction(raid, action, registerBlockedRef.current)) return;
     }
     const request = { action, raidId };
     const submissionApi = api; staged.current = null;
@@ -113,39 +117,62 @@ export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
 
   return <View style={styles.container}>
     <TownItemList rows={rows} selectionMode="single" selectedIds={selectedId ? [selectedId] : []} onSelectionChange={(ids) => setSelectedId(ids[0] ?? null)}
-      header={<View style={styles.section}><Text style={styles.title}>전투 정보실</Text><Text style={styles.hint}>레이드 모집 상태를 확인하고 기존 RAID 전투 화면으로 연결합니다.</Text>
+      header={<View style={styles.section}><Text style={styles.hint}>레이드 모집 상태를 확인하고 기존 RAID 전투 화면으로 연결합니다.</Text>
         {data.myStatus ? <Text accessibilityLiveRegion="polite" style={styles.status}>{data.myStatus}</Text> : null}
         {applyWaitMessage ? <Text accessibilityLiveRegion="polite" style={styles.wait}>{applyWaitMessage}</Text> : null}
         <View style={styles.actions}>{GLOBAL_ACTIONS.map((action) => <ActionButton key={action} label={ACTION_LABEL[action]} grouped
-          disabled={busy || (action !== 'REFRESH' && !town.canSubmit) || !canUseGlobalAction(data, action)} onPress={action === 'REFRESH' ? refresh : () => perform(action, null)} />)}</View>
+          disabled={busy || !town.canSubmit || !canUseGlobalAction(data, action)} onPress={() => perform(action, null)} />)}</View>
       </View>}
-      footer={<View style={styles.section}>
-        {selected ? <><Text style={styles.selectedTitle}>{selected.name}</Text><View style={styles.actions}>
+      renderSelectedFooter={() => <View style={styles.section}>
+        {selected ? <><View style={styles.actions}>
           {RAID_ACTIONS.map((action) => <ActionButton key={action} label={ACTION_LABEL[action]} grouped
-            disabled={!town.canSubmit || busy || !canUseRaidAction(selected, action, registerBlocked, data.applyWait)}
+            disabled={!town.canSubmit || busy || !canUseRaidAction(selected, action, registerBlocked)}
             onPress={() => perform(action, selected.id)} />)}
-        </View>{battleTarget && onOpenBattle ? <ActionButton label="RAID 전투 화면 열기" disabled={busy} onPress={() => onOpenBattle(battleTarget)} /> : null}</> : null}
-        {data.result ? <TownActionResult result={data.result} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
+        </View>{battleTarget && onOpenBattle ? <ActionButton label="RAID 전투 화면 열기" disabled={busy || positive(battleTarget.cooldownRemainingSeconds)} onPress={() => onOpenBattle(battleTarget)} /> : null}</> : null}
       </View>} emptyMessage="현재 표시할 레이드가 없습니다." />
+    {town.result ?? data.result ? <TownActionResult result={(town.result ?? data.result)!} onRefresh={refresh} /> : null}
+    {town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
   </View>;
 }
 
-function ActionButton({ label, disabled, onPress, grouped = false }: { label: string; disabled: boolean; onPress: () => void; grouped?: boolean }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, grouped && styles.groupedButton, disabled && styles.disabled]}><Text numberOfLines={1} style={[styles.buttonText, grouped && styles.groupedButtonText]}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress, grouped = false }: { label: string; disabled: boolean; onPress: () => void; grouped?: boolean }) { return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, grouped && styles.groupedButton, disabled && styles.disabled]}><Text style={[styles.buttonText, grouped && styles.groupedButtonText]}>{label}</Text></Pressable>; }
 function LoadState({ loading, error, reload }: { loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? '전투 정보실을 불러오는 중...' : error ?? '전투 정보실 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
-function positive(value: number | null): value is number { return value != null && value > 0; }
+function positive(value: number | null | undefined): value is number { return value != null && value > 0; }
 function canUseGlobalAction(data: RaidPubResponse, action: RaidAction) {
   if (!data.globalActions.includes(action)) return false;
-  if (action === 'REWARD') return !data.applyWait && data.raids.some((raid) => raid.status === 'COMPLETED' && !isResetRequired(raid.statusText));
+  if (action === 'REWARD') return data.raids.some(canClaimReward);
   return true;
 }
-function canUseRaidAction(raid: RaidPubRaidResponse, action: RaidAction, registerBlocked: boolean, applyWait: boolean) {
-  if (!raid.actions.includes(action)) return false;
-  if (action === 'REGISTER') return !registerBlocked && !raid.joined && !['IN_BATTLE', 'COMPLETED', 'CLOSED', 'TESTING'].includes(raid.status);
+function canUseRaidAction(raid: RaidPubRaidResponse, action: RaidAction, registerBlocked: boolean) {
+  if (!raid.playable || !raid.actions.includes(action)) return false;
+  if (action === 'REGISTER') return !registerBlocked && !raid.joined && ['RECRUITING', 'WAITING', 'READY'].includes(raid.status);
   if (action === 'LEAVE') return raid.joined;
   if (action === 'START') return raid.joined && raid.status === 'READY';
-  if (action === 'RESET') return raid.joined && raid.status === 'COMPLETED' && (applyWait || isResetRequired(raid.statusText));
+  if (action === 'RESET') return raid.status === 'COMPLETED' && isResetRequired(raid.statusText);
   return false;
 }
+function raidTimers(data: RaidPubResponse | null) {
+  return data ? [data.applyWaitSeconds, ...data.raids.flatMap((raid) => [
+    raid.waitSeconds, raid.rewardWaitSeconds, raid.battleTarget?.cooldownRemainingSeconds,
+  ])] : [];
+}
+
+function canClaimReward(raid: RaidPubRaidResponse): boolean {
+  if (raid.status !== 'COMPLETED' || isResetRequired(raid.statusText)) return false;
+  return raid.rewardWindowStatus === 'AVAILABLE'
+    || raid.rewardWindowStatus === 'CLAIM_WINDOW'
+    || raid.rewardWindowStatus === undefined;
+}
+
+function rewardWindowLabel(raid: RaidPubRaidResponse, remaining: number | null): string | null {
+  if (raid.rewardWindowStatus === 'INCOMPLETE') return '보상 구간 확인 필요';
+  if (raid.rewardWindowStatus === 'CLAIM_WINDOW') {
+    return remaining != null && remaining > 0 ? '보상 확인 종료까지 ' + formatDuration(remaining) : '보상 구간을 다시 확인하고 있습니다.';
+  }
+  if (raid.rewardWindowStatus === 'AVAILABLE') return '보상 확인 가능';
+  return null;
+}
+
 function isResetRequired(statusText: string | null) { return /보상\s*확인\s*종료\s*\(\s*리셋\s*가능\s*\)/.test(statusText ?? ''); }
 function formatDuration(seconds: number) { const safe = Math.max(0, seconds); const hour = Math.floor(safe / 3600); const minute = Math.floor((safe % 3600) / 60); const second = safe % 60; return [hour ? `${hour}시간` : '', minute ? `${minute}분` : '', !hour || (!minute && second) ? `${second}초` : ''].filter(Boolean).join(' '); }
 function info(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
@@ -154,13 +181,11 @@ const ACTION_LABEL: Record<RaidAction, string> = { REGISTER: '등록', LEAVE: '�
 const styles = StyleSheet.create({
   container: { flex: 1, gap: theme.spacing.md },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
   status: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.success, fontWeight: theme.fontWeight.semibold },
   wait: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.warning, fontWeight: theme.fontWeight.semibold, fontVariant: ['tabular-nums'] },
   error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
-  selectedTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
-  actions: { flexDirection: 'row', flexWrap: 'nowrap', gap: theme.spacing.sm, width: '100%' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.control.touchGap, width: '100%' },
   button: { alignItems: 'center', backgroundColor: theme.colors.primaryFill, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: 110, paddingHorizontal: theme.spacing.md },
   groupedButton: { flex: 1, minWidth: 0, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.xs },
   buttonText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.primaryInk, fontWeight: theme.fontWeight.semibold },

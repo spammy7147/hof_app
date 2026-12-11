@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -8,6 +9,7 @@ import type { PantheonActionRequest, PantheonActionResponse, PantheonDetailRespo
 import type { TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownItemList } from '../components/TownItemList';
+import { useTownConfirmation } from '../hooks/useTownFacility';
 import { useTownFeature } from '../hooks/useTownFeature';
 
 type Props = { api: TownApi; resolveCaptcha?: () => Promise<void> };
@@ -28,7 +30,7 @@ export function PantheonPanel({ api, resolveCaptcha }: Props) {
     id: shrine.id,
     label: shrine.name,
     accessibilityLabel: `${shrine.name}${shrine.alias ? ` ${shrine.alias}` : ''}`,
-    detail: [shrine.alias, shrine.color ? `HOF 표시 색상 ${shrine.color}` : null].filter(Boolean).join(' · '),
+    detail: shrine.alias,
     imageUrl: shrine.imageUrl,
     price: null,
     quantity: null,
@@ -36,7 +38,7 @@ export function PantheonPanel({ api, resolveCaptcha }: Props) {
   }));
   return <View style={styles.container}>
     <TownItemList rows={rows} selectionMode="none"
-      header={<View style={styles.section}><Text style={styles.title}>신전 거리</Text><Text style={styles.hint}>신전을 펼쳐 현재 가능한 동작을 확인하세요.</Text></View>}
+      header={<View style={styles.section}><Text style={styles.hint}>신전을 펼쳐 현재 가능한 동작을 확인하세요.</Text></View>}
       renderItemFooter={(row) => {
         const shrine = town.data!.shrines.find((item) => item.id === row.id);
         if (!shrine) return null;
@@ -45,12 +47,13 @@ export function PantheonPanel({ api, resolveCaptcha }: Props) {
           {expanded === shrine.id ? <ShrineDetail key={`${apiKey}:${shrine.id}`} api={api} shrineId={shrine.id} name={shrine.name} resolveCaptcha={resolveCaptcha} onActionState={onActionState} /> : null}
         </View>;
       }}
-      footer={<View style={styles.section}>{town.result ? <TownActionResult result={town.result} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>}
+      footer={<View style={styles.section}>{town.result ? <TownActionResult result={town.result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>}
       emptyMessage="현재 확인할 수 있는 신전이 없습니다." />
   </View>;
 }
 
 function ShrineDetail({ api, shrineId, name, resolveCaptcha, onActionState }: Props & { shrineId: string; name: string; onActionState: (pending: boolean) => void }) {
+  const confirm = useTownConfirmation();
   const path = `/api/town/pantheon/${encodeURIComponent(shrineId)}` as const;
   const load = useCallback(async () => {
     const detail = await api.load<PantheonDetailResponse>(path);
@@ -69,7 +72,7 @@ function ShrineDetail({ api, shrineId, name, resolveCaptcha, onActionState }: Pr
     } finally { actionPending.current = false; onActionState(false); }
   };
   const town = useTownFeature<PantheonDetailResponse, PantheonActionRequest>({
-    load, submitAction, resolveCaptcha, featureKey: path, describeError: toUserFacingErrorMessage,
+    load, submitAction, resolveCaptcha, featureKey: path, refreshScope: 'detail', describeError: toUserFacingErrorMessage,
     projectAction: (raw) => {
       const next = raw as PantheonDetailResponse;
       return { data: next, result: next.result ?? info('신전 상태를 갱신했습니다.') };
@@ -81,12 +84,25 @@ function ShrineDetail({ api, shrineId, name, resolveCaptcha, onActionState }: Pr
   useVisibleRefresh(() => { if (town.status === 'ready') void town.reload().catch(() => undefined); });
   if (town.status === 'awaiting-captcha') return <Text style={styles.hint}>HOF 인증을 기다리는 중...</Text>;
   if (!town.data) return <LoadState loading={town.status === 'loading'} error={town.error} reload={town.reload} label="신전 상세를" />;
+  const details = [
+    ['주신', town.data.deity],
+    ['성향', town.data.alignment],
+    ['권역', town.data.domains?.join(', ')],
+    ['관계', town.data.relation],
+    ['직업', town.data.currentJob],
+  ];
   return <View style={styles.section}>
+    {town.data.imageUrl ? <Image accessibilityLabel={name + ' 이미지'} source={{ uri: town.data.imageUrl }} contentFit="contain" style={styles.shrineImage} /> : <Text style={styles.hint}>이미지 확인 불가</Text>}
+    {details.map(([label, value]) => <Text key={label} style={styles.hint}>{label} · {value || '확인 불가'}</Text>)}
     {town.data.description ? <Text style={styles.hint}>{town.data.description}</Text> : null}
     {town.data.actions.length === 0 ? <Text style={styles.hint}>현재 HOF가 제공하는 동작이 없습니다.</Text> : null}
-    <View style={styles.actions}>{town.data.actions.map((action) => <ActionButton key={action.id} label={actionButtonLabel(action)} accessibilityLabel={`${name} ${actionButtonLabel(action)}`} disabled={town.status !== 'ready' || town.data!.complete === false} onPress={() => void town.submit({ actionId: action.id }).catch(() => undefined)} />)}</View>
+    <View style={styles.actions}>{town.data.actions.map((action) => <ActionButton key={action.id} label={actionButtonLabel(action)} accessibilityLabel={`${name} ${actionButtonLabel(action)}`} disabled={town.status !== 'ready' || town.data!.complete === false} onPress={() => {
+      const execute = () => void town.submit({ actionId: action.id }).catch(() => undefined);
+      if (action.type === 'CHECK_DOCTRINE') execute();
+      else confirm?.({ label: ACTION_LABEL[action.type], detail: name + ' · ' + (summary(action) || action.label), execute });
+    }} />)}</View>
     {town.status === 'loading' ? <Text style={styles.hint}>최신 상세 확인 중...</Text> : null}
-    {town.result ? <TownActionResult result={town.result} /> : null}
+    {town.result ? <TownActionResult result={town.result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}
     {town.data.complete === false ? <ActionButton label="상세 다시 확인" disabled={false} onPress={() => void town.reload().catch(() => undefined)} /> : null}
     {town.error ? <><Text accessibilityRole="alert" style={styles.error}>{town.error}</Text><ActionButton label="상세 다시 확인" disabled={false} onPress={() => void town.reload().catch(() => undefined)} /></> : null}
   </View>;
@@ -109,7 +125,7 @@ const ACTION_LABEL = { CHECK_DOCTRINE: '교리 확인', BUY_PRIEST_ITEM: '사제
 const styles = StyleSheet.create({
   container: { flex: 1, gap: theme.spacing.md },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
+  shrineImage: { height: 80, width: 80, borderRadius: theme.radius.md },
   hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
   error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
   actions: { gap: theme.spacing.sm },

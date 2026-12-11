@@ -226,6 +226,31 @@ export function resolveRecentTownMenus(
   return menus;
 }
 
+const RELATED_TOWN_MENUS: readonly (readonly TownMenuId[])[] = [
+  ['generalShop', 'sundriesShop', 'darkShop', 'sell', 'combine'],
+  ['auction', 'auctionMarket'],
+  ['fishing', 'fishingExchange'],
+  ['colosseumBattle', 'colosseumExchange'],
+  ['adventureAgency', 'talentAgency'],
+  ['homeManagement', 'restRoom'],
+  ['workbase', 'sewingShop', 'createWorkshop', 'refineWorkshop', 'veteranSmithy'],
+  ['cardIdentify', 'cardUpgrade', 'cardChange', 'cardSell', 'soulEcho'],
+];
+
+export function relatedTownMenus(id: TownMenuId): TownMenu[] {
+  const group = RELATED_TOWN_MENUS.find((ids) => ids.includes(id));
+  return group?.flatMap((id) => getTownMenuById(id) ?? []) ?? [];
+}
+
+export function resolveFrequentTownMenus(
+  visits: Partial<Record<TownMenuId, number>>,
+  recentIds: readonly TownMenuId[],
+): TownMenu[] {
+  const ranked = TOWN_MENUS.filter(({ id }) => (visits[id] ?? 0) > 1 && !recentIds.includes(id))
+    .sort((left, right) => (visits[right.id] ?? 0) - (visits[left.id] ?? 0));
+  return ranked.slice(0, MAX_RECENT_TOWN_MENUS);
+}
+
 /** 화면 또는 컨테이너 폭에 따라 마을 그리드 열 수(360px 미만 2열, 이상 3열)를 결정한다. */
 export function getTownMenuGridColumns(width: number): 2 | 3 {
   return Number.isFinite(width) && width > 0 && width < TOWN_GRID_NARROW_BREAKPOINT ? 2 : 3;

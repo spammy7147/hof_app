@@ -8,6 +8,7 @@ import type { QuestSnapshot, RecruitCharacterRequest, RecruitmentResponse, TownA
 import type { TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownItemList } from '../components/TownItemList';
+import { useTownConfirmation } from '../hooks/useTownFacility';
 import { useTownFeature } from '../hooks/useTownFeature';
 
 type Tab = 'ACTIVE' | 'CLAIMABLE' | 'AVAILABLE' | 'WAITING';
@@ -31,7 +32,7 @@ function AdventureAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolveCa
     staged.current = next;
     return information(mutation.action === 'accept' ? '퀘스트 수락 요청 후 목록을 갱신했습니다.' : '퀘스트 완료 요청 후 목록을 갱신했습니다.');
   }, [api]);
-  const town = useTownFeature<QuestSnapshot[], Mutation>({ load, submitAction, resolveCaptcha, featureKey: `agency-manual-${apiKey}` });
+  const town = useTownFeature<QuestSnapshot[], Mutation>({ load, submitAction, resolveCaptcha, featureKey: `agency-manual-${apiKey}`, onReloaded: () => setResponse(null) });
   const data = response ?? town.data ?? [];
   useEffect(() => { staged.current = null; setResponse(null); }, [apiKey]);
 
@@ -49,6 +50,10 @@ function AdventureAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolveCa
   };
 
   if (!town.data && town.status === 'loading') return <Text style={styles.hint}>퀘스트를 불러오는 중...</Text>;
+  if (!town.data && town.error) return <View style={styles.footer}>
+    <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text>
+    <ActionButton label="다시 시도" onPress={() => void town.reload().catch(() => undefined)} disabled={false} />
+  </View>;
   return <View style={styles.container}>
     <SegmentedControl
       containerRole="tablist"
@@ -70,6 +75,7 @@ function AdventureAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolveCa
 type OwnedRecruitmentResponse = { owner: number; value: RecruitmentResponse };
 
 function RecruitmentAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolveCaptcha?: () => Promise<void> }) {
+  const confirm = useTownConfirmation();
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedGenderId, setSelectedGenderId] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -89,6 +95,7 @@ function RecruitmentAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolve
     submitAction,
     resolveCaptcha,
     featureKey: `agency-recruitment-${apiKey}`,
+    onReloaded: () => setResponse(null),
   });
   // api 객체는 로그인 계정에 귀속된다. effect 정리 전 렌더에서도 이전 계정 응답을 노출하지 않는다.
   const data = response?.owner === apiKey ? response.value : town.data;
@@ -133,19 +140,25 @@ function RecruitmentAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolve
       .then((result) => {
         if (staged.current?.owner === apiKey) setResponse(staged.current);
         staged.current = null;
-        setSelectedJobId(null);
-        setSelectedGenderId(null);
-        setName('');
+        if (result.status === 'SUCCESS') {
+          setSelectedJobId(null);
+          setSelectedGenderId(null);
+          setName('');
+        }
         return result;
       })
       .catch(() => undefined);
   };
   const recruit = () => {
     if (!selectedJob || !selectedGender || !canRecruit) return;
-    submit({ jobId: selectedJob.id, name: normalizedName, genderId: selectedGender.id });
+    confirm?.({
+      label: '모집',
+      detail: normalizedName + ' · ' + selectedJob.name + ' · ' + selectedGender.label + ' · $' + selectedJob.price.toLocaleString(),
+      execute: () => submit({ jobId: selectedJob.id, name: normalizedName, genderId: selectedGender.id }),
+    });
   };
 
-  const footer = <View style={styles.footer}>
+  const recruitmentForm = <View style={styles.footer}>
     <Text style={styles.sectionLabel}>새 캐릭터 이름</Text>
     <TextInput
       accessibilityLabel="새 캐릭터 이름"
@@ -180,16 +193,19 @@ function RecruitmentAgencyPanel({ api, resolveCaptcha }: { api: TownApi; resolve
     ><Text style={styles.tabText}>{gender.label}</Text></Pressable>)}</View>
     {!data.recruitmentAvailable ? <Text accessibilityRole="alert" style={styles.error}>HOF 모집 폼을 안전하게 확인하지 못해 모집할 수 없습니다.</Text> : null}
     {full ? <Text accessibilityRole="alert" style={styles.error}>캐릭터 정원이 가득 찼습니다.</Text> : null}
-    {town.result ? <TownActionResult result={town.result} onRefresh={() => { setResponse(null); void town.reload().catch(() => undefined); }} /> : null}
-    {town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
   </View>;
 
   return <View style={styles.container}>
-    <Text style={styles.title}>인재 알선소</Text>
     <Text accessibilityLabel="캐릭터 정원" style={styles.capacity}>현재 {data.currentCharacters ?? '-'} / 최대 {data.capacity ?? '-'}</Text>
+    {town.result ? <TownActionResult result={town.result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}
+    {town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
     <Text style={styles.hint}>직업을 선택하고 이름과 성별을 입력해 수동으로 모집합니다.</Text>
-    <TownItemList rows={rows} selectionMode="single" selectedIds={selectedJobId ? [selectedJobId] : []} onSelectionChange={(ids) => setSelectedJobId(ids[0] ?? null)} emptyMessage="모집 가능한 직업이 없습니다." footer={footer}
-      fixedAction={<ActionButton label="모집하기" disabled={!canRecruit} onPress={recruit} />} />
+    <TownItemList rows={rows} selectionMode="single" selectedIds={selectedJobId ? [selectedJobId] : []} onSelectionChange={(ids) => setSelectedJobId(ids[0] ?? null)} emptyMessage="모집 가능한 직업이 없습니다."
+      renderSelectedFooter={() => <View style={styles.footer}>
+        {recruitmentForm}
+        <ActionButton label="모집하기" disabled={!canRecruit} onPress={recruit} />
+      </View>}
+    />
   </View>;
 }
 
@@ -216,7 +232,6 @@ function ActionButton({ label, visibleLabel = label, disabled, onPress, compact 
 }
 const styles = StyleSheet.create({
   container: { flex: 1, gap: theme.spacing.md },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   capacity: { color: theme.colors.primary, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold, fontVariant: ['tabular-nums'] },
   sectionLabel: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
   tabText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.medium },

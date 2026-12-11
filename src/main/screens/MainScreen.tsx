@@ -515,6 +515,7 @@ function renderActiveTab({
     case "town":
       return (
         <TownTabScrollContainer
+          funds={status?.funds}
           battle={battle}
           townApi={townApi}
           resolveCaptcha={resolveCaptcha}

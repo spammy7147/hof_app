@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SearchInput, useDebouncedSearch } from '../../../components/SearchInput';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { theme } from '../../../styles/theme';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
@@ -12,6 +13,7 @@ import type { TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownCategoryDropdown } from '../components/TownCategoryDropdown';
 import { TownItemList } from '../components/TownItemList';
+import { useTownConfirmation } from '../hooks/useTownFacility';
 import { useTownFeature } from '../hooks/useTownFeature';
 
 type Props = { api: TownApi; mode: ExchangeMode; resolveCaptcha?: () => Promise<void> };
@@ -28,7 +30,8 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
   const apiKey = identifyApi(api);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [query, setQuery] = useState('');
+  const searchField = useDebouncedSearch();
+  const confirm = useTownConfirmation();
   const [quantityText, setQuantityText] = useState('1');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [response, setResponse] = useState<Loaded | null>(null);
@@ -51,7 +54,7 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
     if (activeFeatureKey.current === featureKey) staged.current = { key: featureKey, value: next };
     return next.result ?? informational('시설 정보를 갱신했습니다.');
   }, [api, featureKey, mode]);
-  const town = useTownFeature<Loaded, Mutation>({ load, submitAction, resolveCaptcha, featureKey, describeError: toUserFacingErrorMessage });
+  const town = useTownFeature<Loaded, Mutation>({ load, submitAction, resolveCaptcha, featureKey, onReloaded: () => { setResponse(null); setActionResult(null); setSuppressedResultKey(featureKey); }, describeError: toUserFacingErrorMessage });
   const loaded = town.data?.key === featureKey ? town.data.value : null;
   const scope = `${apiKey}-${mode}`;
   const last = useRef<{ scope: string; value: ExchangeResponse } | null>(null);
@@ -60,7 +63,7 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
 
   useEffect(() => {
     staged.current = null; setCategoryId(null); setSelectedIds([]); setQuantityText('1');
-    setQuery('');
+    searchField.changeQuery('');
     setHistoryOpen(false); setResponse(null); setActionResult(null); setSuppressedResultKey(null);
   }, [apiKey, mode]);
   useEffect(() => {
@@ -76,8 +79,8 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
   }, [data]);
 
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} reload={town.reload} />;
-  const interactionBusy = town.status === 'loading' || town.status === 'submitting';
-  const search = query.trim().toLowerCase();
+  const interactionBusy = town.status === 'loading' || town.status === 'submitting' || town.status === 'awaiting-captcha';
+  const search = searchField.filter.trim().toLowerCase();
   const rows: TownRowResponse[] = [
     ...data.rows.map((row) => toTownRow(`trade:${row.id}`, row, '교환 품목', interactionBusy)),
     ...data.annActions.flatMap((action) => action.rows.map((row) => toTownRow(`ann:${action.type}:${row.id}`, row, action.label, interactionBusy))),
@@ -91,10 +94,7 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
     const id = selectedIds.find((value) => value.startsWith(prefix))?.slice(prefix.length);
     return data.annActions.find((group) => group.type === action)?.rows.find((row) => row.id === id);
   };
-  const selectedAnnRow = data.annActions.map((action) => selectedAnn(action.type)).find(Boolean);
-  const quantityRow = mode === 'ann' ? selectedAnnRow : selectedTrade;
-  const min = quantityRow?.minQuantity ?? 1;
-  const quantityValid = validQuantity(quantityText, quantityRow);
+  const quantityValid = validQuantity(quantityText, selectedTrade);
   const displayedResult = suppressedResultKey === featureKey
     ? actionResult?.key === featureKey ? actionResult.value : null
     : data.result ?? (actionResult?.key === featureKey ? actionResult.value : null);
@@ -109,15 +109,22 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
     staged.current = null; setActionResult(null); setSuppressedResultKey(submissionKey);
     void town.submit(mutation).then((result) => finish(result, submissionKey)).catch(() => undefined);
   };
-  const footer = <View style={styles.section}>
-    {quantityRow ? <QuantityInput value={quantityText} onChange={setQuantityText} valid={quantityValid} min={min} max={quantityRow.maxQuantity} disabled={interactionBusy} /> : null}
-    {data.gradeActions.length ? <View style={styles.section}><Text style={styles.sectionTitle}>등급 즉시 교환</Text>{data.warning ? <Text accessibilityRole="alert" style={styles.warning}>{data.warning}</Text> : null}{data.gradeActions.map((action) => <ActionButton key={action.id} label={action.label} disabled={!town.canSubmit || interactionBusy} onPress={() => submit({ kind: 'grade', request: { gradeActionId: action.id } })} />)}</View> : null}
-    {data.annActions.map((action) => {
+  const quantityControl = selectedTrade ? <QuantityInput value={quantityText} onChange={setQuantityText} valid={quantityValid} min={selectedTrade.minQuantity} max={selectedTrade.maxQuantity} disabled={interactionBusy} /> : null;
+  const commonActions = <View style={styles.section}>
+    {data.gradeActions.length ? <View style={styles.section}><Text style={styles.sectionTitle}>등급 즉시 교환</Text>{data.warning ? <Text accessibilityRole="alert" style={styles.warning}>{data.warning}</Text> : null}{data.gradeActions.map((action) => <ActionButton key={action.id} label={action.label} disabled={!town.canSubmit || interactionBusy} onPress={() => confirm?.({ label: '즉시 교환', detail: action.label + ' · 해당 등급의 유물 1개를 소비합니다.', execute: () => submit({ kind: 'grade', request: { gradeActionId: action.id } }) })} />)}</View> : null}
+  </View>;
+  const annControls = (rowId?: string) => data.annActions.flatMap((action) => {
       const selected = selectedAnn(action.type);
       const requiresTarget = action.rows.some((row) => row.selectable);
       const valid = !requiresTarget || Boolean(selected && validQuantity(quantityText, selected));
-      return <ActionButton key={action.type} label={action.label} disabled={!town.canSubmit || interactionBusy || !valid} onPress={() => submit({ kind: 'ann', request: { action: action.type, candidateId: selected?.id ?? null, quantity: selected ? quantity : 1 } })} />;
-    })}
+      if (requiresTarget && (!selected || rowId !== 'ann:' + action.type + ':' + selected.id)) return [];
+      if (!requiresTarget && rowId) return [];
+      return <View key={action.type} style={styles.section}>
+        {selected ? <QuantityInput value={quantityText} onChange={setQuantityText} valid={valid} min={selected.minQuantity} max={selected.maxQuantity} disabled={interactionBusy} /> : null}
+        <ActionButton label={action.label} disabled={!town.canSubmit || interactionBusy || !valid} onPress={() => submit({ kind: 'ann', request: { action: action.type, candidateId: selected?.id ?? null, quantity: selected ? quantity : 1 } })} />
+      </View>;
+  });
+  const feedback = <View style={styles.section}>
     {data.history.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: historyOpen }} accessibilityLabel={`교환 기록 ${historyOpen ? '접기' : '펼치기'}`} onPress={() => setHistoryOpen((value) => !value)}><Text style={styles.history}>기록 {data.history.length.toLocaleString()}건 {historyOpen ? '접기' : '펼치기'}</Text></Pressable> : null}
     {displayedResult ? <TownActionResult result={displayedResult} onRefresh={interactionBusy ? undefined : () => {
       const refreshKey = featureKey;
@@ -129,14 +136,16 @@ export function ExchangePanel({ api, mode, resolveCaptcha }: Props) {
 
   return <View style={styles.container}>
     <TownItemList rows={rows} selectionMode="grouped-single" selectedIds={selectedIds}
-      fixedAction={mode !== 'ann' ? <ActionButton label={mode === 'legacy' ? '선택 품목 교환' : '교환'} disabled={!town.canSubmit || !selectedTrade || !quantityValid || interactionBusy} onPress={() => { if (selectedTrade) submit({ kind: 'trade', request: { candidateId: selectedTrade.id, categoryCandidateId: data.currentCategoryId, quantity } }); }} /> : null}
+      renderSelectedFooter={(row) => mode === 'ann' ? annControls(row.id) : null}
+      fixedAction={selectedTrade ? <View style={styles.section}>{quantityControl}<ActionButton label={mode === 'legacy' ? '선택 품목 교환' : '교환'} disabled={!town.canSubmit || !selectedTrade || !quantityValid || interactionBusy} onPress={() => { if (selectedTrade) submit({ kind: 'trade', request: { candidateId: selectedTrade.id, categoryCandidateId: data.currentCategoryId, quantity } }); }} /></View> : null}
       selectionDisabled={interactionBusy}
       showSelectionAvailability
       selectionGroup={(row) => row.id.startsWith('ann:') ? row.id.split(':').slice(0, 2).join(':') : row.id.startsWith('trade:') ? 'trade' : 'display'}
       displayOnlyRow={(row) => row.id.startsWith('history:')}
       onSelectionChange={setSelectedIds}
-      header={<View style={styles.section}><Text style={styles.title}>{title(mode)}</Text><Categories data={data} disabled={interactionBusy} onSelect={setCategoryId} /><TextInput accessibilityLabel="교환 품목 검색" autoCapitalize="none" autoCorrect={false} value={query} onChangeText={(value) => { setQuery(value); setSelectedIds([]); }} placeholder="품목명·재료·설명 검색" placeholderTextColor={theme.colors.textMuted} returnKeyType="search" style={styles.input} />{town.status === 'loading' ? <Text accessibilityLiveRegion="polite" style={styles.hint}>선택한 교환 정보를 불러오는 중...</Text> : null}{data.ownedCurrencies.length ? <View accessibilityLabel="보유 교환 재화" style={styles.currencyBox}>{data.ownedCurrencies.map((item) => <Text key={item.label} style={styles.hint}>{item.label}: {item.quantity == null ? '수량 확인 불가' : item.quantity.toLocaleString()}</Text>)}</View> : null}</View>}
-      footer={footer} emptyMessage={search ? '검색 결과가 없습니다.' : '현재 표시할 교환 품목이 없습니다.'} />
+      header={<View style={styles.section}><Categories data={data} disabled={interactionBusy} onSelect={setCategoryId} /><SearchInput accessibilityLabel="교환 품목 검색" value={searchField.query} onChangeText={(value) => { searchField.changeQuery(value); setSelectedIds([]); }} placeholder="품목명·재료·설명 검색" />{commonActions}{annControls()}{town.status === 'loading' ? <Text accessibilityLiveRegion="polite" style={styles.hint}>선택한 교환 정보를 불러오는 중...</Text> : null}{data.ownedCurrencies.length ? <View accessibilityLabel="보유 교환 재화" style={styles.currencyBox}>{data.ownedCurrencies.map((item) => <Text key={item.label} style={styles.hint}>{item.label}: {item.quantity == null ? '수량 확인 불가' : item.quantity.toLocaleString()}</Text>)}</View> : null}</View>}
+      emptyMessage={search ? '검색 결과가 없습니다.' : '현재 표시할 교환 품목이 없습니다.'} />
+    {feedback}
   </View>;
 }
 
@@ -147,7 +156,6 @@ function Categories({ data, disabled, onSelect }: { data: ExchangeResponse; disa
 function QuantityInput({ value, onChange, valid, min, max, disabled }: { value: string; onChange: (value: string) => void; valid: boolean; min: number; max: number | null; disabled: boolean }) { return <View style={styles.section}><Text style={styles.sectionTitle}>수량</Text><TextInput accessibilityLabel="교환 수량" accessibilityState={{ disabled }} editable={!disabled} keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid, disabled && styles.disabled]} />{!valid ? <Text accessibilityRole="alert" style={styles.error}>{min}~{effectiveMax(max).toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>; }
 function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, reload }: { loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? '교환 시설 정보를 불러오는 중...' : error ?? '교환 시설 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
-function title(mode: ExchangeMode) { return ({ emblem: '교환상점', event: '특별 교환상점', legacy: '유물 가게', ann: '앤의 가게' } as const)[mode]; }
 function informational(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 function validQuantity(value: string, row: ExchangeResponse['rows'][number] | undefined) { const quantity = Number(value); return Boolean(row && /^\d+$/.test(value) && Number.isSafeInteger(quantity) && quantity >= row.minQuantity && quantity <= effectiveMax(row.maxQuantity)); }
 function effectiveMax(max: number | null) { return Math.min(max ?? 2_147_483_647, 2_147_483_647); }
@@ -156,7 +164,6 @@ function identifyApi(api: TownApi) { const key = api as object; const known = ap
 const styles = StyleSheet.create({
   container: { flex: 1, gap: theme.spacing.md },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   sectionTitle: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
   hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
   warning: { fontSize: theme.fontSize.body, color: theme.colors.warning, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },

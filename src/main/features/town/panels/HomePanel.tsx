@@ -8,6 +8,7 @@ import type { HomeActionRequest, HomeResponse, RestStatusResponse, TownActionRes
 import type { TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownItemList } from '../components/TownItemList';
+import { useTownConfirmation } from '../hooks/useTownFacility';
 import { useTownFeature } from '../hooks/useTownFeature';
 
 type Mode = 'home' | 'rest';
@@ -17,6 +18,7 @@ type HomeMutation = HomeActionRequest & { itemLabel: string; actionLabel: string
 const HOME_TABS: readonly HomeTab[] = ['ACTIVE', 'CLAIMABLE', 'AVAILABLE', 'WAITING', 'COMPLETED'];
 
 export function HomePanel({ api, mode, resolveCaptcha }: { api: TownApi; mode: Mode; resolveCaptcha?: () => Promise<void> }) {
+  const confirm = useTownConfirmation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [homeTab, setHomeTab] = useState<HomeTab>('ACTIVE');
   const [response, setResponse] = useState<HomeResponse | null>(null);
@@ -29,7 +31,7 @@ export function HomePanel({ api, mode, resolveCaptcha }: { api: TownApi; mode: M
     staged.current = next;
     return next.result ?? information(mode === 'home' ? '자택 퀘스트 상태를 갱신했습니다.' : '휴식처 복구 action을 실행했습니다.');
   }, [api, mode]);
-  const town = useTownFeature<HomeResponse, HomeMutation>({ load, submitAction, resolveCaptcha, featureKey: `home-${apiKey}-${mode}` });
+  const town = useTownFeature<HomeResponse, HomeMutation>({ load, submitAction, resolveCaptcha, featureKey: `home-${apiKey}-${mode}`, onReloaded: () => setResponse(null) });
   const data = response ?? town.data;
   useEffect(() => { staged.current = null; setResponse(null); setSelectedId(null); setHomeTab('ACTIVE'); }, [api, mode]);
   const visibleQuests = mode === 'home' ? data?.quests.filter((quest) => quest.state === homeTab) ?? [] : [];
@@ -55,10 +57,16 @@ export function HomePanel({ api, mode, resolveCaptcha }: { api: TownApi; mode: M
   const finish = (result: TownActionResultResponse) => { if (staged.current) setResponse(staged.current); staged.current = null; setSelectedId(null); return result; };
   const submit = () => {
     if (!mutation) return;
-    void town.submit(mutation).then(finish).catch(() => undefined);
+    const execute = () => void town.submit(mutation).then(finish).catch(() => undefined);
+    if (recovery && recovery.overflowTime > 0) {
+      confirm?.({
+        label: '휴식',
+        detail: '최대 Time을 초과하는 ' + recovery.overflow + '은 회복되지 않습니다. 예상 회복 ' + recovery.expected,
+        execute,
+      });
+    } else execute();
   };
   return <View style={styles.container}>
-    <Text style={styles.title}>{mode === 'home' ? '자택 관리' : '휴식처'}</Text>
     {mode === 'home' ? <Text style={styles.hint}>자택 퀘스트는 수락 → 조건 달성 → 완료 순서로 표시됩니다.</Text> : null}
     {mode === 'home' ? <HomeQuestTabs quests={data.quests} selected={homeTab} onSelect={(tab) => { setHomeTab(tab); setSelectedId(null); }} /> : null}
     <TownItemList rows={rows} selectionMode={mode === 'home' ? 'single' : 'none'} selectedIds={selectedId ? [selectedId] : []} onSelectionChange={mode === 'home' ? (ids) => setSelectedId(ids[0] ?? null) : undefined} emptyMessage={mode === 'home' ? `${homeTabLabel(homeTab)} 자택 퀘스트가 없습니다.` : null}
@@ -67,8 +75,8 @@ export function HomePanel({ api, mode, resolveCaptcha }: { api: TownApi; mode: M
       footer={<View style={styles.footer}>
         {!mutation && mode === 'home' ? <Text style={styles.hint}>수락 또는 완료 가능한 퀘스트를 선택하세요.</Text> : !mutation && !restCompleted ? <Text style={styles.hint}>현재 휴식을 이용할 수 없습니다.</Text> : null}
         {mode === 'rest' && data.restStatus?.facilities.length ? <RestFacilities facilities={data.restStatus.facilities} /> : null}
-        {mode === 'home' && result ? <TownActionResult result={result} onRefresh={() => { setResponse(null); void town.reload().catch(() => undefined); }} /> : null}
-        {mode === 'home' && town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
+        {(mode === 'home' ? result : town.result) && result ? <TownActionResult result={result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}
+        {(mode === 'home' || !data.restStatus) && town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
       </View>} />
   </View>;
 }
@@ -152,7 +160,8 @@ function recoveryPreview(status: RestStatusResponse | null) {
   const total = Math.max(0, status.baseRecovery + status.facilityRecovery);
   const capacity = Math.max(0, status.maxTime - status.currentTime);
   const expected = Math.min(total, capacity);
-  return { expected: `${expected.toLocaleString()} Time`, overflow: `${Math.max(0, total - capacity).toLocaleString()} Time` };
+  const overflowTime = Math.max(0, total - capacity);
+  return { expected: `${expected.toLocaleString()} Time`, overflow: `${overflowTime.toLocaleString()} Time`, overflowTime };
 }
 
 function recoveredTime(messages: string[]): string | null {
@@ -173,7 +182,6 @@ function identifyApi(api: TownApi) { const object = api as object; const known =
 function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 const styles = StyleSheet.create({
   container: { flex: 1, gap: theme.spacing.md },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
   error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
   footer: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md },

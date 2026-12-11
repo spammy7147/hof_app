@@ -13,6 +13,7 @@ import type {
 import type { TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownItemList } from '../components/TownItemList';
+import { useTownConfirmation } from '../hooks/useTownFacility';
 import { useTownFeature } from '../hooks/useTownFeature';
 
 type Props = { api: TownApi; mode: 'stash' | 'orbs'; resolveCaptcha?: () => Promise<void> };
@@ -22,6 +23,7 @@ export function RewardPanel(props: Props) {
 }
 
 function StashPanel({ api, resolveCaptcha }: Props) {
+  const confirm = useTownConfirmation();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [response, setResponse] = useState<StashResponse | null>(null);
   const stagedResponse = useRef<StashResponse | null>(null);
@@ -31,7 +33,7 @@ function StashPanel({ api, resolveCaptcha }: Props) {
     stagedResponse.current = next;
     return next.result ?? information('상자 목록을 갱신했습니다.');
   }, [api]);
-  const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'reward-stash' });
+  const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'reward-stash', onReloaded: () => setResponse(null) });
   const data = response ?? town.data;
   useEffect(() => {
     if (!data) return;
@@ -49,7 +51,7 @@ function StashPanel({ api, resolveCaptcha }: Props) {
   })) ?? [], [data]);
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} reload={town.reload} />;
   const selected = data.boxes.find((box) => box.id === selectedIds[0]);
-  const refresh = async () => { await town.reload(); setResponse(null); };
+  const refresh = town.reload;
   const result = response ? response.result ?? town.result : null;
   return (
     <View style={styles.container}>
@@ -72,10 +74,13 @@ function StashPanel({ api, resolveCaptcha }: Props) {
           {data.actions.map((action) => (
             <ActionButton compact key={action.action} label={action.label} disabled={!selected || !town.canSubmit} onPress={() => {
               if (!selected) return;
-              void town.submit({ boxCandidateId: selected.id, action: action.action }).then(() => {
+              const execute = () => void town.submit({ boxCandidateId: selected.id, action: action.action }).then(() => {
                 if (stagedResponse.current) setResponse(stagedResponse.current);
                 stagedResponse.current = null;
               }).catch(() => undefined);
+              if (action.action === 'ALL' || action.action === 'THOUSAND') {
+                confirm?.({ label: action.label, detail: selected.label + ' · ' + action.label, execute });
+              } else execute();
             }} />
           ))}
         </View>
@@ -94,7 +99,7 @@ function OrbPanel({ api, resolveCaptcha }: Props) {
     stagedResponse.current = next;
     return next.result ?? information('오브 교환 결과를 갱신했습니다.');
   }, [api]);
-  const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'reward-orbs' });
+  const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'reward-orbs', onReloaded: () => setResponse(null) });
   const data = response ?? town.data;
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} reload={town.reload} />;
   const rows: TownRowResponse[] = data.rewards.map((reward) => ({
@@ -108,7 +113,7 @@ function OrbPanel({ api, resolveCaptcha }: Props) {
     price: null,
     quantity: null,
   }));
-  const refresh = async () => { await town.reload(); setResponse(null); };
+  const refresh = town.reload;
   return (
     <View style={styles.container}>
       <View style={styles.list}>
