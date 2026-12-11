@@ -36,10 +36,11 @@ export function BottomTabBar({ activeTabId, onChangeTab }: BottomTabBarProps) {
               onPress={() => onChangeTab(tab.id)}
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
+              <View style={[styles.activeIndicator, active && styles.activeIndicatorVisible]} />
               <Icon
-                color={active ? theme.colors.accentAmber : theme.colors.textMuted}
-                size={21}
-                strokeWidth={active ? 2.6 : 2}
+                color={active ? theme.colors.primary : theme.colors.textMuted}
+                size={20}
+                strokeWidth={active ? 2.2 : 1.75}
               />
               <Text style={[styles.label, active && styles.activeLabel]}>{tab.label}</Text>
             </Pressable>
@@ -53,7 +54,7 @@ export function BottomTabBar({ activeTabId, onChangeTab }: BottomTabBarProps) {
 const styles = StyleSheet.create({
   container: {
     borderTopWidth: 1,
-    borderTopColor: theme.colors.accentAmberDark,
+    borderTopColor: theme.colors.borderSubtle,
     backgroundColor: theme.colors.header,
     paddingBottom: 0,
     paddingTop: 0,
@@ -64,22 +65,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
   },
   tab: {
+    position: 'relative',
     width: '20%',
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 0,
-    minWidth: theme.control.touch,
+    gap: theme.spacing.xs,
+    paddingVertical: theme.spacing.sm,
+  },
+  activeIndicator: {
+    position: 'absolute',
+    top: 0,
+    width: 24,
+    height: 2,
+    borderRadius: theme.radius.pill,
+    backgroundColor: 'transparent',
+  },
+  activeIndicatorVisible: {
+    backgroundColor: theme.colors.primary,
   },
   pressed: {
-    opacity: 0.75,
+    backgroundColor: theme.colors.surfacePressed,
   },
   label: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
   },
   activeLabel: {
-    color: theme.colors.accentAmber,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
   },
 });

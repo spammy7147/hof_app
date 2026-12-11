@@ -1,0 +1,103 @@
+import type { Ref } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+
+import { theme } from '../styles/theme';
+
+export type SegmentedControlOption<T extends string> = {
+  value: T;
+  label: string;
+  accessibilityLabel?: string;
+  ref?: Ref<View>;
+};
+
+export type SegmentedControlProps<T extends string> = {
+  options: ReadonlyArray<SegmentedControlOption<T>>;
+  value: T;
+  onChange: (value: T) => void;
+  containerRole?: 'tablist';
+  itemRole?: 'tab' | 'button';
+  style?: StyleProp<ViewStyle>;
+};
+
+/**
+ * 옵시디언 트랙과 길드 골드 소프트 활성 인디케이터를 제공하는 공용 세그먼트 탭 바이다.
+ */
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  containerRole,
+  itemRole = 'button',
+  style,
+}: SegmentedControlProps<T>) {
+  return (
+    <View accessibilityRole={containerRole} style={[styles.track, style]}>
+      {options.map((option) => {
+        const active = option.value === value;
+
+        return (
+          <Pressable
+            accessibilityLabel={option.accessibilityLabel}
+            accessibilityRole={itemRole}
+            accessibilityState={{ selected: active }}
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            ref={option.ref}
+            style={({ pressed }) => [
+              styles.item,
+              active && styles.activeItem,
+              pressed && (active ? styles.activeItemPressed : styles.inactiveItemPressed),
+            ]}
+          >
+            <Text numberOfLines={1} style={[styles.label, active && styles.activeLabel]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  track: {
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    backgroundColor: theme.colors.header,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    padding: theme.spacing.xs,
+  },
+  item: {
+    flex: 1,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    paddingHorizontal: theme.spacing.sm,
+  },
+  activeItem: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+  },
+  inactiveItemPressed: {
+    backgroundColor: theme.colors.surfacePressed,
+  },
+  activeItemPressed: {
+    opacity: 0.85,
+  },
+  label: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  activeLabel: {
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+  },
+});

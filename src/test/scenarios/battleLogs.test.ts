@@ -69,7 +69,7 @@ it('새로고침 직후 같은 커서로 이어 볼 때에도 새 조회의 응�
 
   await ui.act(async () => { oldNextPage.resolve(page([log(2, '새로고침 전의 추가 기록')], null)); });
   assert.equal(ui.screen.queryByText('새로고침 전의 추가 기록'), null);
-  assert.equal(ui.screen.queryByRole('button', { name: '더 보기' }), null);
+  assert.ok(ui.screen.getByRole('button', { name: '더 보기', busy: true, disabled: true }));
 
   newNextPage.resolve(page([log(1, '새로고침 후의 추가 기록')], null));
   assert.ok(await ui.screen.findByText('새로고침 후의 추가 기록'));

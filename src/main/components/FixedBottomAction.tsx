@@ -76,9 +76,9 @@ const styles = StyleSheet.create({
   host: { flex: 1, minHeight: 0 },
   content: { flex: 1, minHeight: 0 },
   actionBar: {
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    backgroundColor: theme.colors.background,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.header,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
   },

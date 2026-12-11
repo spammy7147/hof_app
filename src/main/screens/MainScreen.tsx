@@ -1,3 +1,4 @@
+import { AlertTriangle, Info } from "lucide-react-native";
 import { CharacterSyncControl, type CharacterSyncControls } from "../features/characters/CharacterSyncScreen";
 import {
   useCallback,
@@ -14,6 +15,10 @@ import { CharacterDetail } from "../components/CharacterDetail";
 import { CharacterList } from "../components/CharacterList";
 import { PartyPresetList } from "../components/PartyPresetList";
 import { PrimaryButton } from "../components/PrimaryButton";
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from "../components/SegmentedControl";
 import {
   DEFAULT_MAIN_TAB_ID,
   MainRouteId,
@@ -42,6 +47,11 @@ type MainSession = {
 };
 
 type CharacterSubTabId = "characters" | "presets";
+
+const CHARACTER_SUB_TAB_OPTIONS: ReadonlyArray<SegmentedControlOption<CharacterSubTabId>> = [
+  { value: "characters", label: "캐릭터창" },
+  { value: "presets", label: "프리셋" },
+];
 
 type MainScreenProps = CharacterSyncControls & {
   session: MainSession | null;
@@ -186,8 +196,12 @@ export function MainScreen({
               accessibilityRole={passMaintenance.manualAvailable ? "button" : "alert"}
               disabled={!passMaintenance.manualAvailable}
               onPress={passMaintenance.manualAvailable ? onOpenCaptcha : undefined}
-              style={styles.passWarning}
+              style={({ pressed }) => [
+                styles.passWarning,
+                pressed && passMaintenance.manualAvailable && styles.passWarningPressed,
+              ]}
             >
+              <AlertTriangle color={theme.colors.warning} size={16} strokeWidth={2} />
               <Text style={styles.passWarningText}>{passMaintenance.warning}</Text>
               {passMaintenance.manualAvailable ? <Text style={styles.passWarningAction}>직접 인증</Text> : null}
             </Pressable>
@@ -206,7 +220,7 @@ export function MainScreen({
       <View aria-live="polite">
         {manualActionPending ? (
           <View accessible role="progressbar" aria-label="요청 처리 중" style={styles.manualActionStatus}>
-            <ActivityIndicator aria-hidden color={theme.colors.accentGreen} size="small" />
+            <ActivityIndicator aria-hidden color={theme.colors.primary} size="small" />
             <Text style={styles.manualActionText}>요청 처리 중</Text>
           </View>
         ) : null}
@@ -356,18 +370,12 @@ function renderActiveTab({
                     />
                   </View>
                 </View>
-                <View style={styles.characterSubTabs}>
-                  <CharacterSubTabButton
-                    active={characterSubTabId === "characters"}
-                    label="캐릭터창"
-                    onPress={() => setCharacterSubTabId("characters")}
-                  />
-                  <CharacterSubTabButton
-                    active={characterSubTabId === "presets"}
-                    label="프리셋"
-                    onPress={() => setCharacterSubTabId("presets")}
-                  />
-                </View>
+                <SegmentedControl
+                  itemRole="button"
+                  onChange={setCharacterSubTabId}
+                  options={CHARACTER_SUB_TAB_OPTIONS}
+                  value={characterSubTabId}
+                />
                 {characterSubTabId === "characters" ? (
                   <CharacterList
                     characterHub={characterHub}
@@ -425,41 +433,6 @@ function renderActiveTab({
 }
 
 /**
- * 캐릭터 탭 내부의 캐릭터창/프리셋 하위 탭 버튼이다.
- */
-function CharacterSubTabButton({
-  active,
-  label,
-  onPress,
-}: {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.characterSubTabButton,
-        active && styles.activeCharacterSubTabButton,
-        pressed && styles.characterSubTabButtonPressed,
-      ]}
-    >
-      <Text
-        style={[
-          styles.characterSubTabText,
-          active && styles.activeCharacterSubTabText,
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-/**
  * 로그인 상태 경고와 전역 안내 메시지를 화면 상단에 표시한다.
  *
  * 메시지가 없고 로그인도 정상이라면 null을 반환해서 빈 영역을 만들지 않는다.
@@ -475,7 +448,12 @@ function renderSystemMessage(
 
   return (
     <View style={styles.systemMessages}>
-      {shouldShowNotice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {shouldShowNotice ? (
+        <View style={styles.noticeBanner}>
+          <Info color={theme.colors.warning} size={16} strokeWidth={2} />
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
 
       {shouldShowAuthPanel ? (
         <View style={styles.authPanel}>
@@ -509,7 +487,7 @@ const styles = StyleSheet.create({
   manualActionStatus: {
     alignItems: "center",
     backgroundColor: theme.colors.header,
-    borderTopColor: theme.colors.border,
+    borderTopColor: theme.colors.borderSubtle,
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: theme.spacing.md,
@@ -521,6 +499,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   tabPanel: {
     flex: 1,
@@ -538,20 +517,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.lg,
   },
-  notice: {
-    color: theme.colors.text,
-    borderLeftWidth: 3,
-    borderLeftColor: theme.colors.accentAmber,
-    backgroundColor: theme.colors.surface,
+  noticeBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
     padding: theme.spacing.md,
+  },
+  noticeText: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
   passWarning: {
     alignItems: "center",
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.accentAmber,
-    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
     flexDirection: "row",
     gap: theme.spacing.sm,
@@ -562,23 +550,28 @@ const styles = StyleSheet.create({
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
   },
+  passWarningPressed: {
+    opacity: 0.85,
+  },
   passWarningText: {
     color: theme.colors.text,
     flex: 1,
+    minWidth: 0,
     fontSize: theme.fontSize.body,
-    fontWeight: "700",
-    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    lineHeight: theme.lineHeight.body,
   },
   passWarningAction: {
-    color: theme.colors.accentAmber,
+    color: theme.colors.warning,
     fontSize: theme.fontSize.body,
-    fontWeight: "900",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   authPanel: {
     gap: theme.spacing.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.md,
   },
@@ -586,6 +579,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
   sectionHeader: {
     minHeight: 32,
@@ -604,48 +598,14 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.title,
-    fontWeight: "900",
+    fontWeight: theme.fontWeight.bold,
     lineHeight: theme.lineHeight.title,
   },
   sectionMeta: {
-    color: theme.colors.accentGreen,
-    fontSize: theme.fontSize.body,
-    fontWeight: "900",
-  },
-  characterSubTabs: {
-    flexDirection: "row",
-    gap: theme.spacing.xs,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.header,
-    padding: theme.spacing.xs,
-  },
-  characterSubTabButton: {
-    minHeight: theme.control.touch,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.sm,
-    minWidth: theme.control.touch,
-  },
-  activeCharacterSubTabButton: {
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    backgroundColor: theme.colors.surfaceAlt,
-  },
-  characterSubTabButtonPressed: {
-    opacity: 0.82,
-  },
-  characterSubTabText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-    fontWeight: "900",
-  },
-  activeCharacterSubTabText: {
-    color: theme.colors.accentAmber,
-  },
-  settingsPanel: {
-    gap: theme.spacing.lg,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
   },
 });
