@@ -9,6 +9,9 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import type { BackendApiClient } from '../../services/backendApi';
 import type { AndroidReleaseResponse } from '../../types/api';
 import { theme } from '../../styles/theme';
+import { formatReleaseVersionName, parseAndroidVersionCode } from './androidReleaseVersion';
+
+export { formatReleaseVersionName, parseAndroidVersionCode };
 
 type UpdateApi = Pick<BackendApiClient, 'fetchLatestAndroidRelease'>;
 
@@ -209,22 +212,6 @@ function UpdateScreen({
       <StatusBar style="light" />
     </ScrollView>
   );
-}
-
-export function parseAndroidVersionCode(nativeBuildVersion: string | null): number {
-  if (nativeBuildVersion == null || !/^\d+$/.test(nativeBuildVersion)) {
-    throw new Error('Android versionCode is unavailable.');
-  }
-  const versionCode = Number(nativeBuildVersion);
-  if (!Number.isSafeInteger(versionCode) || versionCode < 1) {
-    throw new Error('Android versionCode is invalid.');
-  }
-  return versionCode;
-}
-
-export function formatReleaseVersionName(versionName: string): string {
-  const legacy = /^(\d+)\.(\d+)\.0\+(\d+)$/.exec(versionName.trim());
-  return legacy ? `${legacy[1]}.${legacy[2]}.${legacy[3]}` : versionName;
 }
 
 const APK_MEDIA_TYPE = 'application/vnd.android.package-archive';
