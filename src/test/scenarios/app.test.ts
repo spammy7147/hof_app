@@ -937,6 +937,59 @@ it('Android 필수 APK 다운로드가 HTTP 오류로 실패하면 부분 캐시
   assert.equal(exit.mock.callCount(), 0);
 });
 
+it('마을 전체 뷰는 카테고리별 그룹과 최근 방문을 표시하고 좁은 폭 칩 스크롤 단서와 필터를 제공한다', async (t) => {
+  serveScenarioBackend(t, {
+    reads: {
+      '/api/town/shops/general': { kind: 'general', title: '일반상점', funds: 1000, categories: [], items: [] },
+      '/api/town/shops/sundries': { kind: 'sundries', title: '잡화점', funds: 1000, categories: [], items: [] },
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  assert.ok(ui.screen.getByRole('header', { name: '생활' }));
+  assert.ok(ui.screen.getByRole('header', { name: '시장' }));
+  assert.ok(ui.screen.getByRole('header', { name: '대장간' }));
+  assert.ok(ui.screen.getByRole('header', { name: '특수 시설' }));
+  assert.equal(ui.screen.queryByRole('header', { name: '최근 방문' }), null);
+
+  const chipScroller = ui.screen.getByLabelText('마을 메뉴 분류');
+  await ui.act(async () => {
+    ui.fireEvent(chipScroller, 'layout', { nativeEvent: { layout: { width: 308, height: 44, x: 0, y: 0 } } });
+    ui.fireEvent(chipScroller, 'contentSizeChange', 680, 44);
+  });
+  assert.ok(ui.screen.getByRole('button', { name: '다음 마을 분류 보기' }));
+
+  await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: '마을 메뉴 목록으로' }));
+  assert.ok(ui.screen.getByRole('header', { name: '최근 방문' }));
+  assert.ok(ui.screen.getByRole('button', { name: '최근 방문 일반상점 열기' }));
+
+  await user.press(ui.screen.getByRole('button', { name: '잡화점 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: '마을 메뉴 목록으로' }));
+  assert.ok(ui.screen.getByRole('button', { name: '최근 방문 잡화점 열기' }));
+  assert.ok(ui.screen.getByRole('button', { name: '최근 방문 일반상점 열기' }));
+
+  await user.press(ui.screen.getByRole('tab', { name: '대장간 분류' }));
+  assert.equal(ui.screen.queryByRole('header', { name: '최근 방문' }), null);
+  assert.equal(ui.screen.queryByRole('header', { name: '생활' }), null);
+  assert.ok(ui.screen.getByRole('button', { name: '제련공방 열기' }));
+
+  await user.press(ui.screen.getByRole('tab', { name: '전체 분류' }));
+  assert.ok(ui.screen.getByRole('header', { name: '최근 방문' }));
+
+  await user.type(ui.screen.getByLabelText('마을 메뉴 검색'), '재봉');
+  assert.equal(ui.screen.queryByRole('header', { name: '최근 방문' }), null);
+  assert.ok(ui.screen.getByRole('button', { name: '클라리스의 재봉실 열기' }));
+  assert.ok(ui.screen.getByRole('button', { name: '작업장-재봉틀 열기' }));
+
+  await user.press(ui.screen.getByRole('button', { name: '검색어 지우기' }));
+  assert.ok(ui.screen.getByRole('header', { name: '최근 방문' }));
+  assert.ok(ui.screen.getByRole('header', { name: '상점가' }));
+});
+
 function serveRequiredUpdate(t: TestContext, options: ScenarioBackendOptions = {}) {
   const previousEnv = process.env.NODE_ENV;
   t.after(() => {

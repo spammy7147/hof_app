@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { UnifiedAutomationReorderQueue } from '../../main/domain/unifiedAutomationReorder';
+import {
+  UnifiedAutomationReorderQueue,
+  formatAutomationReorderAnnouncement,
+  moveAutomationEntryByOffset,
+} from '../../main/domain/unifiedAutomationReorder';
 
 describe('통합 자동화 우선순위 저장 큐', () => {
   it('저장 요청을 한 번에 하나만 보내고 대기 중에는 마지막 순서만 보존한다', async () => {
@@ -120,6 +124,49 @@ describe('통합 자동화 우선순위 저장 큐', () => {
     secondRequest.resolve([1, 2]);
     await idle;
     assert.equal(idleResolved, true);
+  });
+
+  it('항목을 위/아래 한 칸씩 이동하고 첫·마지막 경계에서는 null을 반환하며 원본 배열을 변경하지 않는다', () => {
+    const entries = [
+      { id: 10, name: '낚시' },
+      { id: 20, name: '전투맵' },
+      { id: 30, name: '레이드' },
+    ];
+
+    assert.equal(moveAutomationEntryByOffset(entries, 0, -1), null);
+    assert.equal(moveAutomationEntryByOffset(entries, 2, 1), null);
+    assert.equal(moveAutomationEntryByOffset(entries, -1, 1), null);
+    assert.equal(moveAutomationEntryByOffset(entries, 3, -1), null);
+    assert.equal(moveAutomationEntryByOffset([], 0, 1), null);
+    assert.equal(moveAutomationEntryByOffset([{ id: 10 }], 0, -1), null);
+    assert.equal(moveAutomationEntryByOffset([{ id: 10 }], 0, 1), null);
+
+    const movedUp = moveAutomationEntryByOffset(entries, 1, -1);
+    assert.deepEqual(movedUp, {
+      entries: [entries[1], entries[0], entries[2]],
+      fromIndex: 1,
+      toIndex: 0,
+    });
+    assert.deepEqual(entries.map(({ id }) => id), [10, 20, 30]);
+
+    const movedDown = moveAutomationEntryByOffset(entries, 1, 1);
+    assert.deepEqual(movedDown, {
+      entries: [entries[0], entries[2], entries[1]],
+      fromIndex: 1,
+      toIndex: 2,
+    });
+    assert.deepEqual(entries.map(({ id }) => id), [10, 20, 30]);
+  });
+
+  it('이동한 자동화 항목의 새 순번을 접근성 안내 문구로 포맷한다', () => {
+    assert.equal(
+      formatAutomationReorderAnnouncement('전투맵', 0, 3),
+      '전투맵 항목을 3개 중 1번째로 이동했습니다.',
+    );
+    assert.equal(
+      formatAutomationReorderAnnouncement('레이드', 2, 3),
+      '레이드 항목을 3개 중 3번째로 이동했습니다.',
+    );
   });
 });
 

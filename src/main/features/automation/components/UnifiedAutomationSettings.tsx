@@ -1,8 +1,8 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useCallback, useEffect, useRef, useState, type ElementRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppAlert as Alert } from '../../../platform/AppAlert';
-import { ChevronDown, ChevronRight, Fish, GripVertical, House, Map, Plus, ScrollText, Shield, Swords, Trash2, Users } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Fish, GripVertical, House, Map, Plus, ScrollText, Shield, Swords, Trash2, Users } from 'lucide-react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -17,6 +17,10 @@ import {
   automationEntryDisplayName,
   hasAllAutomationTypes,
 } from '../../../domain/typedAutomation';
+import {
+  formatAutomationReorderAnnouncement,
+  moveAutomationEntryByOffset,
+} from '../../../domain/unifiedAutomationReorder';
 import { theme } from '../../../styles/theme';
 import type { AutomationType, TypedAutomationEntryResponse } from '../../../types/api';
 import { AutomationAddSheet } from './AutomationAddSheet';
@@ -53,6 +57,7 @@ export function UnifiedAutomationSettings({
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [listWidth, setListWidth] = useState(0);
+  const [reorderAnnouncement, setReorderAnnouncement] = useState('');
   const mountedRef = useRef(false);
   const addTriggerRef = useRef<ElementRef<typeof Pressable>>(null);
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
@@ -95,6 +100,10 @@ export function UnifiedAutomationSettings({
     closeOpenSwipeable();
   }, [closeOpenSwipeable, entryIds]);
 
+  useEffect(() => {
+    if (entries.length === 0) setReorderAnnouncement('');
+  }, [entries.length]);
+
   const addEntry = useCallback(async (type: AutomationType) => {
     const addGeneration = addGenerationRef.current;
     const added = await onAdd(type);
@@ -134,6 +143,7 @@ export function UnifiedAutomationSettings({
       entries={entries}
       reorderBusy={reordering}
       saving={savingEntryIds.includes(params.item.id)}
+      onAnnounceReorder={setReorderAnnouncement}
       onDeleteRequest={confirmDelete}
       onDetail={onDetail}
       onReorder={onReorder}
@@ -159,7 +169,15 @@ export function UnifiedAutomationSettings({
           <Text accessibilityRole="header" style={styles.sectionTitle}>{draftMode ? '자동화 항목' : '판단 순서'}</Text>
           <Text style={styles.helper}>{entries.length}개 · {entries.filter(entry => entry.enabled).length}개 켜짐</Text>
         </View>
-        <Text style={styles.helper}>위에서부터 판단 · 왼쪽을 길게 눌러 순서 변경</Text>
+        <Text style={styles.helper}>위에서부터 판단 · 길게 끌어 놓거나 위·아래 버튼으로 순서 변경</Text>
+      </View>
+
+      <View
+        accessibilityLiveRegion="polite"
+        aria-live="polite"
+        style={reorderAnnouncement ? styles.announcementRow : styles.emptyLiveRegion}
+      >
+        {reorderAnnouncement ? <Text style={styles.announcementText}>{reorderAnnouncement}</Text> : null}
       </View>
 
       {entries.length === 0 ? (
@@ -180,7 +198,19 @@ export function UnifiedAutomationSettings({
           keyExtractor={(entry) => String(entry.id)}
           onLayout={(event) => setListWidth(event.nativeEvent.layout.width)}
           onDragEnd={({ data, from, to }) => {
-            if (from !== to) onReorder(data);
+            if (from !== to) {
+              const movedEntry = data[to];
+              if (movedEntry) {
+                setReorderAnnouncement(
+                  formatAutomationReorderAnnouncement(
+                    automationEntryDisplayName(movedEntry, data),
+                    to,
+                    data.length,
+                  ),
+                );
+              }
+              onReorder(data);
+            }
           }}
           renderItem={renderItem}
           scrollEnabled={false}
@@ -243,6 +273,7 @@ type AutomationEntryRowProps = RenderItemParams<TypedAutomationEntryResponse> & 
   entries: readonly TypedAutomationEntryResponse[];
   reorderBusy: boolean;
   saving: boolean;
+  onAnnounceReorder: (message: string) => void;
   onDeleteRequest: (entry: TypedAutomationEntryResponse) => void;
   onDetail: (entry: TypedAutomationEntryResponse) => void;
   onReorder: (entries: TypedAutomationEntryResponse[]) => void;
@@ -259,6 +290,7 @@ function AutomationEntryRow({
   entries,
   reorderBusy,
   saving,
+  onAnnounceReorder,
   onDeleteRequest,
   onDetail,
   onReorder,
@@ -273,16 +305,17 @@ function AutomationEntryRow({
   const canMoveUp = index > 0;
   const canMoveDown = index >= 0 && index < entries.length - 1;
   const reorderDisabled = saving || reorderBusy;
+  const moveUpDisabled = reorderDisabled || !canMoveUp;
+  const moveDownDisabled = reorderDisabled || !canMoveDown;
 
   function moveEntry(offset: -1 | 1) {
     if (reorderDisabled) return;
     const currentIndex = getIndex() ?? -1;
-    const targetIndex = currentIndex + offset;
-    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= entries.length) return;
-    const reordered = [...entries];
-    const [moved] = reordered.splice(currentIndex, 1);
-    reordered.splice(targetIndex, 0, moved);
-    onReorder(reordered);
+    const moved = moveAutomationEntryByOffset(entries, currentIndex, offset);
+    if (!moved) return;
+    swipeableRef.current?.close();
+    onAnnounceReorder(formatAutomationReorderAnnouncement(displayName, moved.toIndex, entries.length));
+    onReorder(moved.entries);
   }
 
   return (
@@ -332,52 +365,99 @@ function AutomationEntryRow({
           {draftMode && index >= 0 ? <Text style={styles.orderNumber}>{index + 1}</Text> : null}
           <GripVertical color={theme.colors.textMuted} size={draftMode ? 14 : 20} />
         </Pressable>
-        <Pressable
-          accessibilityActions={[{ name: 'delete', label: '삭제' }]}
-          accessibilityHint="선택한 자동화의 세부 설정 화면을 엽니다"
-          accessibilityLabel={`${displayName} 상세 설정`}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: saving || isActive }}
-          disabled={saving || isActive}
-          onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-            if (actionName === 'delete' && !saving && !isActive) onDeleteRequest(item);
-          }}
-          onPress={() => {
-            swipeableRef.current?.close();
-            onDetail(item);
-          }}
-          style={({ pressed }) => [
-            styles.detailButton,
-            pressed && !saving && !isActive && styles.pressed,
-          ]}
-        >
-          <View style={styles.typeIcon}><AutomationTypeIcon type={item.type} /></View>
-          <View style={styles.rowCopy}>
-            <View style={styles.rowTitleLine}>
-              <Text numberOfLines={1} style={styles.rowTitle}>{displayName}</Text>
-              {!draftMode || warning ? <Text style={[styles.statusChip, (warning || !item.ready) && styles.warningChip]}>
-                {warning ? '경고' : item.ready ? '준비됨' : '확인 필요'}
-              </Text> : null}
-            </View>
-            <Text numberOfLines={1} style={styles.rowMeta}>{summary}</Text>
-            {warning ? (
-              <Text
-                accessibilityLabel={`경고: ${warning}`}
-                numberOfLines={1}
-                style={styles.warningText}
-              >
-                {warning}
-              </Text>
-            ) : null}
+        <View style={styles.rowBody}>
+          <View style={styles.rowMain}>
+            <Pressable
+              accessibilityActions={[{ name: 'delete', label: '삭제' }]}
+              accessibilityHint="선택한 자동화의 세부 설정 화면을 엽니다"
+              accessibilityLabel={`${displayName} 상세 설정`}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: saving || isActive }}
+              disabled={saving || isActive}
+              onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                if (actionName === 'delete' && !saving && !isActive) onDeleteRequest(item);
+              }}
+              onPress={() => {
+                swipeableRef.current?.close();
+                onDetail(item);
+              }}
+              style={({ pressed }) => [
+                styles.detailButton,
+                pressed && !saving && !isActive && styles.pressed,
+              ]}
+            >
+              <View style={styles.typeIcon}><AutomationTypeIcon type={item.type} /></View>
+              <View style={styles.rowCopy}>
+                <View style={styles.rowTitleLine}>
+                  <Text numberOfLines={1} style={styles.rowTitle}>{displayName}</Text>
+                  {!draftMode || warning ? <Text style={[styles.statusChip, (warning || !item.ready) && styles.warningChip]}>
+                    {warning ? '경고' : item.ready ? '준비됨' : '확인 필요'}
+                  </Text> : null}
+                </View>
+                <Text numberOfLines={1} style={styles.rowMeta}>{summary}</Text>
+                {warning ? (
+                  <Text
+                    accessibilityLabel={`경고: ${warning}`}
+                    numberOfLines={1}
+                    style={styles.warningText}
+                  >
+                    {warning}
+                  </Text>
+                ) : null}
+              </View>
+              <ChevronRight color={theme.colors.textMuted} size={14} />
+            </Pressable>
+            <Switch
+              accessibilityLabel={`${displayName} ${item.enabled ? '끄기' : '켜기'}`}
+              disabled={saving}
+              onValueChange={() => onToggle(item)}
+              value={item.enabled}
+            />
           </View>
-          <ChevronRight color={theme.colors.textMuted} size={14} />
-        </Pressable>
-        <Switch
-          accessibilityLabel={`${displayName} ${item.enabled ? '끄기' : '켜기'}`}
-          disabled={saving}
-          onValueChange={() => onToggle(item)}
-          value={item.enabled}
-        />
+          <View style={styles.reorderBar}>
+            <Text style={styles.orderBadge}>
+              {index >= 0 ? `순서 ${index + 1} / ${entries.length}` : '-'}
+            </Text>
+            <View style={styles.reorderActions}>
+              <Pressable
+                accessibilityHint="이 자동화 항목을 한 단계 위로 이동합니다"
+                accessibilityLabel={`${displayName} 위로 이동`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: moveUpDisabled }}
+                disabled={moveUpDisabled}
+                onPress={() => moveEntry(-1)}
+                style={({ pressed }) => [
+                  styles.reorderButton,
+                  moveUpDisabled && styles.disabled,
+                  pressed && !moveUpDisabled && styles.pressed,
+                ]}
+              >
+                <ChevronUp
+                  color={moveUpDisabled ? theme.colors.textDisabled : theme.colors.textSecondary}
+                  size={18}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityHint="이 자동화 항목을 한 단계 아래로 이동합니다"
+                accessibilityLabel={`${displayName} 아래로 이동`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: moveDownDisabled }}
+                disabled={moveDownDisabled}
+                onPress={() => moveEntry(1)}
+                style={({ pressed }) => [
+                  styles.reorderButton,
+                  moveDownDisabled && styles.disabled,
+                  pressed && !moveDownDisabled && styles.pressed,
+                ]}
+              >
+                <ChevronDown
+                  color={moveDownDisabled ? theme.colors.textDisabled : theme.colors.textSecondary}
+                  size={18}
+                />
+              </Pressable>
+            </View>
+          </View>
+        </View>
       </View>
     </ReanimatedSwipeable>
   );
@@ -404,6 +484,8 @@ function AutomationTypeIcon({ type }: { type: AutomationType }) {
   if (type === 'UNION') return <Users {...iconProps} />;
   return <Fish {...iconProps} />;
 }
+
+const reorderButtonTouch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   stack: { gap: theme.layout.sectionGap },
@@ -442,7 +524,7 @@ const styles = StyleSheet.create({
   },
   swipeContainer: { borderRadius: theme.radius.md, marginBottom: theme.layout.rowGap, overflow: 'hidden' },
   row: {
-    alignItems: 'center',
+    alignItems: 'stretch',
     backgroundColor: theme.colors.surface,
     borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
@@ -453,6 +535,67 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.xs,
   },
   rowActive: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.surfaceAlt },
+  rowBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowMain: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.denseRow,
+  },
+  reorderBar: {
+    alignItems: 'center',
+    borderTopColor: theme.colors.borderSubtle,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingLeft: theme.spacing.sm,
+    paddingRight: theme.spacing.xs,
+    paddingVertical: theme.spacing.xs,
+  },
+  orderBadge: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  reorderActions: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.lg,
+  },
+  reorderButton: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.sm,
+    borderWidth: 1,
+    justifyContent: 'center',
+    minHeight: reorderButtonTouch,
+    minWidth: reorderButtonTouch,
+  },
+  announcementRow: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
+  },
+  announcementText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyLiveRegion: {
+    height: 0,
+    overflow: 'hidden',
+  },
   dragHandle: {
     alignItems: 'center',
     minHeight: theme.control.touch,
