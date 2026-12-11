@@ -163,11 +163,16 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
   const confirm = buttons?.find((button) => button.text === '새 판단 허용')?.onPress;
   assert.ok(confirm);
   await ui.act(() => confirm());
-  assert.ok(await ui.screen.findByText('현재 결과를 재확인 중인 행동이 없습니다.'));
+  await ui.waitFor(() => {
+    assert.equal(ui.screen.queryByText('낚시 시작 보류'), null);
+    assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
+    assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
+  });
 
   await ui.act(() => previousStatus.resolve(Response.json(heldStatus)));
   assert.equal(ui.screen.queryByText('낚시 시작 보류'), null);
-  assert.ok(ui.screen.getByText('현재 결과를 재확인 중인 행동이 없습니다.'));
+  assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
+  assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
 
   stage = 'recorded';
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
@@ -211,6 +216,57 @@ it('화면을 나갔다 다시 열면 이전 화면에서 시작한 응답을 �
   assert.equal(ui.screen.queryByText('이전 화면 상태'), null);
   assert.ok(ui.screen.getByText('다시 연 화면 판단'));
   assert.ok(ui.screen.getByText('다시 연 화면 상태'));
+});
+
+it('보류 항목이 0건이면 빈 결과 확인 카드를 숨기고, 보류 항목이 있으면 진단 정보를 펼치고 접을 수 있다', async (t) => {
+  let convergence: AutomationConvergenceStatus = { battleGate: null, items: [], localResults: [] };
+  serveBackend(t, (method, url) => {
+    if (method === 'GET' && url.pathname === historyPath) {
+      return Response.json(historyPage(30, '정상 순환 낚시'));
+    }
+    if (method === 'GET' && url.pathname === convergencePath) {
+      return Response.json(convergence);
+    }
+  });
+
+  const user = await openHistory();
+  assert.ok(await ui.screen.findByText('정상 순환 낚시'));
+  assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
+  assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
+
+  convergence = {
+    battleGate: null,
+    items: [{
+      attemptId: 99,
+      entryId: 1,
+      actionKind: 'FISHING_START',
+      scopeKind: 'FISHING_ENTRY',
+      scopeKey: '1',
+      result: 'HELD',
+      successfulObservationCount: 5,
+      nextProbeAt: null,
+      reasonCode: 'FISHING_RESULT_AMBIGUOUS',
+      reasonMessage: '낚시 결과 재확인이 필요합니다.',
+      evidenceCaseId: 'ev-9912',
+      impactScope: '낚시',
+      releaseCondition: '새 판단 허용',
+      canAllowFreshDecision: true,
+    }],
+  };
+  await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
+  assert.ok(await ui.screen.findByText('낚시 결과 재확인이 필요합니다.'));
+  assert.ok(ui.screen.getByLabelText('자동화 결과 확인 상태'));
+  assert.equal(ui.screen.queryByText('FISHING_RESULT_AMBIGUOUS'), null);
+  assert.equal(ui.screen.queryByText('ev-9912'), null);
+
+  const toggle = ui.screen.getAllByRole('button', { name: '진단 정보 보기' })[0];
+  await user.press(toggle);
+  assert.ok(ui.screen.getByText('FISHING_RESULT_AMBIGUOUS'));
+  assert.ok(ui.screen.getByText('ev-9912'));
+
+  await user.press(ui.screen.getByRole('button', { name: '진단 정보 접기' }));
+  assert.equal(ui.screen.queryByText('FISHING_RESULT_AMBIGUOUS'), null);
+  assert.equal(ui.screen.queryByText('ev-9912'), null);
 });
 
 async function openHistory() {

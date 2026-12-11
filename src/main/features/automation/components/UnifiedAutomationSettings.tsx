@@ -208,7 +208,7 @@ export function UnifiedAutomationSettings({
           pressed && !allTypesAdded && styles.pressed,
         ]}
       >
-        <Plus color={allTypesAdded ? theme.colors.textMuted : theme.colors.accentGreen} size={18} />
+        <Plus color={allTypesAdded ? theme.colors.textMuted : theme.colors.primary} size={18} />
         <Text style={[styles.addButtonText, allTypesAdded && styles.addButtonTextDisabled]}>
           {allTypesAdded ? '모든 자동화가 추가되었습니다' : '자동화 추가'}
         </Text>
@@ -303,7 +303,7 @@ function AutomationEntryRow({
           onPress={() => onDeleteRequest(item)}
           style={({ pressed }) => [styles.deleteAction, pressed && !saving && styles.pressed]}
         >
-          <Trash2 color={theme.colors.buttonText} size={19} />
+          <Trash2 color={theme.colors.primaryInk} size={19} />
           <Text style={styles.deleteActionText}>삭제</Text>
         </Pressable>
       )}
@@ -377,8 +377,8 @@ function AutomationEntryRow({
           accessibilityLabel={`${displayName} ${item.enabled ? '끄기' : '켜기'}`}
           disabled={saving}
           onValueChange={() => onToggle(item)}
-          thumbColor={item.enabled ? theme.colors.buttonText : theme.colors.textMuted}
-          trackColor={{ false: theme.colors.border, true: theme.colors.accentGreen }}
+          thumbColor={item.enabled ? theme.colors.primaryInk : theme.colors.textMuted}
+          trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
           value={item.enabled}
         />
       </View>
@@ -398,7 +398,7 @@ function getEntrySummary(entry: TypedAutomationEntryResponse): string {
 }
 
 function AutomationTypeIcon({ type }: { type: AutomationType }) {
-  const iconProps = { color: theme.colors.accentGreen, size: 18 };
+  const iconProps = { color: theme.colors.primary, size: 18 };
   if (type === 'QUEST') return <ScrollText {...iconProps} />;
   if (type === 'HOME_QUEST') return <House {...iconProps} />;
   if (type === 'BATTLE_MAP' || type === 'COLOSSEUM') return <Swords {...iconProps} />;
@@ -409,36 +409,179 @@ function AutomationTypeIcon({ type }: { type: AutomationType }) {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: theme.spacing.md },
-  listHeader: { gap: theme.spacing.hairline },
-  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.xs, marginBottom: theme.spacing.hairline },
-  sectionTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  helper: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  emptyState: { alignItems: 'center', borderColor: theme.colors.border, borderRadius: theme.radius.md, borderStyle: 'dashed', borderWidth: 1, flexDirection: 'row', gap: theme.spacing.md, minHeight: 50, padding: theme.spacing.md },
-  emptyCopy: { flex: 1 },
-  emptyTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
+  stack: { gap: theme.layout.sectionGap },
+  listHeader: { gap: theme.spacing.xs },
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.xs },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  helper: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyState: {
+    alignItems: 'center',
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+    minHeight: 50,
+    padding: theme.layout.cardPadding,
+  },
+  emptyCopy: { flex: 1, minWidth: 0 },
+  emptyTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   swipeContainer: { borderRadius: theme.radius.md, marginBottom: theme.layout.rowGap, overflow: 'hidden' },
-  row: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.xs, minHeight: theme.control.denseRow, paddingHorizontal: theme.spacing.xs },
-  rowActive: { borderColor: theme.colors.accentGreen, opacity: 0.96 },
-  dragHandle: { alignItems: 'center', minHeight: theme.control.touch, justifyContent: 'center', gap: 0, width: theme.control.touch, minWidth: theme.control.touch, },
-  orderNumber: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  detailButton: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: theme.spacing.sm, minWidth: theme.control.touch, minHeight: theme.control.touch, },
-  typeIcon: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.sm, height: theme.icon.decoration, justifyContent: 'center', width: theme.icon.decoration },
+  row: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    minHeight: theme.control.denseRow,
+    paddingHorizontal: theme.spacing.xs,
+  },
+  rowActive: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.surfaceAlt },
+  dragHandle: {
+    alignItems: 'center',
+    minHeight: theme.control.touch,
+    justifyContent: 'center',
+    gap: 0,
+    width: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  orderNumber: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  detailButton: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    minWidth: theme.control.touch,
+    minHeight: theme.control.touch,
+  },
+  typeIcon: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
+    height: theme.icon.decoration,
+    justifyContent: 'center',
+    width: theme.icon.decoration,
+  },
   rowCopy: { flex: 1, minWidth: 0, paddingVertical: theme.spacing.sm },
   rowTitleLine: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs },
-  rowTitle: { color: theme.colors.text, flexShrink: 1, fontSize: theme.fontSize.body, fontWeight: '900', lineHeight: theme.lineHeight.body, },
-  rowMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: 0, lineHeight: theme.lineHeight.compact, },
-  warningText: { color: theme.colors.accentAmber, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline },
-  statusChip: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, color: theme.colors.accentGreen, fontSize: theme.fontSize.micro, fontWeight: '800', overflow: 'hidden', paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.hairline },
-  warningChip: { color: theme.colors.accentAmber },
-  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.danger, gap: theme.spacing.hairline, justifyContent: 'center', width: 82, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  deleteActionText: { color: theme.colors.buttonText, fontSize: theme.fontSize.caption, fontWeight: '900' },
-  addButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderStyle: 'dashed', borderWidth: 1, flexDirection: 'row', gap: theme.spacing.sm, justifyContent: 'center', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  addButtonText: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '900' },
+  rowTitle: {
+    color: theme.colors.text,
+    flexShrink: 1,
+    fontSize: theme.fontSize.body,
+    fontWeight: theme.fontWeight.semibold,
+    lineHeight: theme.lineHeight.body,
+  },
+  rowMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
+    marginTop: 0,
+    lineHeight: theme.lineHeight.compact,
+  },
+  warningText: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    marginTop: theme.spacing.hairline,
+  },
+  statusChip: {
+    backgroundColor: theme.colors.successSoft,
+    borderRadius: theme.radius.pill,
+    color: theme.colors.success,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    overflow: 'hidden',
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.hairline,
+  },
+  warningChip: {
+    backgroundColor: theme.colors.warningSoft,
+    color: theme.colors.warning,
+  },
+  deleteAction: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.danger,
+    gap: theme.spacing.hairline,
+    justifyContent: 'center',
+    width: 82,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  deleteActionText: {
+    color: theme.colors.primaryInk,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  addButton: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.primaryBorder,
+    borderRadius: theme.radius.md,
+    borderStyle: 'dashed',
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    justifyContent: 'center',
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.md,
+    minWidth: theme.control.touch,
+  },
+  addButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   addButtonTextDisabled: { color: theme.colors.textMuted },
-  savingText: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, textAlign: 'right' },
-  helpToggle: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  helpContent: { gap: theme.spacing.sm, backgroundColor: theme.colors.header, padding: theme.spacing.md, borderRadius: theme.radius.md },
+  savingText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'right',
+  },
+  helpToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  helpContent: {
+    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.header,
+    padding: theme.layout.cardPadding,
+    borderRadius: theme.radius.md,
+  },
   chevronOpen: { transform: [{ rotate: '180deg' }] },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.48 },

@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,11 +9,10 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Fish, House, Map, ScrollText, Shield, Swords, Users, X } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Fish, House, Map, ScrollText, Shield, Swords, Users } from 'lucide-react-native';
 
-import { getAccessibilityFocusTarget, focusAccessibilityTarget } from '../../../platform/accessibilityFocus';
-
+import { AppModal } from '../../../components/AppModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import {
   AUTOMATION_TYPE_METADATA,
   AUTOMATION_TYPE_ORDER,
@@ -53,8 +51,6 @@ export function AutomationAddSheet({
   onClose,
 }: Props) {
   const { height } = useWindowDimensions();
-  const { bottom } = useSafeAreaInsets();
-  const titleRef = useRef<ElementRef<typeof Text>>(null);
   const submittingTypes = useRef(new Set<AutomationType>());
   const mountedRef = useRef(false);
   const visibleRef = useRef(visible);
@@ -81,11 +77,7 @@ export function AutomationAddSheet({
     setLocallyPending([]);
     if (!visible) return undefined;
     AccessibilityInfo.announceForAccessibility('자동화 추가 창이 열렸습니다.');
-    const focusTimer = setTimeout(() => {
-      const titleNode = getAccessibilityFocusTarget(titleRef.current);
-      if (titleNode != null) focusAccessibilityTarget(titleNode);
-    }, 250);
-    return () => clearTimeout(focusTimer);
+    return undefined;
   }, [visible]);
 
   async function handleAdd(type: AutomationType) {
@@ -114,98 +106,81 @@ export function AutomationAddSheet({
   }
 
   return (
-    <Modal
-      animationType="slide"
-      onRequestClose={onClose}
-      transparent
+    <AppModal
+      accessibilityLabel="자동화 추가"
+      cardStyle={{ maxHeight: Math.min(height, height * 0.82) }}
+      footer={(
+        <PrimaryButton
+          accessibilityLabel="자동화 추가 닫기"
+          label="닫기"
+          onPress={onClose}
+          size="compact"
+          variant="secondary"
+        />
+      )}
+      onClose={onClose}
+      presentation="sheet"
+      subtitle="필요한 항목만 골라 우선순위에 추가하세요."
+      title="자동화 추가"
       visible={visible}
     >
-      <View style={styles.modalRoot}>
-        <Pressable
-          accessibilityHint="자동화 추가 창을 닫습니다"
-          accessibilityLabel="자동화 추가 배경 닫기"
-          accessibilityRole="button"
-          onPress={onClose}
-          style={styles.backdrop}
-        />
-        <View
-          accessibilityLabel="자동화 추가"
-          accessibilityViewIsModal
-          style={[styles.panel, { maxHeight: Math.min(height, height * 0.82) }]}
-        >
-          <View style={styles.dragHandle} />
-          <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              <Text ref={titleRef} accessibilityRole="header" style={styles.title}>자동화 추가</Text>
-              <Text style={styles.subtitle}>필요한 항목만 골라 우선순위에 추가하세요.</Text>
-            </View>
-            <Pressable
-              accessibilityHint="자동화 추가 창을 닫습니다"
-              accessibilityLabel="자동화 추가 닫기"
-              accessibilityRole="button"
-              onPress={onClose}
-              style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
-            >
-              <X color={theme.colors.textMuted} size={20} />
-            </Pressable>
+      <ScrollView
+        contentContainerStyle={styles.list}
+        contentInsetAdjustmentBehavior="never"
+        keyboardShouldPersistTaps="handled"
+        style={styles.scroller}
+      >
+        {error ? (
+          <View accessibilityLiveRegion="polite" style={styles.errorBanner}>
+            <Text style={styles.error}>{error}</Text>
           </View>
-
-          <ScrollView
-            contentContainerStyle={[styles.list, { paddingBottom: theme.spacing.xl + bottom }]}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-          >
-            {error ? (
-              <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
-            ) : null}
-            {AUTOMATION_TYPE_ORDER.map((type) => {
-              const metadata = AUTOMATION_TYPE_METADATA[type];
-              const exists = !isMapGroupType(type) && existingTypes.has(type);
-              const busy = busyTypes.has(type);
-              const disabled = !canAddAutomationType(entries, type) || busy;
-              return (
-                <Pressable
-                  key={type}
-                  accessibilityHint={exists ? '이미 추가한 자동화입니다' : '실행 우선순위 끝에 추가합니다'}
-                  accessibilityLabel={`${metadata.label} 자동화 ${exists ? '추가됨' : '추가'}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: disabled, busy: busy }}
-                  disabled={disabled}
-                  onPress={() => { void handleAdd(type); }}
-                  style={({ pressed }) => [
-                    styles.typeRow,
-                    disabled && styles.disabled,
-                    pressed && !disabled && styles.pressed,
-                  ]}
-                >
-                  <View style={styles.typeIcon}><AutomationTypeIcon type={type} /></View>
-                  <View style={styles.typeCopy}>
-                    <Text style={styles.typeLabel}>{metadata.label}</Text>
-                    <Text style={styles.typeDescription}>{TYPE_DESCRIPTIONS[type]}</Text>
-                  </View>
-                  {busy ? (
-                    <ActivityIndicator
-                      accessibilityLabel={`${metadata.label} 추가 중`}
-                      color={theme.colors.accentGreen}
-                      size="small"
-                    />
-                  ) : (
-                    <Text style={[styles.typeState, !exists && styles.typeStateAvailable]}>
-                      {exists ? '추가됨' : '추가'}
-                    </Text>
-                  )}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+        ) : null}
+        {AUTOMATION_TYPE_ORDER.map((type) => {
+          const metadata = AUTOMATION_TYPE_METADATA[type];
+          const exists = !isMapGroupType(type) && existingTypes.has(type);
+          const busy = busyTypes.has(type);
+          const disabled = !canAddAutomationType(entries, type) || busy;
+          return (
+            <Pressable
+              key={type}
+              accessibilityHint={exists ? '이미 추가한 자동화입니다' : '실행 우선순위 끝에 추가합니다'}
+              accessibilityLabel={`${metadata.label} 자동화 ${exists ? '추가됨' : '추가'}`}
+              accessibilityRole="button"
+              accessibilityState={{ disabled, busy }}
+              disabled={disabled}
+              onPress={() => { void handleAdd(type); }}
+              style={({ pressed }) => [
+                styles.typeRow,
+                disabled && styles.disabled,
+                pressed && !disabled && styles.pressed,
+              ]}
+            >
+              <View style={styles.typeIcon}><AutomationTypeIcon type={type} /></View>
+              <View style={styles.typeCopy}>
+                <Text style={styles.typeLabel}>{metadata.label}</Text>
+                <Text style={styles.typeDescription}>{TYPE_DESCRIPTIONS[type]}</Text>
+              </View>
+              {busy ? (
+                <ActivityIndicator
+                  accessibilityLabel={`${metadata.label} 추가 중`}
+                  color={theme.colors.primary}
+                  size="small"
+                />
+              ) : (
+                <Text style={[styles.typeState, !exists && styles.typeStateAvailable]}>
+                  {exists ? '추가됨' : '추가'}
+                </Text>
+              )}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </AppModal>
   );
 }
 
 function AutomationTypeIcon({ type }: { type: AutomationType }) {
-  const iconProps = { color: theme.colors.accentGreen, size: 21 };
+  const iconProps = { color: theme.colors.primary, size: 20 };
   const icon = AUTOMATION_TYPE_METADATA[type].icon;
   if (icon === 'scroll-text') return <ScrollText {...iconProps} />;
   if (icon === 'home') return <House {...iconProps} />;
@@ -217,24 +192,67 @@ function AutomationTypeIcon({ type }: { type: AutomationType }) {
 }
 
 const styles = StyleSheet.create({
-  modalRoot: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { backgroundColor: theme.colors.overlay, bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  panel: { backgroundColor: theme.colors.header, borderColor: theme.colors.borderStrong, borderTopLeftRadius: theme.radius.md * 3, borderTopRightRadius: theme.radius.md * 3, borderTopWidth: 1, paddingHorizontal: theme.spacing.lg, paddingTop: theme.spacing.sm },
-  dragHandle: { alignSelf: 'center', backgroundColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, height: 4, marginBottom: theme.spacing.lg, width: 42 },
-  header: { alignItems: 'flex-start', flexDirection: 'row', gap: theme.spacing.md, marginBottom: theme.spacing.md },
-  headerCopy: { flex: 1 },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' },
-  subtitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.xs },
-  closeButton: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, height: theme.control.touch, justifyContent: 'center', width: theme.control.touch, minHeight: theme.control.touch, minWidth: theme.control.touch, },
+  scroller: { flexShrink: 1 },
   list: { gap: theme.spacing.sm },
-  error: { borderLeftColor: theme.colors.danger, borderLeftWidth: 3, color: theme.colors.text, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginBottom: theme.spacing.xs, paddingLeft: theme.spacing.sm },
-  typeRow: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md * 2, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.md, minHeight: theme.control.touch, padding: theme.spacing.md, minWidth: theme.control.touch, },
-  typeIcon: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md + 4, height: 44, justifyContent: 'center', width: 44 },
-  typeCopy: { flex: 1, minWidth: 0 },
-  typeLabel: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900' },
-  typeDescription: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline },
-  typeState: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.md, color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: '800', overflow: 'hidden', paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.xs },
-  typeStateAvailable: { backgroundColor: theme.colors.accentGreen, color: theme.colors.buttonText },
+  errorBanner: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: theme.radius.sm,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.md,
+  },
+  error: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  typeRow: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.md,
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+    minHeight: theme.control.touch,
+    padding: theme.layout.cardPadding,
+    minWidth: theme.control.touch,
+  },
+  typeIcon: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.header,
+    borderRadius: theme.radius.sm,
+    height: theme.control.touch,
+    justifyContent: 'center',
+    width: theme.control.touch,
+  },
+  typeCopy: { flex: 1, minWidth: 0, gap: theme.spacing.xs },
+  typeLabel: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  typeDescription: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  typeState: {
+    backgroundColor: theme.colors.header,
+    borderRadius: theme.radius.pill,
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    overflow: 'hidden',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+  },
+  typeStateAvailable: {
+    backgroundColor: theme.colors.primary,
+    color: theme.colors.primaryInk,
+    fontWeight: theme.fontWeight.semibold,
+  },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.48 },
 });

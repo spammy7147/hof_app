@@ -1,9 +1,13 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useAutomationEditorBack } from '../useAutomationEditorBack';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ArrowLeft, ChevronRight, Save } from 'lucide-react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronRight, Save } from 'lucide-react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
+
+import { ThemedTextInput } from '../../../components/FormField';
+import { PrimaryButton } from '../../../components/PrimaryButton';
+import { ScreenHeader } from '../../../components/ScreenHeader';
 
 import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import { formatAutomationPresetSelection } from '../../../domain/partyPresets';
@@ -139,22 +143,33 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
     const typeLabel = isUnion ? '유니온' : '레이드';
     const controlsDisabled = saving;
     return <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable accessibilityLabel={`${typeLabel} 자동화 뒤로`} accessibilityRole="button" disabled={controlsDisabled} onPress={onBack} style={styles.icon}><ArrowLeft color={theme.colors.text} size={21} /></Pressable>
-        <View style={styles.copy}><Text style={styles.title}>{typeLabel} 자동화</Text><Text style={styles.help}>{description(entry.type)}</Text></View>
-        <Switch accessibilityLabel={`${typeLabel} 자동화 사용`} disabled={controlsDisabled} value={enabled} onValueChange={setEnabled} />
-      </View>
+      <ScreenHeader
+        backAccessibilityLabel={`${typeLabel} 자동화 뒤로`}
+        onBack={() => { if (!controlsDisabled) onBack(); }}
+        right={(
+          <Switch
+            accessibilityLabel={`${typeLabel} 자동화 사용`}
+            disabled={controlsDisabled}
+            onValueChange={setEnabled}
+            thumbColor={enabled ? theme.colors.primaryInk : theme.colors.textMuted}
+            trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
+            value={enabled}
+          />
+        )}
+        subtitle={description(entry.type)}
+        title={`${typeLabel} 자동화`}
+      />
       {mutationMessage ? <Text accessibilityLiveRegion="assertive" accessibilityRole="alert" style={styles.warning}>{mutationMessage}</Text> : null}
       <AutomationMapEditorTabs activeTab={activeTab} onChange={setActiveTab} selectedCount={selected.length} />
-      {activeTab === 'CATALOG' ? <TextInput
-        accessibilityLabel={`${typeLabel} 맵 검색`}
-        editable={!controlsDisabled}
-        onChangeText={setQuery}
-        placeholder={isUnion ? '추가할 유니온 맵 이름 또는 코드 검색' : '추가할 레이드 이름 검색'}
-        placeholderTextColor={theme.colors.textMuted}
-        style={styles.search}
-        value={query}
-      /> : null}
+      {activeTab === 'CATALOG' ? (
+        <ThemedTextInput
+          accessibilityLabel={`${typeLabel} 맵 검색`}
+          editable={!controlsDisabled}
+          onChangeText={setQuery}
+          placeholder={isUnion ? '추가할 유니온 맵 이름 또는 코드 검색' : '추가할 레이드 이름 검색'}
+          value={query}
+        />
+      ) : null}
       <NestableScrollContainer contentContainerStyle={styles.unionContent} style={styles.scroller}>
         {activeTab === 'SELECTED' ? <>
           <Text style={styles.section}>선택한 맵 · 실행 순서</Text>
@@ -186,7 +201,7 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
           />}
         </> : <>
           <Text style={styles.section}>맵 찾기</Text>
-          {loading ? <View style={styles.loadingRow}><ActivityIndicator color={theme.colors.accentGreen} /><Text style={styles.muted}>{typeLabel} 목록 불러오는 중</Text></View> : null}
+          {loading ? <View style={styles.loadingRow}><ActivityIndicator color={theme.colors.primary} /><Text style={styles.muted}>{typeLabel} 목록 불러오는 중</Text></View> : null}
           {error ? <Text style={styles.warning}>{error}</Text> : null}
           {!loading && !error && filteredCatalog.length === 0 ? <Text style={styles.muted}>검색 가능한 {typeLabel} 대상이 없습니다.</Text> : null}
           {filteredCatalog.map((target) => {
@@ -229,20 +244,38 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
         visible={activePreset != null}
       />
       <View style={styles.footer}>
-        <Pressable accessibilityLabel={`${typeLabel} 자동화 저장`} accessibilityRole="button" accessibilityState={{ busy: saving, disabled: saving }} disabled={saving} onPress={() => { void save(); }} style={[styles.save, saving && styles.disabled]}>
-          {saving ? <ActivityIndicator color={theme.colors.buttonText} size="small" /> : <Save color={theme.colors.buttonText} size={18} />}<Text style={styles.saveText}>저장</Text>
-        </Pressable>
+        <PrimaryButton
+          accessibilityLabel={`${typeLabel} 자동화 저장`}
+          disabled={saving}
+          icon={<Save color={theme.colors.primaryInk} size={17} />}
+          label="저장"
+          loading={saving}
+          onPress={() => { void save(); }}
+          style={styles.save}
+          variant="primary"
+        />
       </View>
     </View>;
   }
 
   return <View style={styles.screen}>
-    <View style={styles.header}>
-      <Pressable accessibilityLabel="자동화 설정으로" accessibilityRole="button" onPress={onBack} style={styles.icon}><ArrowLeft color={theme.colors.text} size={20} /></Pressable>
-      <View style={styles.copy}><Text style={styles.title}>{AUTOMATION_TYPE_METADATA[entry.type].label} 자동화</Text><Text style={styles.help}>{description(entry.type)}</Text></View>
-    </View>
+    <ScreenHeader
+      backAccessibilityLabel="자동화 설정으로"
+      onBack={onBack}
+      subtitle={description(entry.type)}
+      title={`${AUTOMATION_TYPE_METADATA[entry.type].label} 자동화`}
+    />
     <NestableScrollContainer contentContainerStyle={styles.unionContent} style={styles.scroller}>
-    <View style={styles.card}><Text style={styles.label}>자동화 사용</Text><Switch accessibilityLabel="자동화 사용" value={enabled} onValueChange={setEnabled} /></View>
+    <View style={styles.card}>
+      <Text style={styles.label}>자동화 사용</Text>
+      <Switch
+        accessibilityLabel="자동화 사용"
+        onValueChange={setEnabled}
+        thumbColor={enabled ? theme.colors.primaryInk : theme.colors.textMuted}
+        trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
+        value={enabled}
+      />
+    </View>
     {mutationMessage ? <Text style={styles.warning}>{mutationMessage}</Text> : null}
     <>
       <Text style={styles.section}>{entry.type === 'FISHING' ? '선택한 낚시 전투 맵' : '선택한 대상 · 위에서부터 순환'}</Text>
@@ -251,7 +284,7 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
         <PresetTrigger name={item.name} value={item.preset} presets={presets} onPress={() => setActivePresetKey(item.key)} />
       </View>)}
       <Text style={styles.section}>{entry.type === 'FISHING' ? '관측된 낚시 전투 맵' : '선택 가능 목록'}</Text>
-      {loading ? <ActivityIndicator color={theme.colors.accentGreen} /> : null}
+      {loading ? <ActivityIndicator color={theme.colors.primary} /> : null}
       {error ? <Text style={styles.warning}>{error}</Text> : null}
       {catalog.map((target) => <Pressable key={target.key} accessibilityLabel={`${target.name} ${entry.type === 'RAID' ? '레이드 ' : ''}${selected.some((item) => item.key === target.key) ? '선택됨' : '추가'}`} accessibilityRole="checkbox" accessibilityState={{ checked: selected.some((item) => item.key === target.key) }} onPress={() => toggle(target)} style={styles.catalogRow}>
         <Text style={styles.targetName}>{target.name}</Text><Text style={styles.state}>{selected.some((item) => item.key === target.key) ? '선택됨' : '추가'}</Text>
@@ -273,9 +306,15 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
       selectedPresetMode={activePreset?.presetMode ?? 'PRIMARY'}
       visible={activePreset != null}
     />
-    <Pressable accessibilityLabel="자동화 저장" accessibilityRole="button" accessibilityState={{ disabled: saving }} disabled={saving} onPress={() => { void save(); }} style={styles.save}>
-      <Save color={theme.colors.buttonText} size={18} /><Text style={styles.saveText}>{saving ? '저장 중' : '저장'}</Text>
-    </Pressable>
+    <PrimaryButton
+      accessibilityLabel="자동화 저장"
+      disabled={saving}
+      icon={<Save color={theme.colors.primaryInk} size={17} />}
+      label={saving ? '저장 중' : '저장'}
+      loading={saving}
+      onPress={() => { void save(); }}
+      variant="primary"
+    />
   </NestableScrollContainer></View>;
 }
 
@@ -294,5 +333,152 @@ function isFishingBattleMap(map: BattleMapResponse): boolean {
     || map.name.trim().toLocaleLowerCase().startsWith('fishing-');
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, gap: theme.spacing.xs, padding: theme.spacing.lg }, scroller: { flex: 1 }, container: { gap: theme.spacing.md, padding: theme.spacing.lg, paddingBottom: theme.spacing.xl }, unionContent: { gap: theme.spacing.sm, paddingBottom: theme.spacing.lg }, header: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs }, icon: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44, minHeight: theme.control.touch, minWidth: theme.control.touch, }, copy: { flex: 1 }, title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, help: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline }, card: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', padding: theme.spacing.md }, label: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, section: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900' }, muted: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption }, warning: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption }, target: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.spacing.md }, targetName: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, fontWeight: '800' }, mapName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' }, mapMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption }, catalogCard: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.hairline, minHeight: theme.control.input, justifyContent: 'center', paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm, minWidth: theme.control.touch, }, catalogCardSelected: { backgroundColor: 'rgba(124, 224, 181, 0.10)', borderColor: theme.colors.accentGreen, borderLeftWidth: 3 }, selectedMeta: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' }, catalogRow: { alignItems: 'center', borderBottomColor: theme.colors.border, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', minHeight: theme.control.input, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, }, state: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: '800' }, presetBox: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.md, gap: theme.spacing.sm, padding: theme.spacing.md }, presetTrigger: { backgroundColor: theme.colors.surfaceAlt, borderRadius: theme.radius.sm, paddingHorizontal: theme.spacing.md, paddingVertical: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, }, presetTriggerText: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' }, choice: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', gap: theme.spacing.xs, marginTop: theme.spacing.hairline, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.sm, minWidth: theme.control.touch, }, choiceLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: '700' }, choiceText: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.caption, fontWeight: '800' }, search: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, loadingRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.touch }, footer: { flexDirection: 'row', gap: theme.spacing.sm }, save: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, flex: 1, flexDirection: 'row', gap: theme.spacing.xs, justifyContent: 'center', minHeight: theme.control.input, minWidth: theme.control.touch, }, saveText: { color: theme.colors.buttonText, fontSize: theme.fontSize.body, fontWeight: '900' }, disabled: { opacity: 0.45 },
+  screen: { flex: 1, gap: theme.spacing.sm, paddingHorizontal: theme.layout.screenPadding, paddingVertical: theme.spacing.sm },
+  scroller: { flex: 1 },
+  unionContent: { gap: theme.spacing.sm, paddingBottom: theme.spacing.lg },
+  card: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    padding: theme.layout.cardPadding,
+  },
+  label: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  section: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  muted: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  warning: {
+    color: theme.colors.warning,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  target: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderWidth: 1,
+    borderRadius: theme.radius.md,
+    gap: theme.spacing.xs,
+    padding: theme.layout.cardPadding,
+  },
+  targetName: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ['tabular-nums'],
+  },
+  mapName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  mapMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  catalogCard: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    gap: theme.spacing.hairline,
+    minHeight: theme.control.input,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  catalogCardSelected: {
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+  },
+  selectedMeta: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  catalogRow: {
+    alignItems: 'center',
+    borderBottomColor: theme.colors.borderSubtle,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    minHeight: theme.control.input,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  state: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  presetTrigger: {
+    backgroundColor: theme.colors.surfaceAlt,
+    borderRadius: theme.radius.sm,
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  presetTriggerText: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  choice: {
+    alignItems: 'center',
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    marginTop: theme.spacing.hairline,
+    minHeight: theme.control.touch,
+    paddingHorizontal: theme.spacing.sm,
+    minWidth: theme.control.touch,
+  },
+  choiceLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+  },
+  choiceText: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  loadingRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm, minHeight: theme.control.touch },
+  footer: { flexDirection: 'row', gap: theme.spacing.sm },
+  save: { flex: 1 },
+  disabled: { opacity: 0.45 },
 });
