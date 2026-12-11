@@ -62,7 +62,7 @@ type Props = {
   onLoadBattleMaps: (categoryId: string) => Promise<BattleMapResponse[]>;
   partyPresetCatalog: PartyPresetCatalogResource;
   onClearMutationMessage: () => void;
-  onSave: (request: UpdateAdventureMapAutomationRequest & { displayName?: string | null }) => Promise<boolean>;
+  onSave: (request: UpdateAdventureMapAutomationRequest & { displayName?: string | null }, options?: { keepOpen?: boolean }) => Promise<boolean>;
   otherMapGroups?: readonly TypedAutomationEntryResponse[];
   onMoveMap?: (
     sourceEntryId: number,
@@ -117,9 +117,9 @@ export function AdventureMapAutomationEditor({
     () => partyPresetCatalog.catalog.presets.map(({ id }) => id),
     [partyPresetCatalog.catalog.presets],
   );
-  const { draft, groupName, busy, controlsDisabled, saveDisabled, nameInvalid,
+  const { draft, groupName, busy, controlsDisabled, saveDisabled, invalid, nameInvalid,
     validationErrors: errors, getDraft, updateDraft, updateEditableDraft, setGroupName,
-    isEditingDisabled, runMutation, save, requestBack } = useAdventureMapGroupEditing({
+    isDirty, isEditingDisabled, runMutation, save, saveAndRun, requestBack } = useAdventureMapGroupEditing({
     entry, catalog, saving, loading: mapState.loading, validPresetIds,
     presetsVerified: !presetState.loading && presetState.error == null,
     onSave, onBack, onClearMutationMessage,
@@ -349,10 +349,36 @@ export function AdventureMapAutomationEditor({
           disabled={controlsDisabled}
           map={item.map}
           onPress={() => {
+            if (isEditingDisabled()) return;
             if (!selected && owner && onMoveMap) {
+              const ownerLabel = owner.displayName?.trim() || '다른 모험맵 묶음';
+              if (isDirty()) {
+                if (invalid) {
+                  Alert.alert(
+                    '먼저 변경 사항을 정리해 주세요',
+                    '저장하지 않은 변경 내용에 입력 오류가 있어 맵을 이동할 수 없습니다. 오류를 수정하고 저장한 뒤 다시 이동해 주세요.',
+                    [{ text: '확인', style: 'cancel' }],
+                  );
+                  return;
+                }
+                Alert.alert(
+                  `${item.map.name}을 이 묶음으로 이동할까요?`,
+                  `저장하지 않은 변경 사항이 있습니다. 현재 설정을 먼저 저장한 뒤 ${ownerLabel}에서 제거하고 이 묶음의 마지막에 추가합니다.`,
+                  [
+                    { text: '취소', style: 'cancel' },
+                    {
+                      text: '저장 후 이동',
+                      onPress: () => {
+                        void saveAndRun(() => onMoveMap(owner.id, item.map.categoryId, item.map.mapCode, getDraft().maps.length));
+                      },
+                    },
+                  ],
+                );
+                return;
+              }
               Alert.alert(
                 `${item.map.name}을 이 묶음으로 이동할까요?`,
-                `${owner.displayName?.trim() || '다른 모험맵 묶음'}에서 제거하고 이 묶음의 마지막에 추가합니다.`,
+                `${ownerLabel}에서 제거하고 이 묶음의 마지막에 추가합니다.`,
                 [
                   { text: '취소', style: 'cancel' },
                   {
@@ -390,7 +416,7 @@ export function AdventureMapAutomationEditor({
         nested
       />
     );
-  }, [controlsDisabled, deleteSelectedMap, draft.maps, getDraft, moveSelectedMap, runMutation, onMoveMap, otherMapGroups, query, renderSelectedMap, reorderSelectedMaps, searching, toggleCatalogGroup, updateEditableDraft]);
+  }, [controlsDisabled, deleteSelectedMap, draft.maps, getDraft, invalid, isDirty, isEditingDisabled, moveSelectedMap, runMutation, saveAndRun, onMoveMap, otherMapGroups, renderSelectedMap, reorderSelectedMaps, searching, toggleCatalogGroup, updateEditableDraft]);
 
   return (
     <View style={styles.screen}>

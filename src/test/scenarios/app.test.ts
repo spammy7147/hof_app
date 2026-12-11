@@ -1038,6 +1038,244 @@ it('마을 전체 뷰는 카테고리별 그룹과 최근 방문을 표시하고
   assert.ok(ui.screen.getByRole('header', { name: '상점가' }));
 });
 
+it('대시보드 중지·경고 바로가기와 적용 프리셋 기준 편집, 자택·콜로세움 삭제 확인을 검증한다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
+  const automationPath = '/api/automation/unified';
+  const aggregate: TypedAutomationAggregateResponse = {
+    entries: [
+      {
+        id: 11, type: 'HOME_QUEST', priority: 0, enabled: true, ready: false,
+        warnings: ['활성화된 자택 퀘스트가 없습니다.'],
+        quests: [], homeQuests: [], battleMaps: [], battleMapProgress: [], adventureMaps: [],
+      },
+      {
+        id: 12, type: 'COLOSSEUM', priority: 1, enabled: false, ready: true, warnings: [],
+        quests: [], battleMaps: [], battleMapProgress: [], adventureMaps: [],
+      },
+    ],
+    runtime: {
+      lifecycle: 'STOPPED',
+      stopReason: 'CAPTCHA',
+      nextAttemptAt: null,
+      warnings: ['캡차 인증이 필요합니다.', '활성화된 자택 퀘스트가 없습니다.'],
+      lastError: '보안문자 입력 대기 중',
+      currentAction: null,
+      dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
+    },
+  };
+  let prepareCalls = 0;
+  serveScenarioBackend(t, {
+    reads: {
+      [automationPath]: aggregate,
+      [`${automationPath}/presets`]: [{ id: 8, name: '저녁 순환', entryCount: 2, updatedAt: '' }],
+      [`${automationPath}/presets/applied`]: { id: 8, name: '저녁 순환', revision: 'r8', matchesCurrent: true },
+      [`${automationPath}/presets/8`]: {
+        id: 8,
+        name: '저녁 순환',
+        revision: 'r8',
+        settings: {
+          entries: [
+            { sourceEntryId: 11, type: 'HOME_QUEST', enabled: true, displayName: null, minimumRemainingTime: null,
+              quests: [], homeQuests: [], battleMaps: [], adventureMaps: [], fishingMaps: [], unionMaps: [], raidTargets: [] },
+            { sourceEntryId: 12, type: 'COLOSSEUM', enabled: false, displayName: null, minimumRemainingTime: null,
+              quests: [], homeQuests: [], battleMaps: [], adventureMaps: [], fishingMaps: [], unionMaps: [], raidTargets: [] },
+          ],
+        },
+      },
+      '/api/town/home': { mode: 'HOME', quests: [], actions: [], restStatus: null, result: null },
+      '/api/town/pvp/colosseum': {
+        fighters: [], selectedTeam: [], minTeamSize: 5, maxTeamSize: 5,
+        topRankings: [], nearRankings: [], teamSaveAvailable: false, challengeAvailable: false,
+        challengeNotice: null, battleResult: null, result: null,
+      },
+    },
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/captcha/current/prepare') {
+        prepareCalls += 1;
+        return Response.json({ code: 'RESOURCE_NOT_FOUND', message: '대기 중인 캡차가 없습니다.' }, { status: 404 });
+      }
+    },
+  });
+
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  // STOPPED + CAPTCHA 상태 문구와 직접 인증 버튼 노출, "다음 실행 작업을 확인하고 있어요" 미노출
+  assert.ok(await ui.screen.findByText('캡차 인증이 필요해 자동화가 중지되었습니다. 인증 후 다시 시작해 주세요.'));
+  assert.equal(ui.screen.queryByText('다음 실행 작업을 확인하고 있어요'), null);
+  assert.ok(ui.screen.getByRole('button', { name: '캡차 인증 열기' }));
+  // 판단 순서 번호 및 꺼짐/경고 텍스트 배지 확인
+  assert.ok(ui.screen.getByText('1.'));
+  assert.ok(ui.screen.getByText('2.'));
+  assert.ok(ui.screen.getByRole('button', { name: /^1번 자택 관리, 경고,/ }));
+  assert.ok(ui.screen.getByRole('button', { name: /^2번 콜로세움 전투, 꺼짐,/ }));
+
+  // 경고 목록 확장 -> 캡차 경고는 캡차 모달로, 자택 관리 경고는 적용 프리셋(저녁 순환) 기준 자택 관리 편집기로 이동
+  await user.press(ui.screen.getByRole('button', { name: /설정 경고 2개/ }));
+  await user.press(ui.screen.getByRole('button', { name: /캡차 인증 설정 경고: 캡차 인증이 필요합니다\./ }));
+  assert.ok(await ui.screen.findByText('대기 중인 캡차가 없습니다.'));
+  assert.equal(prepareCalls, 1);
+  await user.press(ui.screen.getByRole('button', { name: '닫기' }));
+
+  await user.press(ui.screen.getByRole('button', { name: /자택 관리 설정 경고: 활성화된 자택 퀘스트가 없습니다\./ }));
+  assert.ok(await ui.screen.findByRole('header', { name: '자택 관리 자동화' }));
+  assert.ok(ui.screen.getByText('저녁 순환 · 변경은 이 구성의 초안에 반영돼요.'));
+  // 5개 자택 관리 탭 접근성 role/label 확인
+  const homeTabList = ui.screen.getByLabelText('자택 퀘스트 상태 분류');
+  assert.equal(homeTabList.props.accessibilityRole, 'tablist');
+  assert.ok(ui.screen.getByRole('tab', { name: '진행 중 0개 탭' }));
+  assert.ok(ui.screen.getByRole('tab', { name: '완료 0개 탭' }));
+
+  // 자택 관리 삭제 확인: 취소 시 유지, 삭제 확인 시 제거 후 프리셋 화면 복귀
+  await user.press(ui.screen.getByRole('button', { name: '자택 관리 자동화 삭제' }));
+  const [homeDeleteTitle, , homeDeleteButtons] = alert.mock.calls.at(-1)?.arguments ?? [];
+  assert.equal(homeDeleteTitle, '자택 관리 자동화를 삭제할까요?');
+  assert.equal(homeDeleteButtons?.[0].style, 'cancel');
+  await ui.act(() => homeDeleteButtons?.[0].onPress?.());
+  assert.ok(ui.screen.getByRole('header', { name: '자택 관리 자동화' }));
+  await user.press(ui.screen.getByRole('button', { name: '자택 관리 자동화 삭제' }));
+  await confirmDeviceAlert(alert, '삭제');
+  assert.ok(await ui.screen.findByLabelText('자동화 프리셋 이름'));
+
+  // 콜로세움 편집기 삭제 확인 대화상자
+  await user.press(ui.screen.getByRole('button', { name: '콜로세움 전투 상세 설정' }));
+  assert.ok(await ui.screen.findByRole('header', { name: '콜로세움 전투 자동화' }));
+  await user.press(ui.screen.getByRole('button', { name: '콜로세움 자동화 삭제' }));
+  assert.equal(alert.mock.calls.at(-1)?.arguments[0], '콜로세움 자동화를 삭제할까요?');
+  await confirmDeviceAlert(alert, '삭제');
+  assert.ok(await ui.screen.findByLabelText('자동화 프리셋 이름'));
+});
+
+it('맵 묶음 미저장 중 맵 이동 보호, 낚시 맵 제거·재시도·이탈 확인, 프리셋 복사 오류 정리를 검증한다', async (t) => {
+  const alert = t.mock.method(deviceAlert, 'alert');
+  const automationPath = '/api/automation/unified';
+  const battleMaps = [
+    { categoryId: 'battle_map', mapCode: 'm1', name: '초원 전투', groupName: '일반', recommendedLevel: 10, resolved: true, supportsThreeBattles: true },
+    { categoryId: 'battle_map', mapCode: 'm2', name: '동굴 전투', groupName: '일반', recommendedLevel: 20, resolved: true, supportsThreeBattles: true },
+    { categoryId: 'battle_map', mapCode: 'f1', name: 'fishing-pond', groupName: '낚시', recommendedLevel: 5, resolved: true, supportsThreeBattles: false },
+  ];
+  const aggregate: TypedAutomationAggregateResponse = {
+    entries: [
+      {
+        id: 21, type: 'BATTLE_MAP', displayName: '묶음 A', priority: 0, enabled: true, ready: true, warnings: [],
+        quests: [], battleMapProgress: [], adventureMaps: [],
+        battleMaps: [{ categoryId: 'battle_map', mapCode: 'm1', dailyTargetCount: 3, executionOrder: 0, presetMode: 'PRIMARY', partyPresetId: null }],
+      },
+      {
+        id: 22, type: 'BATTLE_MAP', displayName: '묶음 B', priority: 1, enabled: true, ready: true, warnings: [],
+        quests: [], battleMapProgress: [], adventureMaps: [],
+        battleMaps: [{ categoryId: 'battle_map', mapCode: 'm2', dailyTargetCount: 2, executionOrder: 0, presetMode: 'PRIMARY', partyPresetId: null }],
+      },
+      {
+        id: 23, type: 'FISHING', priority: 2, enabled: true, ready: true, warnings: [],
+        quests: [], battleMaps: [], battleMapProgress: [], adventureMaps: [],
+        fishingMaps: [{ categoryId: 'battle_map', mapCode: 'f1', displayName: 'fishing-pond', executionOrder: 0, presetMode: 'PRIMARY', partyPresetId: null }],
+      },
+    ],
+    runtime: {
+      lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
+      currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
+    },
+  };
+  let raidCatalogCalls = 0;
+  serveScenarioBackend(t, {
+    reads: {
+      [automationPath]: aggregate,
+      [`${automationPath}/presets`]: [{ id: 1, name: '기본 구성', entryCount: 3, updatedAt: '' }],
+      [`${automationPath}/presets/applied`]: { id: 1, name: '기본 구성', revision: 'r1', matchesCurrent: true },
+      [`${automationPath}/presets/1`]: {
+        id: 1,
+        name: '기본 구성',
+        revision: 'r1',
+        settings: {
+          entries: [
+            { sourceEntryId: 21, type: 'BATTLE_MAP', enabled: true, displayName: '묶음 A', minimumRemainingTime: null,
+              quests: [], homeQuests: [], battleMaps: aggregate.entries[0].battleMaps, adventureMaps: [], fishingMaps: [], unionMaps: [], raidTargets: [] },
+            { sourceEntryId: 22, type: 'BATTLE_MAP', enabled: true, displayName: '묶음 B', minimumRemainingTime: null,
+              quests: [], homeQuests: [], battleMaps: aggregate.entries[1].battleMaps, adventureMaps: [], fishingMaps: [], unionMaps: [], raidTargets: [] },
+            { sourceEntryId: 23, type: 'FISHING', enabled: true, displayName: null, minimumRemainingTime: null,
+              quests: [], homeQuests: [], battleMaps: [], adventureMaps: [], fishingMaps: aggregate.entries[2].fishingMaps, unionMaps: [], raidTargets: [] },
+          ],
+        },
+      },
+      '/api/battle/categories': [{ id: 'battle_map', label: '전투맵', description: '', order: 1, enabled: true }],
+      '/api/battle/categories/battle_map/maps/catalog': battleMaps,
+      '/api/party-presets/catalog': { presets: [], folders: [] },
+    },
+    respond: ({ method, path }) => {
+      if (method === 'GET' && path === '/api/town/raid') {
+        raidCatalogCalls += 1;
+        if (raidCatalogCalls === 1) {
+          return Response.json({ message: '레이드 목록 조회 실패' }, { status: 503 });
+        }
+        return Response.json({
+          raids: [{
+            id: 'r1', name: '고대 드래곤', playable: true, difficulty: '상', maxPartySize: 5,
+            rewardDamage: null, status: 'RECRUITING', statusText: null, waitSeconds: null,
+            applicants: [], joined: false, actions: [], battleTarget: null,
+          }],
+          applied: false, applyWait: false, applyWaitSeconds: null, myStatus: null, globalActions: [], result: null,
+        });
+      }
+    },
+  });
+
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  // 1. 전투 맵 묶음 A에서 이름 변경(미저장 + 앞뒤 공백) 상태에서 묶음 B 맵 이동 -> 저장 후 이동으로 변경 유실 방지
+  await user.press(await ui.screen.findByRole('button', { name: /^1번 묶음 A,/ }));
+  const nameInput = await ui.screen.findByLabelText('전투 맵 묶음 이름');
+  await user.clear(nameInput);
+  await user.type(nameInput, '  묶음 A 수정  ');
+  await user.press(ui.screen.getByRole('tab', { name: /맵 추가/ }));
+  await user.press(ui.screen.getByRole('button', { name: /전투맵/ }));
+  await user.press(ui.screen.getByRole('button', { name: /일반/ }));
+  await user.press(ui.screen.getByRole('button', { name: /동굴 전투/ }));
+  assert.match(alert.mock.calls.at(-1)?.arguments[1] ?? '', /저장하지 않은 변경 사항이 있습니다/);
+  await confirmDeviceAlert(alert, '저장 후 이동');
+  // 공백이 trim된 이름과 이동된 맵이 모두 유지되며 미저장 경고가 뜨지 않고 뒤로 복귀한다
+  await ui.waitFor(() => assert.equal(ui.screen.getByLabelText('전투 맵 묶음 이름').props.value, '묶음 A 수정'));
+  await user.press(ui.screen.getByRole('tab', { name: /선택 맵/ }));
+  assert.ok(ui.screen.getByText('동굴 전투'));
+  const alertCountBeforeBack = alert.mock.callCount();
+  await user.press(ui.screen.getByRole('button', { name: '전투 맵 자동화 뒤로' }));
+  assert.equal(alert.mock.callCount(), alertCountBeforeBack);
+
+  // 2. 프리셋 복사 모달에서 중복 이름 오류 발생 후 취소 시 배경 푸터로 오류가 누수되지 않는다
+  await user.press(await ui.screen.findByRole('button', { name: '다른 이름으로 프리셋 전체 저장' }));
+  await user.type(ui.screen.getByLabelText('새 프리셋 이름'), '기본 구성');
+  await user.press(ui.screen.getByRole('button', { name: '새 이름으로 저장' }));
+  assert.ok(await ui.screen.findByText(/같은 이름의 프리셋이 있어요/));
+  await user.press(ui.screen.getByRole('button', { name: '다른 이름으로 저장 취소' }));
+  assert.equal(ui.screen.queryByText(/같은 이름의 프리셋이 있어요/), null);
+  // 묶음 B에서 맵이 이동해 비어 있으므로 프리셋 초안 경고를 확인한다 (비활성화됐으므로 새 빈 항목을 켜서 확인)
+  await user.press(ui.screen.getByRole('button', { name: '자동화 추가' }));
+  await user.press(await ui.screen.findByRole('button', { name: /레이드/ }));
+  await user.press(await ui.screen.findByRole('switch', { name: '레이드 켜기' }));
+  assert.ok(await ui.screen.findByText('초안 설정 경고 1건'));
+  assert.ok(ui.screen.getAllByText('레이드 설정이 없습니다.').length >= 1);
+
+  // 3. 낚시 에디터: 선택 맵 제거 버튼, 미저장 이탈 확인
+  await user.press(ui.screen.getByRole('button', { name: '낚시 상세 설정' }));
+  assert.ok(await ui.screen.findByRole('button', { name: 'fishing-pond 제거' }));
+  await user.press(ui.screen.getByRole('button', { name: 'fishing-pond 제거' }));
+  assert.ok(ui.screen.getByText('대상을 하나 이상 선택해 주세요.'));
+  await user.press(ui.screen.getByRole('button', { name: '자동화 설정으로' }));
+  assert.equal(alert.mock.calls.at(-1)?.arguments[0], '변경 사항을 버릴까요?');
+  await confirmDeviceAlert(alert, '나가기');
+  assert.ok(await ui.screen.findByLabelText('자동화 프리셋 이름'));
+
+  // 4. 레이드 에디터: 카탈로그 오류 재시도 버튼
+  await user.press(ui.screen.getByRole('button', { name: '레이드 상세 설정' }));
+  await user.press(await ui.screen.findByRole('tab', { name: /맵 추가/ }));
+  assert.ok(await ui.screen.findByText('레이드 목록 조회 실패'));
+  await user.press(ui.screen.getByRole('button', { name: '목록 다시 불러오기' }));
+  assert.ok(await ui.screen.findByRole('button', { name: /고대 드래곤 레이드 선택/ }));
+});
+
 function serveRequiredUpdate(t: TestContext, options: ScenarioBackendOptions = {}) {
   const previousEnv = process.env.NODE_ENV;
   t.after(() => {

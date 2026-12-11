@@ -3,7 +3,7 @@ import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { AutomationConvergenceStatus, AutomationHistoryPage } from '../../main/types/api';
 import { serveScenarioBackend } from './backendStub';
-import { App, deviceAlert, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
+import { App, backHandler, deviceAlert, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 const historyPath = '/api/automation/unified/history';
 const convergencePath = '/api/automation/unified/convergence';
@@ -139,16 +139,23 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
   t.after(() => previousStatus.resolve(Response.json(heldStatus)));
   const alert = t.mock.method(deviceAlert, 'alert');
   let stage = 'initial';
+  let historyReads = 0;
   const writes = serveBackend(t, (method, url) => {
-    if (method === 'GET' && url.pathname === historyPath) return Response.json(
-      stage === 'recorded' ? historyPage(20, '보류 해제 후 새 판단') : historyPage(10, '보류 이전 판단'),
-    );
+    if (method === 'GET' && url.pathname === historyPath) {
+      historyReads += 1;
+      return Response.json(
+        stage === 'recorded' ? historyPage(20, '보류 해제 후 새 판단') : historyPage(10, '보류 이전 판단'),
+      );
+    }
     if (method === 'GET' && url.pathname === convergencePath) {
       if (stage === 'initial') return Response.json(heldStatus);
       if (stage === 'reading') return previousStatus.promise;
       return Response.json(releasedStatus);
     }
-    if (method === 'POST' && url.pathname === releasePath) return Response.json(releasedStatus);
+    if (method === 'POST' && url.pathname === releasePath) {
+      stage = 'recorded';
+      return Response.json(releasedStatus);
+    }
   });
   const user = await openHistory();
   assert.ok(await ui.screen.findByText('보류 이전 판단'));
@@ -157,6 +164,7 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
   stage = 'reading';
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
   assert.ok(ui.screen.getByLabelText('결과 확인 상태 불러오는 중'));
+  const readsBeforeRelease = historyReads;
   await user.press(ui.screen.getByRole('button', { name: /새 행동 판단 허용/ }));
   const [title, message, buttons] = alert.mock.calls[0].arguments;
   assert.equal(title, '새 행동 판단 허용');
@@ -168,16 +176,14 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
     assert.equal(ui.screen.queryByText('낚시 시작 보류'), null);
     assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
     assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
+    assert.ok(ui.screen.getByText('보류 해제 후 새 판단'));
   });
+  assert.ok(historyReads > readsBeforeRelease);
 
   await ui.act(() => previousStatus.resolve(Response.json(heldStatus)));
   assert.equal(ui.screen.queryByText('낚시 시작 보류'), null);
   assert.equal(ui.screen.queryByLabelText('자동화 결과 확인 상태'), null);
   assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
-
-  stage = 'recorded';
-  await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
-  assert.ok(await ui.screen.findByText('보류 해제 후 새 판단'));
   assert.ok(ui.screen.getByText('보류 해제 후 새 판단 · 판단'));
   assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh', releasePath]);
 });
@@ -270,6 +276,92 @@ it('보류 항목이 0건이면 빈 결과 확인 카드를 숨기고, 보류 �
   assert.equal(ui.screen.queryByText('ev-9912'), null);
 });
 
+it('자동화 기록은 연속 IDLE을 1줄 접힘으로 압축하고, 전투 관문 인증·진단 scopeKey·Android 뒤로가기를 지원한다', async (t) => {
+  const back = t.mock.method(backHandler, 'addEventListener', (_event: string, _listener: () => boolean) => ({ remove() {} }));
+  let prepareCalls = 0;
+  serveBackend(t, (method, url) => {
+    if (method === 'GET' && url.pathname === historyPath) {
+      return Response.json({
+        cycles: [
+          {
+            id: 103, result: 'IDLE', selectedEntryId: null,
+            startedAt: '2026-12-11T00:05:00Z', finishedAt: '2026-12-11T00:05:00Z',
+            events: [{
+              id: 103, sequence: 1, entryId: 1, type: 'FISHING', entryDisplayName: '연속 유휴 1',
+              kind: 'SKIPPED', reasonCode: 'NO_RUNNABLE_ACTION', message: '실행할 낚시가 없습니다.',
+              targetKey: 'fishing:spot-1', targetName: '평온한 호수', actionKind: null,
+              presetId: null, presetName: null, nextRunAt: null, occurredAt: '2026-12-11T00:05:00Z',
+            }],
+          },
+          {
+            id: 102, result: 'IDLE', selectedEntryId: null,
+            startedAt: '2026-12-11T00:02:00Z', finishedAt: '2026-12-11T00:02:00Z',
+            events: [{
+              id: 102, sequence: 1, entryId: 1, type: 'FISHING', entryDisplayName: '연속 유휴 2',
+              kind: 'SKIPPED', reasonCode: 'NO_RUNNABLE_ACTION', message: '실행할 낚시가 없습니다.',
+              targetKey: null, targetName: null, actionKind: null,
+              presetId: null, presetName: null, nextRunAt: null, occurredAt: '2026-12-11T00:02:00Z',
+            }],
+          },
+        ],
+        nextCursor: null,
+      } satisfies AutomationHistoryPage);
+    }
+    if (method === 'GET' && url.pathname === convergencePath) {
+      return Response.json({
+        battleGate: {
+          challengeId: 7,
+          openedAt: observedAt,
+          reason: '전투 캡차 확인 필요',
+          impactScope: '모든 전투 자동화',
+          releaseCondition: '통행증 발급',
+        },
+        items: [{
+          attemptId: 77, entryId: 1, actionKind: 'RAID_BATTLE', scopeKind: 'RAID_ENTRY', scopeKey: 'raid:boss-77',
+          result: 'HELD', successfulObservationCount: 5, nextProbeAt: null, reasonCode: 'RAID_UNOBSERVED',
+          reasonMessage: '레이드 결과 확인 필요', evidenceCaseId: 'ev-77', impactScope: '레이드',
+          releaseCondition: '새 판단 허용', canAllowFreshDecision: false,
+        }],
+      } satisfies AutomationConvergenceStatus);
+    }
+    if (method === 'POST' && url.pathname === '/api/captcha/current/prepare') {
+      prepareCalls += 1;
+      return Response.json({ code: 'RESOURCE_NOT_FOUND', message: '대기 중인 캡차가 없습니다.' }, { status: 404 });
+    }
+  });
+
+  const user = await openHistory();
+  // 연속 IDLE 2건이 1줄 접힘 요약으로 압축되고 개별 스텝은 숨겨져 있다
+  const idleToggle = await ui.screen.findByRole('button', { name: '실행 없음 2회 연속, 펼치기' });
+  assert.equal(ui.screen.queryByText('연속 유휴 2 · 스킵'), null);
+  assert.equal(ui.screen.queryByText('해당 시점의 자동화 판단 결과'), null);
+  assert.equal(ui.screen.queryByText('raid:boss-77'), null);
+
+  // 진단 정보 펼침에서 reasonCode, evidenceCaseId, scopeKey 확인
+  await user.press(ui.screen.getAllByRole('button', { name: '진단 정보 보기' })[0]);
+  assert.ok(ui.screen.getByText('RAID_UNOBSERVED'));
+  assert.ok(ui.screen.getByText('ev-77'));
+  assert.ok(ui.screen.getByText('raid:boss-77'));
+
+  // 연속 IDLE 펼치면 상세 스텝이 보이고 중복 시각/상투 문구는 제거된다
+  await user.press(idleToggle);
+  assert.ok(ui.screen.getByText('연속 유휴 1 · 스킵'));
+  assert.ok(ui.screen.getByText('연속 유휴 2 · 스킵'));
+  assert.equal(ui.screen.queryByText('현재 실행 조건을 만족하는 작업이 없음'), null);
+
+  // 전투 관문 카드의 '지금 인증하기' 버튼으로 캡차 인증 열기
+  await user.press(ui.screen.getByRole('button', { name: '캡차 인증 열기' }));
+  assert.ok(await ui.screen.findByText('대기 중인 캡차가 없습니다.'));
+  assert.equal(prepareCalls, 1);
+  await user.press(ui.screen.getByRole('button', { name: '닫기' }));
+
+  // Android BackHandler로 판단 이력에서 홈 대시보드로 복귀
+  const onHardwareBack = back.mock.calls.filter(({ arguments: [event] }) => event === 'hardwareBackPress').at(-1)?.arguments[1];
+  assert.ok(onHardwareBack);
+  await ui.act(() => assert.equal(onHardwareBack(), true));
+  assert.ok(await ui.screen.findByText('판단 순서'));
+});
+
 async function openHistory() {
   await refreshTokenStorage.save('stored-session');
   await ui.render(React.createElement(App));
@@ -278,8 +370,13 @@ async function openHistory() {
   return user;
 }
 
-function historyPage(id: number, entryDisplayName: string, nextCursor: number | null = null): AutomationHistoryPage {
-  return { cycles: [{ id, result: 'IDLE', selectedEntryId: null, startedAt: observedAt, finishedAt: observedAt, events: [{
+function historyPage(
+  id: number,
+  entryDisplayName: string,
+  nextCursor: number | null = null,
+  result: AutomationHistoryPage['cycles'][number]['result'] = 'ACTION_SELECTED',
+): AutomationHistoryPage {
+  return { cycles: [{ id, result, selectedEntryId: null, startedAt: observedAt, finishedAt: observedAt, events: [{
     id, sequence: 1, entryId: 1, type: 'FISHING', entryDisplayName, kind: 'EVALUATED', reasonCode: 'TEST',
     message: '낚시 항목을 확인했습니다.', targetKey: null, targetName: null, actionKind: null,
     presetId: null, presetName: null, nextRunAt: null, occurredAt: observedAt,

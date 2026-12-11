@@ -140,14 +140,10 @@ export function HomeTabScreen({
   }, [onDetailModeChange, route]);
 
   useEffect(() => {
-    if (route === 'editor' || (route === 'dashboard' && !rulesOpen)) return undefined;
+    if (route === 'editor' || route === 'history' || (route === 'dashboard' && !rulesOpen)) return undefined;
     const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
       if (route === 'dashboard') {
         setRulesOpen(false);
-        return true;
-      }
-      if (route === 'history') {
-        setRoute('dashboard');
         return true;
       }
       confirmPresetNavigation(presetEditor, () => setRoute(route === 'preset' ? 'settings' : 'dashboard'));
@@ -261,10 +257,17 @@ export function HomeTabScreen({
 
   function openModule(entryId: number) {
     setRulesOpen(false);
+    const liveEntries = live.aggregate?.entries ?? [];
+    const liveIndex = liveEntries.findIndex(({ id }) => id === entryId);
+    const liveEntry = liveIndex >= 0 ? liveEntries[liveIndex] : undefined;
     if (presetEditor) {
       confirmPresetNavigation(presetEditor, () => { void (async () => {
         if (!await presetEditor.beginCurrentEdit() || !mounted.current) return;
-        const entry = presetEditor.draft.getSnapshot().aggregate?.entries.find(item => item.id === entryId);
+        const draftEntries = presetEditor.draft.getSnapshot().aggregate?.entries ?? [];
+        const entry = draftEntries.find(item => item.id === entryId)
+          ?? (liveEntry && liveIndex >= 0 && draftEntries[liveIndex]?.type === liveEntry.type
+            ? draftEntries[liveIndex]
+            : undefined);
         if (entry) openEntryDetail(entry); else setRoute('preset');
       })(); });
       return;
@@ -421,21 +424,23 @@ export function HomeTabScreen({
         onLoadBattleMaps={onLoadBattleMaps}
         otherMapGroups={aggregate.entries.filter((candidate) => candidate.type === 'BATTLE_MAP' && candidate.id !== entry.id)}
         onMoveMap={(sourceEntryId, categoryId, mapCode, targetExecutionOrder) => {
-          const source = aggregate.entries.find((candidate) => candidate.id === sourceEntryId && candidate.type === 'BATTLE_MAP');
-          if (!source) {
+          const latestEntries = settingsController.getSnapshot().aggregate?.entries ?? aggregate.entries;
+          const source = latestEntries.find((candidate) => candidate.id === sourceEntryId && candidate.type === 'BATTLE_MAP');
+          const target = latestEntries.find((candidate) => candidate.id === entry.id && candidate.type === 'BATTLE_MAP');
+          if (!source || !target) {
             settingsController.showMessage('원본 전투 맵 묶음을 다시 확인해 주세요.');
             return Promise.resolve(false);
           }
-          return settingsController.moveMapBetweenGroups(entry.id, {
+          return settingsController.moveMapBetweenGroups(target.id, {
             sourceEntryId,
             sourceSettingsRevision: source.settingsRevision ?? '0',
-            targetSettingsRevision: entry.settingsRevision ?? '0',
+            targetSettingsRevision: target.settingsRevision ?? '0',
             categoryId,
             mapCode,
             targetExecutionOrder,
           });
         }}
-        onSave={async (request) => {
+        onSave={async (request, options) => {
           const saved = await settingsController.saveBattleMapGroup(entry.id, {
             settingsRevision: entry.settingsRevision ?? '0',
             displayName: request.displayName ?? entry.displayName ?? null,
@@ -443,7 +448,7 @@ export function HomeTabScreen({
             maps: request.maps,
             minimumRemainingTime: request.minimumRemainingTime,
           });
-          if (saved) closeEditor();
+          if (saved && !options?.keepOpen) closeEditor();
           return saved;
         }}
       />
@@ -470,28 +475,30 @@ export function HomeTabScreen({
         onLoadBattleMaps={onLoadBattleMaps}
         otherMapGroups={aggregate.entries.filter((candidate) => candidate.type === 'ADVENTURE_MAP' && candidate.id !== entry.id)}
         onMoveMap={(sourceEntryId, categoryId, mapCode, targetExecutionOrder) => {
-          const source = aggregate.entries.find((candidate) => candidate.id === sourceEntryId && candidate.type === 'ADVENTURE_MAP');
-          if (!source) {
+          const latestEntries = settingsController.getSnapshot().aggregate?.entries ?? aggregate.entries;
+          const source = latestEntries.find((candidate) => candidate.id === sourceEntryId && candidate.type === 'ADVENTURE_MAP');
+          const target = latestEntries.find((candidate) => candidate.id === entry.id && candidate.type === 'ADVENTURE_MAP');
+          if (!source || !target) {
             settingsController.showMessage('원본 모험맵 묶음을 다시 확인해 주세요.');
             return Promise.resolve(false);
           }
-          return settingsController.moveMapBetweenGroups(entry.id, {
+          return settingsController.moveMapBetweenGroups(target.id, {
             sourceEntryId,
             sourceSettingsRevision: source.settingsRevision ?? '0',
-            targetSettingsRevision: entry.settingsRevision ?? '0',
+            targetSettingsRevision: target.settingsRevision ?? '0',
             categoryId,
             mapCode,
             targetExecutionOrder,
           });
         }}
-        onSave={async (request) => {
+        onSave={async (request, options) => {
           const saved = await settingsController.saveAdventureMapGroup(entry.id, {
             settingsRevision: entry.settingsRevision ?? '0',
             displayName: request.displayName ?? entry.displayName ?? null,
             enabled: request.enabled,
             maps: request.maps,
           });
-          if (saved) closeEditor();
+          if (saved && !options?.keepOpen) closeEditor();
           return saved;
         }}
       />
@@ -518,6 +525,7 @@ export function HomeTabScreen({
 
   if (route === 'history') return <AutomationHistoryScreen
     onBack={() => setRoute('dashboard')}
+    onOpenCaptcha={onOpenCaptcha}
     load={(cursor) => automationController.fetchHistory(cursor)}
     loadConvergence={() => automationController.fetchConvergence()}
     entryName={(id) => {

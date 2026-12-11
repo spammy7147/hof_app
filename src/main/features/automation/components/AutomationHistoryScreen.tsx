@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,10 +14,12 @@ import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenHeader } from '../../../components/ScreenHeader';
 import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatCompactTimestamp } from '../../../domain/compactTime';
+import { groupConsecutiveIdleCycles } from '../../../domain/automationHistory';
 import { AUTOMATION_TYPE_METADATA } from '../../../domain/typedAutomation';
 import { AppAlert } from '../../../platform/AppAlert';
 import { convergenceActionLabel } from '../../../domain/automationConvergence';
 import { theme } from '../../../styles/theme';
+import { useAutomationEditorBack } from '../useAutomationEditorBack';
 import type {
   AutomationConvergenceStatus,
   AutomationHistoryEvent,
@@ -28,6 +30,7 @@ import type {
 
 type AutomationHistoryScreenProps = {
   onBack: () => void;
+  onOpenCaptcha?: () => void;
   load: (cursor?: number) => Promise<AutomationHistoryPage>;
   loadConvergence?: () => Promise<AutomationConvergenceStatus>;
   entryName?: (entryId: number | null) => string | null;
@@ -37,6 +40,7 @@ type AutomationHistoryScreenProps = {
 
 export function AutomationHistoryScreen({
   onBack,
+  onOpenCaptcha,
   load,
   loadConvergence,
   entryName,
@@ -50,6 +54,8 @@ export function AutomationHistoryScreen({
   const [convergenceLoading, setConvergenceLoading] = useState(false);
   const [convergenceError, setConvergenceError] = useState<string | null>(null);
   const [releasingKey, setReleasingKey] = useState<string | null>(null);
+  const [expandedIdleGroups, setExpandedIdleGroups] = useState<Record<string, boolean>>({});
+  useAutomationEditorBack(onBack, releasingKey != null);
   const loaders = useRef({ load, loadConvergence, allowFreshDecision, allowLocalFreshDecision });
   useLayoutEffect(() => { loaders.current = { load, loadConvergence, allowFreshDecision, allowLocalFreshDecision }; });
   const mounted = useRef(false);
@@ -120,13 +126,16 @@ export function AutomationHistoryScreen({
     setConvergenceLoading(false); setReleasingKey(`${kind}:${id}`); setConvergenceError(null);
     try {
       const result = await allow(id);
-      if (isCurrent()) setConvergence(result);
+      if (isCurrent()) {
+        setConvergence(result);
+        void fetchPage();
+      }
     } catch (reason) {
       if (isCurrent()) setConvergenceError(reason instanceof Error ? reason.message : '새 행동 판단을 허용하지 못했습니다.');
     } finally {
       if (isCurrent()) { releaseBusy.current = false; setReleasingKey(null); }
     }
-  }, []);
+  }, [fetchPage]);
   const confirmRelease = (id: number, kind: 'remote' | 'local', name: string, scope: string, criterion: string) => {
     if (!mounted.current || releaseBusy.current) return;
     AppAlert.alert('새 행동 판단 허용', [
@@ -140,8 +149,12 @@ export function AutomationHistoryScreen({
     ]);
   };
   const { cycles, nextCursor } = history;
+  const displayEntries = useMemo(() => groupConsecutiveIdleCycles(cycles), [cycles]);
   const loading = loadingPage != null;
   const latestEvent = cycles[0]?.events.at(-1);
+  const toggleIdleGroup = useCallback((groupKey: string) => {
+    setExpandedIdleGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }));
+  }, []);
   const showConvergenceSection = loadConvergence != null && (
     convergenceLoading
     || convergenceError != null
@@ -186,6 +199,16 @@ export function AutomationHistoryScreen({
                   <Text style={[styles.convergenceMessage, styles.gateDetail]}>{convergence.battleGate.reason}</Text>
                   <MetaRow label="영향" labelStyle={styles.gateDetail} value={convergence.battleGate.impactScope} valueStyle={styles.metaStrong} />
                   <Text style={[styles.releaseCondition, styles.gateDetail]}>{convergence.battleGate.releaseCondition}</Text>
+                  {onOpenCaptcha ? (
+                    <PrimaryButton
+                      accessibilityLabel="캡차 인증 열기"
+                      label="지금 인증하기"
+                      onPress={onOpenCaptcha}
+                      size="compact"
+                      style={styles.releaseButton}
+                      variant="primary"
+                    />
+                  ) : null}
                 </View>
                 <Text style={styles.nonBattleNotice}>다른 비전투 자동화는 계속 진행됩니다.</Text>
               </>
@@ -205,7 +228,11 @@ export function AutomationHistoryScreen({
                 {item.nextProbeAt ? (
                   <MetaRow label="다음 확인" value={formatCompactTimestamp(item.nextProbeAt)} valueStyle={styles.nextValue} />
                 ) : null}
-                <DiagnosticDisclosure evidenceCaseId={item.evidenceCaseId} reasonCode={item.reasonCode} />
+                <DiagnosticDisclosure
+                  evidenceCaseId={item.evidenceCaseId}
+                  reasonCode={item.reasonCode}
+                  scopeKey={item.scopeKey}
+                />
                 {item.canAllowFreshDecision && allowFreshDecision ? (
                   <PrimaryButton
                     accessibilityLabel={`${convergenceActionLabel(item.actionKind)} 새 행동 판단 허용`}
@@ -241,7 +268,10 @@ export function AutomationHistoryScreen({
                 {item.nextAttemptAt ? (
                   <MetaRow label="다음 후처리" value={formatCompactTimestamp(item.nextAttemptAt)} valueStyle={styles.nextValue} />
                 ) : null}
-                <DiagnosticDisclosure evidenceCaseId={item.evidenceCaseId} reasonCode={item.reasonCode} />
+                <DiagnosticDisclosure
+                  evidenceCaseId={item.evidenceCaseId}
+                  reasonCode={item.reasonCode}
+                />
                 {item.canAllowFreshDecision && allowLocalFreshDecision ? (
                   <PrimaryButton
                     accessibilityLabel={`${actionLabel(item.actionKind)} 후처리 보류 새 행동 판단 허용`}
@@ -290,8 +320,7 @@ export function AutomationHistoryScreen({
             {latestEvent.targetName || latestEvent.targetKey ? (
               <MetaRow label="대상" value={latestEvent.targetName ?? latestEvent.targetKey ?? ''} valueStyle={styles.targetValue} />
             ) : null}
-            <Text style={styles.statusMessage}>{displayMessage(latestEvent)}</Text>
-            <MetaRow label="현재 판단" value={diagnosticSummary(latestEvent)} valueStyle={styles.statusDiagnosticValue} />
+            <Text style={styles.statusMessage}>{displayMessage(latestEvent) || reasonLabel(latestEvent.reasonCode)}</Text>
             <TypedWaitDiagnostic event={latestEvent} />
             {latestEvent.nextRunAt ? (
               <MetaRow label={nextRunLabel(latestEvent)} value={formatCompactTimestamp(latestEvent.nextRunAt)} valueStyle={styles.nextValue} />
@@ -299,50 +328,36 @@ export function AutomationHistoryScreen({
           </SectionCard>
         ) : null}
 
-        {cycles.map((cycle) => {
-          const steps = historySteps(cycle);
-          return (
-            <SectionCard key={cycle.id} style={styles.cycle}>
-              <View style={styles.cycleHeader}>
-                <View style={styles.cycleHeaderCopy}>
-                  <Text style={styles.time}>{formatCompactTimestamp(cycle.startedAt)}</Text>
-                  <Text style={styles.cycleMeta}>판단 과정 {cycle.topLevelStepCount ?? steps.length}단계</Text>
-                </View>
-                <Text style={[styles.resultBadge, cycle.result === 'FATAL' && styles.resultBadgeDanger]}>
-                  {resultLabel(cycle.result)}
-                </Text>
+        {displayEntries.map((entry) => {
+          if (entry.kind === 'IDLE_GROUP') {
+            const expanded = expandedIdleGroups[entry.key] === true;
+            const newestTime = formatCompactTimestamp(entry.cycles[0].startedAt);
+            const oldestTime = formatCompactTimestamp(entry.cycles[entry.cycles.length - 1].startedAt);
+            const rangeText = newestTime === oldestTime ? newestTime : `${oldestTime} ~ ${newestTime}`;
+            return (
+              <View key={entry.key} style={styles.idleGroup}>
+                <Pressable
+                  accessibilityLabel={`실행 없음 ${entry.cycles.length}회 연속, ${expanded ? '접기' : '펼치기'}`}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => toggleIdleGroup(entry.key)}
+                  style={({ pressed }) => [styles.idleSummaryRow, pressed && styles.pressed]}
+                >
+                  {expanded
+                    ? <ChevronDown color={theme.colors.textMuted} size={15} />
+                    : <ChevronRight color={theme.colors.textMuted} size={15} />}
+                  <Text numberOfLines={1} style={styles.idleSummaryTitle}>
+                    실행 없음 {entry.cycles.length}회 연속
+                  </Text>
+                  <Text numberOfLines={1} style={styles.idleSummaryTime}>{rangeText}</Text>
+                </Pressable>
+                {expanded ? entry.cycles.map((cycle) => (
+                  <HistoryCycleCard key={cycle.id} cycle={cycle} />
+                )) : null}
               </View>
-              {steps.map((step) => (
-                <Fragment key={`step-${step.sequence}-${step.event.id}`}>
-                  <CardDivider />
-                  <View style={styles.event}>
-                    <Text style={styles.sequence}>{step.sequence}</Text>
-                    <View style={styles.eventCopy}>
-                      <HistoryEventContent event={step.event} />
-                      {step.executionEvents.length > 0 ? (
-                        <View
-                          accessibilityLabel={`${step.event.entryDisplayName ?? (step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화')} 사이클 실행 단계`}
-                          style={styles.executionGroup}
-                        >
-                          <Text style={styles.executionHeading}>
-                            {step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화'} 사이클 · 실행
-                          </Text>
-                          {step.executionEvents.map((event, index) => (
-                            <Fragment key={event.id}>
-                              {index > 0 ? <CardDivider /> : null}
-                              <View style={styles.executionEvent}>
-                                <HistoryEventContent event={event} />
-                              </View>
-                            </Fragment>
-                          ))}
-                        </View>
-                      ) : null}
-                    </View>
-                  </View>
-                </Fragment>
-              ))}
-            </SectionCard>
-          );
+            );
+          }
+          return <HistoryCycleCard key={entry.key} cycle={entry.cycle} />;
         })}
 
         {loading ? <ActivityIndicator accessibilityLabel="자동화 기록 불러오는 중" color={theme.colors.primary} /> : null}
@@ -379,15 +394,64 @@ function MetaRow({
   );
 }
 
+function HistoryCycleCard({ cycle }: { cycle: AutomationHistoryCycle }) {
+  const steps = historySteps(cycle);
+  const cycleTimestamp = formatCompactTimestamp(cycle.startedAt);
+  return (
+    <SectionCard style={styles.cycle}>
+      <View style={styles.cycleHeader}>
+        <View style={styles.cycleHeaderCopy}>
+          <Text style={styles.time}>{cycleTimestamp}</Text>
+          <Text style={styles.cycleMeta}>판단 과정 {cycle.topLevelStepCount ?? steps.length}단계</Text>
+        </View>
+        <Text style={[styles.resultBadge, cycle.result === 'FATAL' && styles.resultBadgeDanger]}>
+          {resultLabel(cycle.result)}
+        </Text>
+      </View>
+      {steps.map((step) => (
+        <Fragment key={`step-${step.sequence}-${step.event.id}`}>
+          <CardDivider />
+          <View style={styles.event}>
+            <Text style={styles.sequence}>{step.sequence}</Text>
+            <View style={styles.eventCopy}>
+              <HistoryEventContent cycleTimestamp={cycleTimestamp} event={step.event} />
+              {step.executionEvents.length > 0 ? (
+                <View
+                  accessibilityLabel={`${step.event.entryDisplayName ?? (step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화')} 사이클 실행 단계`}
+                  style={styles.executionGroup}
+                >
+                  <Text style={styles.executionHeading}>
+                    {step.event.type ? AUTOMATION_TYPE_METADATA[step.event.type].label : '자동화'} 사이클 · 실행
+                  </Text>
+                  {step.executionEvents.map((event, index) => (
+                    <Fragment key={event.id}>
+                      {index > 0 ? <CardDivider /> : null}
+                      <View style={styles.executionEvent}>
+                        <HistoryEventContent cycleTimestamp={cycleTimestamp} event={event} />
+                      </View>
+                    </Fragment>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </Fragment>
+      ))}
+    </SectionCard>
+  );
+}
+
 function DiagnosticDisclosure({
   reasonCode,
   evidenceCaseId,
+  scopeKey,
 }: {
   reasonCode?: string | null;
   evidenceCaseId?: string | null;
+  scopeKey?: string | null;
 }) {
   const [expanded, setExpanded] = useState(false);
-  if (!reasonCode && !evidenceCaseId) return null;
+  if (!reasonCode && !evidenceCaseId && !scopeKey) return null;
 
   return (
     <View style={styles.disclosureWrapper}>
@@ -407,20 +471,33 @@ function DiagnosticDisclosure({
         <View style={styles.disclosureBody}>
           {reasonCode ? <MetaRow label="이유 코드" value={reasonCode} valueStyle={styles.diagnosticCode} /> : null}
           {evidenceCaseId ? <MetaRow label="증거" value={evidenceCaseId} valueStyle={styles.diagnosticCode} /> : null}
+          {scopeKey ? <MetaRow label="범위 키" value={scopeKey} valueStyle={styles.diagnosticCode} /> : null}
         </View>
       ) : null}
     </View>
   );
 }
 
-function HistoryEventContent({ event }: { event: AutomationHistoryEvent }) {
+function HistoryEventContent({
+  cycleTimestamp,
+  event,
+}: {
+  cycleTimestamp: string;
+  event: AutomationHistoryEvent;
+}) {
+  const eventTimestamp = formatCompactTimestamp(event.occurredAt);
+  const showEventTime = eventTimestamp !== cycleTimestamp;
+  const message = displayMessage(event) || reasonLabel(event.reasonCode);
+  const rawScopeKey = event.targetName && event.targetKey && event.targetKey !== event.targetName
+    ? event.targetKey
+    : null;
   return (
     <View style={styles.eventContent}>
       <View style={styles.eventTopRow}>
         <Text style={styles.eventTitle}>
           {event.entryDisplayName ?? (event.type ? AUTOMATION_TYPE_METADATA[event.type].label : '시스템')} · {event.reasonCode === 'ACTION_PREPARATION_FAILED' && event.kind === 'ACTION_FAILED' ? '준비 실패' : kindLabel(event.kind)}
         </Text>
-        <Text style={styles.eventTime}>{formatCompactTimestamp(event.occurredAt)}</Text>
+        {showEventTime ? <Text style={styles.eventTime}>{eventTimestamp}</Text> : null}
       </View>
       {event.targetName || event.targetKey ? (
         <MetaRow label="대상" value={event.targetName ?? event.targetKey ?? ''} valueStyle={styles.metaStrong} />
@@ -431,13 +508,12 @@ function HistoryEventContent({ event }: { event: AutomationHistoryEvent }) {
           {event.presetName || event.presetId ? <Text style={styles.detailChip}>프리셋 {event.presetName ?? `저장된 프리셋 ${event.presetId}`}</Text> : null}
         </View>
       ) : null}
-      <MetaRow label={messageLabel(event.kind)} value={displayMessage(event)} />
-      <MetaRow label="판단 내용" value={diagnosticSummary(event)} />
+      <MetaRow label={messageLabel(event.kind)} value={message} />
       <TypedWaitDiagnostic event={event} />
       {event.nextRunAt ? (
         <MetaRow label={nextRunLabel(event)} value={formatCompactTimestamp(event.nextRunAt)} valueStyle={styles.nextValue} />
       ) : null}
-      <DiagnosticDisclosure reasonCode={event.reasonCode} />
+      <DiagnosticDisclosure reasonCode={event.reasonCode} scopeKey={rawScopeKey} />
     </View>
   );
 }
@@ -497,9 +573,6 @@ const RAID_ALERT_DIAGNOSTICS = new Set<NonNullable<AutomationHistoryEvent['diagn
   'RAID_BATTLE_RESULT_UNKNOWN',
   'RAID_REWARD_RESULT_HELD',
 ]);
-function diagnosticSummary(event: AutomationHistoryEvent) {
-  return event.diagnosticKind ? diagnosticKindLabel(event.diagnosticKind) : reasonLabel(event.reasonCode);
-}
 function diagnosticKindLabel(value: NonNullable<AutomationHistoryEvent['diagnosticKind']>) {
   return ({
     RAID_HOF_COOLDOWN: 'HOF 관측 쿨타임',
@@ -681,10 +754,6 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.regular,
   },
-  statusDiagnosticValue: {
-    color: theme.colors.info,
-    fontWeight: theme.fontWeight.medium,
-  },
   targetValue: {
     color: theme.colors.primary,
     fontWeight: theme.fontWeight.semibold,
@@ -698,6 +767,36 @@ const styles = StyleSheet.create({
   typedDiagnosticTitle: {
     color: theme.colors.info,
     fontWeight: theme.fontWeight.semibold,
+  },
+  idleGroup: { gap: theme.spacing.sm },
+  idleSummaryRow: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.lg,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    minHeight: theme.control.touchTarget,
+    paddingHorizontal: theme.layout.cardPadding,
+    paddingVertical: theme.spacing.sm,
+  },
+  idleSummaryTitle: {
+    color: theme.colors.textSecondary,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  idleSummaryTime: {
+    color: theme.colors.textMuted,
+    flexShrink: 0,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   cycle: { gap: theme.spacing.sm },
   cycleHeader: {

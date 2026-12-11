@@ -1,13 +1,14 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useAutomationEditorBack } from '../useAutomationEditorBack';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, Save } from 'lucide-react-native';
+import { ChevronRight, Save, Trash2 } from 'lucide-react-native';
 import { NestableScrollContainer } from 'react-native-draggable-flatlist';
 
 import { ThemedTextInput } from '../../../components/FormField';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenHeader } from '../../../components/ScreenHeader';
+import { AppAlert } from '../../../platform/AppAlert';
 
 import type { PartyPresetCatalogResource } from '../../../domain/partyPresetCatalogModule';
 import { formatAutomationPresetSelection } from '../../../domain/partyPresets';
@@ -33,25 +34,56 @@ type Props = {
 type SelectedTarget = { key: string; name: string; preset: PresetSelection };
 type AvailableTarget = { key: string; name: string; map?: BattleMapResponse };
 
+function initialSelectedTargets(entry: TypedAutomationEntryResponse): SelectedTarget[] {
+  if (entry.type === 'FISHING') return (entry.fishingMaps ?? []).map((item) => ({ key: item.mapCode, name: item.displayName ?? item.mapCode, preset: item }));
+  if (entry.type === 'UNION') return (entry.unionMaps ?? []).map((item) => ({
+    key: item.mapCode,
+    name: resolveUnionMapDisplayName(item.mapCode, item.displayName),
+    preset: item,
+  }));
+  if (entry.type === 'RAID') return (entry.raidTargets ?? []).map((item) => ({ key: item.raidId, name: item.displayName, preset: item }));
+  return [];
+}
+
+function serializeSelectionState(enabled: boolean, selected: readonly SelectedTarget[]): string {
+  return JSON.stringify([
+    enabled,
+    selected.map(({ key, preset }) => [key, preset.presetMode, preset.partyPresetId]),
+  ]);
+}
+
 export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, onLoadBattleMaps, onLoadRaidTargets, partyPresetCatalog, onSave }: Props) {
-  useAutomationEditorBack(onBack, saving);
   const [enabled, setEnabled] = useState(entry.enabled);
   const [catalog, setCatalog] = useState<AvailableTarget[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [catalogReload, setCatalogReload] = useState(0);
   const [activeTab, setActiveTab] = useState<AutomationMapEditorTab>('SELECTED');
   const [query, setQuery] = useState('');
   const [activePresetKey, setActivePresetKey] = useState<string | null>(null);
-  const [selected, setSelected] = useState<SelectedTarget[]>(() => {
-    if (entry.type === 'FISHING') return (entry.fishingMaps ?? []).map((item) => ({ key: item.mapCode, name: item.displayName ?? item.mapCode, preset: item }));
-    if (entry.type === 'UNION') return (entry.unionMaps ?? []).map((item) => ({
-      key: item.mapCode,
-      name: resolveUnionMapDisplayName(item.mapCode, item.displayName),
-      preset: item,
-    }));
-    if (entry.type === 'RAID') return (entry.raidTargets ?? []).map((item) => ({ key: item.raidId, name: item.displayName, preset: item }));
-    return [];
-  });
+  const [selected, setSelected] = useState<SelectedTarget[]>(() => initialSelectedTargets(entry));
+  const baselineRef = useRef<string>(serializeSelectionState(entry.enabled, initialSelectedTargets(entry)));
+  const dirty = serializeSelectionState(enabled, selected) !== baselineRef.current;
+
+  const requestBack = useCallback(() => {
+    if (saving) return;
+    if (!dirty) {
+      onBack();
+      return;
+    }
+    const typeLabel = AUTOMATION_TYPE_METADATA[entry.type].label;
+    AppAlert.alert(
+      '변경 사항을 버릴까요?',
+      `저장하지 않은 ${typeLabel} 자동화 설정이 있습니다.`,
+      [
+        { text: '계속 편집', style: 'cancel' },
+        { text: '나가기', style: 'destructive', onPress: () => { if (!saving) onBack(); } },
+      ],
+    );
+  }, [dirty, entry.type, onBack, saving]);
+
+  useAutomationEditorBack(requestBack, saving);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -76,7 +108,7 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
       .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : '목록을 불러오지 못했습니다.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [entry.type, onLoadBattleMaps, onLoadRaidTargets]);
+  }, [catalogReload, entry.type, onLoadBattleMaps, onLoadRaidTargets]);
   useEffect(() => {
     if (catalog.length === 0) return;
     setSelected((current) => {
@@ -106,15 +138,22 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
     setSelected((current) => current.map((item) => item.key === key ? { ...item, preset } : item));
   }
   async function save() {
-    if (entry.type === 'FISHING') return onSave({ enabled, maps: selected.map((item, executionOrder) => ({
-      ...item.preset, categoryId: 'battle_map', mapCode: item.key, executionOrder,
-    })) });
-    if (entry.type === 'UNION') return onSave({ enabled, maps: selected.map((item, executionOrder) => ({
-      ...item.preset, categoryId: 'union', mapCode: item.key, executionOrder,
-    })) });
-    return onSave({ enabled, targets: selected.map((item, executionOrder) => ({
-      ...item.preset, raidId: item.key, displayName: item.name, executionOrder,
-    })) });
+    let saved = false;
+    if (entry.type === 'FISHING') {
+      saved = await onSave({ enabled, maps: selected.map((item, executionOrder) => ({
+        ...item.preset, categoryId: 'battle_map', mapCode: item.key, executionOrder,
+      })) });
+    } else if (entry.type === 'UNION') {
+      saved = await onSave({ enabled, maps: selected.map((item, executionOrder) => ({
+        ...item.preset, categoryId: 'union', mapCode: item.key, executionOrder,
+      })) });
+    } else {
+      saved = await onSave({ enabled, targets: selected.map((item, executionOrder) => ({
+        ...item.preset, raidId: item.key, displayName: item.name, executionOrder,
+      })) });
+    }
+    if (saved) baselineRef.current = serializeSelectionState(enabled, selected);
+    return saved;
   }
 
   function moveSelected(key: string, offset: -1 | 1) {
@@ -145,7 +184,7 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
     return <View style={styles.screen}>
       <ScreenHeader
         backAccessibilityLabel={`${typeLabel} 자동화 뒤로`}
-        onBack={() => { if (!controlsDisabled) onBack(); }}
+        onBack={requestBack}
         right={(
           <Switch
             accessibilityLabel={`${typeLabel} 자동화 사용`}
@@ -200,7 +239,19 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
         </> : <>
           <Text style={styles.section}>맵 찾기</Text>
           {loading ? <View style={styles.loadingRow}><ActivityIndicator color={theme.colors.primary} /><Text style={styles.muted}>{typeLabel} 목록 불러오는 중</Text></View> : null}
-          {error ? <Text style={styles.warning}>{error}</Text> : null}
+          {error ? (
+            <View style={styles.errorRow}>
+              <Text accessibilityRole="alert" style={[styles.warning, styles.errorCopy]}>{error}</Text>
+              <PrimaryButton
+                accessibilityLabel="목록 다시 불러오기"
+                disabled={loading || controlsDisabled}
+                label="다시 시도"
+                onPress={() => setCatalogReload((value) => value + 1)}
+                size="compact"
+                variant="secondary"
+              />
+            </View>
+          ) : null}
           {!loading && !error && filteredCatalog.length === 0 ? <Text style={styles.muted}>검색 가능한 {typeLabel} 대상이 없습니다.</Text> : null}
           {filteredCatalog.map((target) => {
             const targetSelected = selected.some((item) => item.key === target.key);
@@ -259,7 +310,7 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
   return <View style={styles.screen}>
     <ScreenHeader
       backAccessibilityLabel="자동화 설정으로"
-      onBack={onBack}
+      onBack={requestBack}
       subtitle={description(entry.type)}
       title={`${AUTOMATION_TYPE_METADATA[entry.type].label} 자동화`}
     />
@@ -268,21 +319,47 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
       <Text style={styles.label}>자동화 사용</Text>
       <Switch
         accessibilityLabel="자동화 사용"
+        disabled={saving}
         onValueChange={setEnabled}
         value={enabled}
       />
     </View>
-    {mutationMessage ? <Text style={styles.warning}>{mutationMessage}</Text> : null}
+    {mutationMessage ? <Text accessibilityRole="alert" style={styles.warning}>{mutationMessage}</Text> : null}
     <>
       <Text style={styles.section}>{entry.type === 'FISHING' ? '선택한 낚시 전투 맵' : '선택한 대상 · 위에서부터 순환'}</Text>
       {selected.length === 0 ? <Text style={styles.muted}>대상을 하나 이상 선택해 주세요.</Text> : selected.map((item, index) => <View key={item.key} style={styles.target}>
-        <Text style={styles.targetName}>{index + 1}. {item.name}</Text>
-        <PresetTrigger name={item.name} value={item.preset} presets={presets} onPress={() => setActivePresetKey(item.key)} />
+        <View style={styles.targetHeader}>
+          <Text style={styles.targetName}>{index + 1}. {item.name}</Text>
+          <Pressable
+            accessibilityLabel={`${item.name} 제거`}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: saving }}
+            disabled={saving}
+            onPress={() => setSelected((current) => current.filter((candidate) => candidate.key !== item.key))}
+            style={({ pressed }) => [styles.removeButton, saving && styles.disabled, pressed && !saving && styles.pressed]}
+          >
+            <Trash2 color={theme.colors.danger} size={15} />
+            <Text style={styles.removeButtonText}>제거</Text>
+          </Pressable>
+        </View>
+        <PresetTrigger disabled={saving} name={item.name} value={item.preset} presets={presets} onPress={() => setActivePresetKey(item.key)} />
       </View>)}
       <Text style={styles.section}>{entry.type === 'FISHING' ? '관측된 낚시 전투 맵' : '선택 가능 목록'}</Text>
       {loading ? <ActivityIndicator color={theme.colors.primary} /> : null}
-      {error ? <Text style={styles.warning}>{error}</Text> : null}
-      {catalog.map((target) => <Pressable key={target.key} accessibilityLabel={`${target.name} ${entry.type === 'RAID' ? '레이드 ' : ''}${selected.some((item) => item.key === target.key) ? '선택됨' : '추가'}`} accessibilityRole="checkbox" accessibilityState={{ checked: selected.some((item) => item.key === target.key) }} onPress={() => toggle(target)} style={styles.catalogRow}>
+      {error ? (
+        <View style={styles.errorRow}>
+          <Text accessibilityRole="alert" style={[styles.warning, styles.errorCopy]}>{error}</Text>
+          <PrimaryButton
+            accessibilityLabel="목록 다시 불러오기"
+            disabled={loading || saving}
+            label="다시 시도"
+            onPress={() => setCatalogReload((value) => value + 1)}
+            size="compact"
+            variant="secondary"
+          />
+        </View>
+      ) : null}
+      {catalog.map((target) => <Pressable key={target.key} accessibilityLabel={`${target.name} ${entry.type === 'RAID' ? '레이드 ' : ''}${selected.some((item) => item.key === target.key) ? '선택됨' : '추가'}`} accessibilityRole="checkbox" accessibilityState={{ checked: selected.some((item) => item.key === target.key), disabled: saving }} disabled={saving} onPress={() => toggle(target)} style={styles.catalogRow}>
         <Text style={styles.targetName}>{target.name}</Text><Text style={styles.state}>{selected.some((item) => item.key === target.key) ? '선택됨' : '추가'}</Text>
       </Pressable>)}
     </>
@@ -314,8 +391,8 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
   </NestableScrollContainer></View>;
 }
 
-function PresetTrigger({ name, value, presets, onPress }: { name: string; value: PresetSelection; presets: Parameters<typeof formatAutomationPresetSelection>[1]; onPress: () => void }) {
-  return <Pressable accessibilityLabel={`${name} 프리셋 선택 열기`} accessibilityRole="button" accessibilityValue={{ text: formatAutomationPresetSelection(value, presets) }} onPress={onPress} style={styles.presetTrigger}>
+function PresetTrigger({ disabled, name, value, presets, onPress }: { disabled?: boolean; name: string; value: PresetSelection; presets: Parameters<typeof formatAutomationPresetSelection>[1]; onPress: () => void }) {
+  return <Pressable accessibilityLabel={`${name} 프리셋 선택 열기`} accessibilityRole="button" accessibilityState={{ disabled }} accessibilityValue={{ text: formatAutomationPresetSelection(value, presets) }} disabled={disabled} onPress={onPress} style={[styles.presetTrigger, disabled && styles.disabled]}>
     <Text style={styles.presetTriggerText}>{formatAutomationPresetSelection(value, presets)}</Text>
   </Pressable>;
 }
@@ -374,6 +451,37 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
     padding: theme.layout.cardPadding,
   },
+  targetHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    justifyContent: 'space-between',
+  },
+  removeButton: {
+    alignItems: 'center',
+    backgroundColor: theme.colors.dangerSoft,
+    borderRadius: theme.radius.sm,
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
+    justifyContent: 'center',
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
+    paddingHorizontal: theme.spacing.md,
+  },
+  removeButtonText: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  errorRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    justifyContent: 'space-between',
+  },
+  errorCopy: { flex: 1, minWidth: 0 },
+  pressed: { opacity: 0.78 },
   targetName: {
     color: theme.colors.text,
     flex: 1,

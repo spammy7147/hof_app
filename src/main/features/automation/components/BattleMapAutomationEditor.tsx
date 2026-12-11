@@ -60,7 +60,7 @@ type Props = {
   onLoadBattleMaps: (categoryId: string) => Promise<BattleMapResponse[]>;
   partyPresetCatalog: PartyPresetCatalogResource;
   onClearMutationMessage: () => void;
-  onSave: (request: UpdateBattleMapAutomationRequest & { displayName?: string | null }) => Promise<boolean>;
+  onSave: (request: UpdateBattleMapAutomationRequest & { displayName?: string | null }, options?: { keepOpen?: boolean }) => Promise<boolean>;
   otherMapGroups?: readonly TypedAutomationEntryResponse[];
   onMoveMap?: (
     sourceEntryId: number,
@@ -117,9 +117,9 @@ export function BattleMapAutomationEditor({
     [partyPresetCatalog.catalog.presets],
   );
   const presetsVerified = !presetState.loading && presetState.error == null;
-  const { draft, groupName, busy, controlsDisabled, saveDisabled, nameInvalid,
+  const { draft, groupName, busy, controlsDisabled, saveDisabled, invalid, nameInvalid,
     validationErrors, serverRefreshWarning, getDraft, updateDraft, updateEditableDraft, setGroupName,
-    isEditingDisabled, runMutation, save, requestBack } = useBattleMapGroupEditing({
+    isDirty, isEditingDisabled, runMutation, save, saveAndRun, requestBack } = useBattleMapGroupEditing({
     entry, catalog, saving, loading: !draftReady, validPresetIds,
     presetsVerified,
     onSave, onBack, onClearMutationMessage,
@@ -406,9 +406,34 @@ export function BattleMapAutomationEditor({
       return <BattleMapCatalogMapRow disabled={controlsDisabled} map={map} onPress={() => {
         if (isEditingDisabled()) return;
         if (!selected && owner && onMoveMap && map.mapCode != null) {
+          const ownerLabel = owner.displayName?.trim() || '다른 전투 맵 묶음';
+          if (isDirty()) {
+            if (invalid) {
+              Alert.alert(
+                '먼저 변경 사항을 정리해 주세요',
+                '저장하지 않은 변경 내용에 입력 오류가 있어 맵을 이동할 수 없습니다. 오류를 수정하고 저장한 뒤 다시 이동해 주세요.',
+                [{ text: '확인', style: 'cancel' }],
+              );
+              return;
+            }
+            Alert.alert(
+              `${map.name}을 이 묶음으로 이동할까요?`,
+              `저장하지 않은 변경 사항이 있습니다. 현재 설정을 먼저 저장한 뒤 ${ownerLabel}에서 제거하고 이 묶음의 마지막에 추가합니다.`,
+              [
+                { text: '취소', style: 'cancel' },
+                {
+                  text: '저장 후 이동',
+                  onPress: () => {
+                    void saveAndRun(() => onMoveMap(owner.id, map.categoryId, map.mapCode!, getDraft().maps.length));
+                  },
+                },
+              ],
+            );
+            return;
+          }
           Alert.alert(
             `${map.name}을 이 묶음으로 이동할까요?`,
-            `${owner.displayName?.trim() || '다른 전투 맵 묶음'}에서 제거하고 이 묶음의 마지막에 추가합니다.`,
+            `${ownerLabel}에서 제거하고 이 묶음의 마지막에 추가합니다.`,
             [
               { text: '취소', style: 'cancel' },
               {
@@ -444,7 +469,7 @@ export function BattleMapAutomationEditor({
         nested
       />
     );
-  }, [controlsDisabled, deleteSelectedMap, draft.maps, loadCategoryMaps, getDraft, isEditingDisabled, moveSelectedMap, runMutation, onMoveMap, otherMapGroups, query, renderSelectedMap, reorderSelectedMaps, toggleCatalogCategory, toggleCatalogGroup, updateDraft]);
+  }, [controlsDisabled, deleteSelectedMap, draft.maps, invalid, isDirty, loadCategoryMaps, getDraft, isEditingDisabled, moveSelectedMap, runMutation, saveAndRun, onMoveMap, otherMapGroups, query, renderSelectedMap, reorderSelectedMaps, toggleCatalogCategory, toggleCatalogGroup, updateDraft]);
 
   return (
     <View style={styles.screen}>

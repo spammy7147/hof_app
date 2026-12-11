@@ -3,6 +3,9 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import {
   AlertTriangle,
   ChevronRight,
+  Play,
+  Power,
+  PowerOff,
 } from 'lucide-react-native';
 
 import { PrimaryButton } from '../../../components/PrimaryButton';
@@ -88,16 +91,24 @@ export function UnifiedAutomationDashboard({
   const current = runtime.currentAction;
   const running = runtime.lifecycle === 'RUNNING' || runtime.lifecycle === 'DRAINING';
   const paused = runtime.lifecycle === 'PAUSED';
+  const stopped = runtime.lifecycle === 'STOPPED';
   const waiting = running && current == null && runtime.nextAttemptAt != null && runtime.waitReason !== 'LOOP_INTERVAL';
   const nextRound = running && current == null && runtime.waitReason === 'LOOP_INTERVAL';
   const automaticRetry = running && runtime.nextAttemptAt != null
     && runtime.stopReason != null && runtime.stopReason !== 'MANUAL_STOP';
+  const stoppedCaptcha = stopped && runtime.stopReason === 'CAPTCHA';
+  const stoppedLogin = stopped && runtime.stopReason === 'AUTHENTICATION';
+  const stoppedError = stopped
+    && (runtime.stopReason === 'NETWORK' || runtime.stopReason === 'FATAL' || runtime.stopReason === 'UNKNOWN');
   const networkRetry = automaticRetry && (runtime.stopReason === 'NETWORK' || runtime.stopReason === 'FATAL' || runtime.stopReason === 'UNKNOWN');
-  const waitingCaptcha = automaticRetry && runtime.stopReason === 'CAPTCHA';
-  const waitingLogin = automaticRetry && runtime.stopReason === 'AUTHENTICATION';
+  const waitingCaptcha = (automaticRetry && runtime.stopReason === 'CAPTCHA') || stoppedCaptcha;
+  const waitingLogin = (automaticRetry && runtime.stopReason === 'AUTHENTICATION') || stoppedLogin;
   const waitingForHof = waiting && !automaticRetry && runtime.waitReason === 'HOF_CONNECTION';
   const waitingForWork = waiting && !waitingForHof;
-  const hasWarningState = waitingCaptcha || waitingLogin || waitingForHof;
+  const gate = convergence?.battleGate ?? null;
+  const hasDangerState = networkRetry || stoppedError;
+  const hasWarningState = !hasDangerState && (waitingCaptcha || waitingLogin || waitingForHof || gate != null);
+  const hasWarningPill = hasWarningState || paused || runtime.lifecycle === 'DRAINING';
   const warnings = [...new Set(runtime.warnings)];
   const warningCount = warnings.length;
   const effectiveNow = nowMs ?? Date.now();
@@ -110,14 +121,12 @@ export function UnifiedAutomationDashboard({
     `준비 실패 ${failures.length}개`,
     Number.isFinite(nextPreparation) ? `다음 판단 ${formatCompactTimestamp(nextPreparation, effectiveNow)}` : null,
   ].filter(Boolean).join(' · ');
-  const stopped = runtime.lifecycle === 'STOPPED';
   const primaryAction = actionSaving && actionSaving !== 'stop' ? actionSaving : stopped ? 'start' : paused ? 'resume' : 'pause';
   const canStop = running || paused || actionSaving === 'stop';
   const draining = runtime.lifecycle === 'DRAINING' && actionSaving !== 'pause';
   const busy = actionSaving != null;
   const buttonColumns = canStop && width < 340 * Math.max(1, fontScale) ? 2 : canStop ? 4 : 3;
   const actionCell = { flexBasis: `${100 / buttonColumns}%` as const };
-  const gate = convergence?.battleGate;
   const showCaptchaAction = waitingCaptcha || gate != null;
   const remote = convergence?.items ?? [];
   const local = convergence?.localResults ?? [];
@@ -140,7 +149,7 @@ export function UnifiedAutomationDashboard({
         style={[
           styles.hero,
           hasWarningState && styles.warningHero,
-          networkRetry && styles.dangerHero,
+          hasDangerState && styles.dangerHero,
         ]}
       >
         <View style={styles.heroHeader}>
@@ -148,24 +157,24 @@ export function UnifiedAutomationDashboard({
             style={[
               styles.statusPill,
               !running && styles.idlePill,
-              hasWarningState && styles.warningPill,
-              networkRetry && styles.dangerPill,
+              hasWarningPill && styles.warningPill,
+              hasDangerState && styles.dangerPill,
             ]}
           >
             <View
               style={[
                 styles.statusDot,
                 !running && styles.idleDot,
-                hasWarningState && styles.warningDot,
-                networkRetry && styles.dangerDot,
+                hasWarningPill && styles.warningDot,
+                hasDangerState && styles.dangerDot,
               ]}
             />
             <Text
               style={[
                 styles.statusLabel,
                 !running && styles.idleStatusLabel,
-                hasWarningState && styles.warningStatusLabel,
-                networkRetry && styles.dangerText,
+                hasWarningPill && styles.warningStatusLabel,
+                hasDangerState && styles.dangerText,
               ]}
             >
               {statusLabel(aggregate)}
@@ -187,8 +196,27 @@ export function UnifiedAutomationDashboard({
             {runtime.lastError ? <Text style={styles.stopReason}>{runtime.lastError}</Text> : null}
             {current ? <CurrentAction current={current} /> : null}
           </>
+        ) : stoppedError ? (
+          <>
+            <Text style={styles.stopTitle}>
+              {runtime.stopReason === 'NETWORK'
+                ? '네트워크 오류로 자동화가 중지되었습니다.'
+                : '자동화 오류로 중지되었습니다.'}
+            </Text>
+            {runtime.lastError ? <Text style={styles.dangerTextBox}>{runtime.lastError}</Text> : null}
+          </>
+        ) : stoppedCaptcha ? (
+          <>
+            <Text style={styles.stopTitle}>캡차 인증이 필요해 자동화가 중지되었습니다. 인증 후 다시 시작해 주세요.</Text>
+            {runtime.lastError ? <Text style={styles.stopReason}>{runtime.lastError}</Text> : null}
+          </>
         ) : waitingCaptcha ? (
           <Text style={styles.stopTitle}>캡차 인증이 필요합니다. 해결될 때까지 자동으로 다시 확인합니다.</Text>
+        ) : stoppedLogin ? (
+          <>
+            <Text style={styles.stopTitle}>HOF 로그인이 필요해 자동화가 중지되었습니다. 로그인 설정을 확인한 뒤 다시 시작해 주세요.</Text>
+            {runtime.lastError ? <Text style={styles.stopReason}>{runtime.lastError}</Text> : null}
+          </>
         ) : waitingLogin ? (
           <Text style={styles.stopTitle}>HOF 로그인이 필요합니다. 저장된 로그인 정보로 {retryDelay(runtime.nextAttemptAt, nowMs)} 다시 시도합니다.</Text>
         ) : waitingForHof ? (
@@ -197,13 +225,27 @@ export function UnifiedAutomationDashboard({
           <Text style={styles.stopTitle}>한 순환을 마쳤습니다. 1번부터 다시 확인합니다.</Text>
         ) : waitingForWork ? (
           <Text style={styles.stopTitle}>현재 진행할 작업이 없습니다. 실행 가능한 작업이 생기면 자동으로 계속합니다.</Text>
-        ) : current == null && paused ? (
-          <Text style={styles.stopTitle}>일시정지 상태입니다. 재개하면 최신 상태에서 다시 판단합니다.</Text>
-        ) : current == null && stopped ? (
-          <Text style={styles.stopTitle}>자동화가 정지되어 있습니다.</Text>
+        ) : paused ? (
+          <>
+            <Text style={styles.stopTitle}>일시정지 상태입니다. 재개하면 최신 상태에서 다시 판단합니다.</Text>
+            {current ? <CurrentAction current={current} /> : null}
+          </>
+        ) : stopped ? (
+          <>
+            <Text style={styles.stopTitle}>자동화가 정지되어 있습니다.</Text>
+            {runtime.lastError && runtime.stopReason !== 'MANUAL_STOP' ? (
+              <Text style={styles.dangerTextBox}>{runtime.lastError}</Text>
+            ) : null}
+          </>
         ) : (
           <CurrentAction current={current} />
         )}
+
+        {gate != null && !waitingCaptcha ? (
+          <Text style={styles.warningDetail}>
+            전투 관문 대기로 전투 자동화가 보류 중입니다. {[gate.reason, gate.releaseCondition].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
 
         {showCaptchaAction ? (
           <PrimaryButton
@@ -222,10 +264,6 @@ export function UnifiedAutomationDashboard({
             size="compact"
             variant={showCaptchaAction ? 'secondary' : 'primary'}
           />
-        ) : null}
-
-        {stopped && runtime.lastError && runtime.stopReason !== 'MANUAL_STOP' ? (
-          <Text style={styles.dangerTextBox}>{runtime.lastError}</Text>
         ) : null}
 
         <View style={styles.actionRow}>
@@ -352,8 +390,9 @@ export function UnifiedAutomationDashboard({
                 <Fragment key={warning}>
                   {index > 0 ? <CardDivider style={styles.controlDivider} /> : null}
                   <WarningRow
-                    entries={aggregate.entries.filter((entry) => entry.warnings.includes(warning))}
+                    entries={resolveWarningTargetEntries(warning, aggregate.entries)}
                     allEntries={aggregate.entries}
+                    onOpenCaptcha={onOpenCaptcha}
                     onOpenModule={onOpenModule}
                     onOpenSettings={onOpenSettings}
                     warning={warning}
@@ -490,22 +529,67 @@ function ConvergenceBanner({
   );
 }
 
+export function isCaptchaWarning(warning: string): boolean {
+  return /(캡차|통행증|captcha)/i.test(warning);
+}
+
+const SINGLETON_WARNING_KEYWORDS: ReadonlyArray<readonly [AutomationType, RegExp]> = [
+  ['HOME_QUEST', /자택/],
+  ['QUEST', /퀘스트/],
+  ['RAID', /레이드/],
+  ['UNION', /유니온/],
+  ['FISHING', /낚시/],
+  ['COLOSSEUM', /콜로세움/],
+];
+
+export function resolveWarningTargetEntries(
+  warning: string,
+  allEntries: readonly TypedAutomationEntryResponse[],
+): TypedAutomationEntryResponse[] {
+  const exact = allEntries.filter((entry) => entry.warnings.includes(warning));
+  if (exact.length > 0) return exact;
+  const byName = allEntries.filter((entry) => {
+    const displayName = entry.displayName?.trim();
+    return displayName != null && displayName.length > 0 && warning.includes(displayName);
+  });
+  if (byName.length === 1) return byName;
+  for (const [type, pattern] of SINGLETON_WARNING_KEYWORDS) {
+    if (!pattern.test(warning)) continue;
+    const matched = allEntries.filter((entry) => entry.type === type);
+    if (matched.length === 1) return matched;
+  }
+  return [];
+}
+
 function WarningRow({
   allEntries,
   entries,
+  onOpenCaptcha,
   onOpenModule,
   onOpenSettings,
   warning,
 }: {
   allEntries: TypedAutomationEntryResponse[];
   entries: TypedAutomationEntryResponse[];
+  onOpenCaptcha: () => void;
   onOpenModule: (entryId: number) => void;
   onOpenSettings: () => void;
   warning: string;
 }) {
+  const captchaWarning = isCaptchaWarning(warning);
   const sourceLabels = [...new Set(entries.map((entry) => automationEntryDisplayName(entry, allEntries)))];
-  const sourceLabel = sourceLabels.length > 0 ? sourceLabels.join(', ') : '자동화 실행';
-  const openWarningSettings = () => {
+  const sourceLabel = sourceLabels.length > 0 ? sourceLabels.join(', ') : captchaWarning ? '캡차 인증' : '자동화 실행';
+  const actionLabel = captchaWarning ? '지금 인증하기' : entries.length === 1 ? '해당 설정 열기' : '자동화 설정 확인';
+  const accessibilityHint = captchaWarning
+    ? '캡차 인증 창을 엽니다'
+    : entries.length === 1
+      ? '관련 자동화 항목 설정 화면을 엽니다'
+      : '관련 설정 화면을 엽니다';
+  const openWarningTarget = () => {
+    if (captchaWarning) {
+      onOpenCaptcha();
+      return;
+    }
     if (entries.length === 1) {
       onOpenModule(entries[0].id);
       return;
@@ -515,16 +599,16 @@ function WarningRow({
 
   return (
     <Pressable
-      accessibilityHint="관련 설정 화면을 엽니다"
+      accessibilityHint={accessibilityHint}
       accessibilityLabel={`${sourceLabel} 설정 경고: ${warning}`}
       accessibilityRole="button"
-      onPress={openWarningSettings}
+      onPress={openWarningTarget}
       style={({ pressed }) => [styles.warningRow, pressed && styles.pressed]}
     >
       <View style={styles.warningCopy}>
         <Text style={styles.warningSource}>{sourceLabel}</Text>
         <Text style={styles.warningMessage}>{warning}</Text>
-        <Text style={styles.warningAction}>{entries.length === 1 ? '해당 설정 열기' : '자동화 설정 확인'}</Text>
+        <Text style={styles.warningAction}>{actionLabel}</Text>
       </View>
       <ChevronRight color={theme.colors.warning} size={16} />
     </Pressable>
@@ -616,6 +700,15 @@ function EntryRow({
           (held || hasWarning) && styles.rowPillWarning,
         ]}
       >
+        {held || hasWarning ? (
+          <AlertTriangle color={theme.colors.warning} size={11} strokeWidth={2.2} />
+        ) : active ? (
+          <Play color={theme.colors.success} size={10} strokeWidth={2.2} />
+        ) : entry.enabled ? (
+          <Power color={theme.colors.textSecondary} size={10} strokeWidth={2.2} />
+        ) : (
+          <PowerOff color={theme.colors.textMuted} size={10} strokeWidth={2.2} />
+        )}
         <Text
           style={[
             styles.rowPillText,
@@ -956,6 +1049,9 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   rowPill: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.xs,
     backgroundColor: theme.colors.surfaceAlt,
     borderRadius: theme.radius.pill,
     paddingHorizontal: theme.spacing.lg,

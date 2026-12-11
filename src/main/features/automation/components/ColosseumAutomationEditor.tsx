@@ -1,6 +1,6 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useAutomationEditorBack } from '../useAutomationEditorBack';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RefreshCw, Save, Trash2 } from 'lucide-react-native';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
@@ -8,6 +8,7 @@ import { FixedBottomAction } from '../../../components/FixedBottomAction';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenHeader } from '../../../components/ScreenHeader';
 import { CardDivider, SectionCard } from '../../../components/SectionCard';
+import { AppAlert } from '../../../platform/AppAlert';
 import { theme } from '../../../styles/theme';
 import type { ColosseumBattleResponse, TypedAutomationEntryResponse, UpdateColosseumAutomationRequest } from '../../../types/api';
 
@@ -23,11 +24,16 @@ type Props = {
 
 export function ColosseumAutomationEditor({ entry, saving, mutationMessage, loadColosseum, onBack, onDelete, onSave }: Props) {
   useAutomationEditorBack(onBack, saving);
+  const mountedRef = useRef(true);
   const [enabled, setEnabled] = useState(entry.enabled);
   const [team, setTeam] = useState<ColosseumBattleResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   useEffect(() => {
     let active = true;
     setLoading(true); setError(null);
@@ -36,6 +42,26 @@ export function ColosseumAutomationEditor({ entry, saving, mutationMessage, load
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [loadColosseum, refresh]);
+
+  function confirmDelete() {
+    if (saving) return;
+    AppAlert.alert(
+      '콜로세움 자동화를 삭제할까요?',
+      '저장한 콜로세움 자동화 설정도 함께 삭제됩니다.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '삭제',
+          style: 'destructive',
+          onPress: () => {
+            void onDelete().then((deleted) => {
+              if (deleted && mountedRef.current) onBack();
+            });
+          },
+        },
+      ],
+    );
+  }
   return (
     <View style={styles.container}>
       <ScreenHeader
@@ -100,7 +126,7 @@ export function ColosseumAutomationEditor({ entry, saving, mutationMessage, load
             disabled={saving}
             icon={<Trash2 color={theme.colors.danger} size={17} />}
             label="삭제"
-            onPress={() => { void onDelete().then((deleted) => { if (deleted) onBack(); }); }}
+            onPress={confirmDelete}
             variant="danger"
           />
           <PrimaryButton

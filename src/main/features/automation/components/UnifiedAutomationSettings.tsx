@@ -73,19 +73,19 @@ export function UnifiedAutomationSettings({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      openSwipeableRef.current?.close();
+      openSwipeableRef.current?.close?.();
       openSwipeableRef.current = null;
     };
   }, []);
 
   const closeOpenSwipeable = useCallback(() => {
-    openSwipeableRef.current?.close();
+    openSwipeableRef.current?.close?.();
     openSwipeableRef.current = null;
   }, []);
 
   const registerOpenSwipeable = useCallback((swipeable: SwipeableMethods | null) => {
     if (openSwipeableRef.current && openSwipeableRef.current !== swipeable) {
-      openSwipeableRef.current.close();
+      openSwipeableRef.current.close?.();
     }
     openSwipeableRef.current = swipeable;
   }, []);
@@ -313,7 +313,7 @@ function AutomationEntryRow({
     const currentIndex = getIndex() ?? -1;
     const moved = moveAutomationEntryByOffset(entries, currentIndex, offset);
     if (!moved) return;
-    swipeableRef.current?.close();
+    swipeableRef.current?.close?.();
     onAnnounceReorder(formatAutomationReorderAnnouncement(displayName, moved.toIndex, entries.length));
     onReorder(moved.entries);
   }
@@ -378,7 +378,7 @@ function AutomationEntryRow({
                 if (actionName === 'delete' && !saving && !isActive) onDeleteRequest(item);
               }}
               onPress={() => {
-                swipeableRef.current?.close();
+                swipeableRef.current?.close?.();
                 onDetail(item);
               }}
               style={({ pressed }) => [

@@ -16,6 +16,7 @@ import type {
 } from '../../../types/api';
 
 type NamedRequest<R> = R & { displayName?: string | null };
+type SaveOptions = { keepOpen?: boolean };
 type EditingProps<R> = {
   entry: TypedAutomationEntryResponse;
   catalog: BattleMapResponse[];
@@ -23,7 +24,7 @@ type EditingProps<R> = {
   saving: boolean;
   validPresetIds: number[];
   presetsVerified: boolean;
-  onSave: (request: NamedRequest<R>) => Promise<boolean>;
+  onSave: (request: NamedRequest<R>, options?: SaveOptions) => Promise<boolean>;
   onBack: () => void;
   onClearMutationMessage: () => void;
 };
@@ -35,6 +36,7 @@ type EditingFormat<D, R> = {
   validate: (draft: D, validPresetIds: number[], options: { validatePresetMembership: boolean }) => string[];
   serialize: (draft: D) => string;
   source: (entry: TypedAutomationEntryResponse) => string;
+  progressSource?: (entry: TypedAutomationEntryResponse) => string;
   exitMessage: string;
   refreshProgress?: (current: D, server: D) => D;
 };
@@ -62,6 +64,7 @@ const battleFormat: EditingFormat<BattleMapAutomationDraft, UpdateBattleMapAutom
     )),
   ]),
   source: (entry) => JSON.stringify([entry.enabled, entry.battleMaps, entry.displayName, entry.minimumRemainingTime ?? null]),
+  progressSource: (entry) => JSON.stringify(entry.battleMapProgress ?? []),
   exitMessage: '저장하지 않은 전투 맵 설정이 있습니다.',
   refreshProgress: (current, server) => ({ ...current, dailyProgress: server.dailyProgress }),
 };
@@ -90,8 +93,15 @@ function useMapGroupEditing<D extends MapDraft, R extends object>(props: Editing
   const [state, setState] = useState(() => {
     const draft = format.build(props.entry, []);
     const groupName = props.entry.displayName ?? '';
-    return { draft, groupName, baseline: format.serialize(draft), baselineName: groupName,
-      source: format.source(props.entry), serverRefreshWarning: false };
+    return {
+      draft,
+      groupName,
+      baseline: format.serialize(draft),
+      baselineName: groupName.trim(),
+      source: format.source(props.entry),
+      progressSource: format.progressSource?.(props.entry) ?? '',
+      serverRefreshWarning: false,
+    };
   });
   const stateRef = useRef(state);
   const propsRef = useRef(props);
@@ -127,26 +137,42 @@ function useMapGroupEditing<D extends MapDraft, R extends object>(props: Editing
   }, [isEditingDisabled, update]);
   const isDirty = useCallback(() => {
     const current = stateRef.current;
-    return format.serialize(current.draft) !== current.baseline || current.groupName !== current.baselineName;
+    return format.serialize(current.draft) !== current.baseline
+      || current.groupName.trim() !== current.baselineName.trim();
   }, [format]);
   const dirty = isDirty();
 
   useEffect(() => {
     const current = stateRef.current;
     const source = format.source(props.entry);
+    const progressSource = format.progressSource?.(props.entry) ?? '';
     const changed = source !== current.source;
-    if (!format.refreshProgress && (!changed || isDirty())) return;
+    const progressChanged = progressSource !== current.progressSource;
+    if (!changed && !progressChanged) return;
+    if (!format.refreshProgress && isDirty()) return;
     const server = format.build(props.entry, props.catalog);
     if (changed && !isDirty()) {
       const groupName = props.entry.displayName ?? '';
-      update({ draft: server, groupName, baseline: format.serialize(server), baselineName: groupName,
-        source, serverRefreshWarning: false });
+      update({
+        draft: server,
+        groupName,
+        baseline: format.serialize(server),
+        baselineName: groupName.trim(),
+        source,
+        progressSource,
+        serverRefreshWarning: false,
+      });
     } else if (format.refreshProgress) {
       // 전투맵은 편집을 보존하며 진행량을 반영하고 경고한다. 모험맵은 깨끗해질 때까지 서버 설정을 기다린다.
-      update({ ...current, source, draft: format.refreshProgress(current.draft, server),
-        serverRefreshWarning: current.serverRefreshWarning || changed });
+      update({
+        ...current,
+        source,
+        progressSource,
+        draft: format.refreshProgress(current.draft, server),
+        serverRefreshWarning: current.serverRefreshWarning || changed,
+      });
     }
-  }, [props.entry, props.catalog, state.groupName, dirty, format, isDirty, update]);
+  }, [props.entry, props.catalog, dirty, format, isDirty, update]);
 
   const { validationErrors, nameInvalid, invalid } = validateGroup(state, props, format);
   const busy = props.saving || localBusy;
@@ -169,22 +195,43 @@ function useMapGroupEditing<D extends MapDraft, R extends object>(props: Editing
     }
   }, [isEditingDisabled]);
 
-  const save = useCallback(async () => {
+  const persistCurrentDraft = useCallback(async (options?: SaveOptions): Promise<boolean> => {
     const current = stateRef.current;
     const latest = propsRef.current;
     const name = current.groupName.trim();
-    if (validateGroup(current, latest, format).invalid) return;
+    if (validateGroup(current, latest, format).invalid) return false;
+    const generation = generationRef.current;
+    const baseline = format.serialize(current.draft);
+    const request = format.request(current.draft, latest.validPresetIds);
+    const payload = latest.entry.settingsRevision == null && name.length === 0
+      ? request : { ...request, displayName: name || null };
+    const saved = await latest.onSave(payload, options);
+    if (saved && mountedRef.current && generation === generationRef.current) {
+      update({
+        ...stateRef.current,
+        groupName: name,
+        baseline,
+        baselineName: name,
+      });
+    }
+    return saved;
+  }, [format, update]);
+
+  const save = useCallback(async () => {
+    if (validateGroup(stateRef.current, propsRef.current, format).invalid) return;
+    await runMutation(() => persistCurrentDraft());
+  }, [format, persistCurrentDraft, runMutation]);
+
+  const saveAndRun = useCallback(async (operation: () => Promise<unknown>) => {
+    if (validateGroup(stateRef.current, propsRef.current, format).invalid) return;
     await runMutation(async () => {
       const generation = generationRef.current;
-      const baseline = format.serialize(current.draft);
-      const request = format.request(current.draft, latest.validPresetIds);
-      const payload = latest.entry.settingsRevision == null && name.length === 0
-        ? request : { ...request, displayName: name || null };
-      if (await latest.onSave(payload) && mountedRef.current && generation === generationRef.current) {
-        update({ ...stateRef.current, baseline, baselineName: name });
-      }
+      const saved = await persistCurrentDraft({ keepOpen: true });
+      if (!saved || !mountedRef.current || generation !== generationRef.current) return;
+      await operation();
     });
-  }, [format, runMutation, update]);
+  }, [format, persistCurrentDraft, runMutation]);
+
   const requestBack = useCallback(() => {
     if (isBusy()) return;
     if (!isDirty()) return propsRef.current.onBack();
@@ -199,6 +246,6 @@ function useMapGroupEditing<D extends MapDraft, R extends object>(props: Editing
   useAutomationEditorBack(requestBack, busy);
 
   return { draft: state.draft, groupName: state.groupName, serverRefreshWarning: state.serverRefreshWarning,
-    busy, controlsDisabled, saveDisabled, validationErrors, nameInvalid,
-    getDraft, updateDraft, updateEditableDraft, setGroupName, isEditingDisabled, runMutation, save, requestBack };
+    busy, controlsDisabled, saveDisabled, invalid, dirty, validationErrors, nameInvalid,
+    getDraft, updateDraft, updateEditableDraft, setGroupName, isDirty, isEditingDisabled, runMutation, save, saveAndRun, requestBack };
 }

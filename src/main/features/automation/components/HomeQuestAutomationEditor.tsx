@@ -1,7 +1,7 @@
 import { CompactSwitch as Switch } from '../../../components/CompactSwitch';
 import { useAutomationEditorBack } from '../useAutomationEditorBack';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Check, Save, Trash2 } from 'lucide-react-native';
 
 import { ThemedTextInput } from '../../../components/FormField';
@@ -9,6 +9,8 @@ import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenHeader } from '../../../components/ScreenHeader';
 import { buildHomeQuestAutomationRequest } from '../../../domain/typedAutomation';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
+import { AppAlert } from '../../../platform/AppAlert';
+import { useRovingWebFocus } from '../../../platform/webAccessibility';
 import { theme } from '../../../styles/theme';
 import type { HomeQuestResponse, HomeResponse, TypedAutomationEntryResponse, UpdateHomeQuestAutomationRequest } from '../../../types/api';
 
@@ -36,6 +38,7 @@ const TABS: readonly { state: HomeQuestResponse['state']; label: string; empty: 
 
 export function HomeQuestAutomationEditor({ entry, saving, mutationMessage, loadHome, onBack, onDelete, onSave }: Props) {
   useAutomationEditorBack(onBack, saving);
+  const mountedRef = useRef(true);
   const [enabled, setEnabled] = useState(entry.enabled);
   const [quests, setQuests] = useState<HomeQuestResponse[]>([]);
   const [selected, setSelected] = useState(() => new Set((entry.homeQuests ?? []).filter((quest) => quest.enabled).map((quest) => quest.questId)));
@@ -43,6 +46,14 @@ export function HomeQuestAutomationEditor({ entry, saving, mutationMessage, load
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isWeb = Platform.OS === 'web';
+  const selectedTabIndex = Math.max(0, TABS.findIndex(({ state }) => state === tab));
+  const tabKeyboard = useRovingWebFocus(selectedTabIndex, (index) => setTab(TABS[index].state));
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,39 +101,75 @@ export function HomeQuestAutomationEditor({ entry, saving, mutationMessage, load
     await onSave(buildHomeQuestAutomationRequest(enabled, configured));
   }
 
+  function confirmDelete() {
+    if (saving) return;
+    AppAlert.alert(
+      '자택 관리 자동화를 삭제할까요?',
+      '저장한 자택 퀘스트 자동화 설정도 함께 삭제됩니다.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '삭제',
+          style: 'destructive',
+          onPress: () => {
+            void onDelete().then((deleted) => {
+              if (deleted && mountedRef.current) onBack();
+            });
+          },
+        },
+      ],
+    );
+  }
+
   return (
     <View style={styles.screen}>
       <ScreenHeader
         backAccessibilityLabel="자동화 설정으로"
-        onBack={onBack}
+        onBack={() => { if (!saving) onBack(); }}
         subtitle="수락·완료 가능한 자택 퀘스트를 화면 순서대로 처리합니다."
         title="자택 관리 자동화"
       />
       <View style={styles.enabledRow}>
         <Text style={styles.enabledLabel}>자동화 사용</Text>
         <Switch
+          accessibilityLabel="자택 관리 자동화 사용"
           disabled={saving}
           onValueChange={setEnabled}
           value={enabled}
         />
       </View>
-      <View accessibilityRole="tablist" style={styles.tabs}>
-        {TABS.map(({ state, label }) => {
-          const count = allQuests.filter((quest) => quest.state === state).length;
-          return (
-            <Pressable
-              key={state}
-              accessibilityLabel={`${label} 탭`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: tab === state }}
-              onPress={() => setTab(state)}
-              style={[styles.tab, tab === state && styles.tabActive]}
-            >
-              <Text numberOfLines={1} style={[styles.tabText, tab === state && styles.tabTextActive]}>{label} {count}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <ScrollView
+        contentContainerStyle={styles.tabsContent}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabsScroll}
+      >
+        <View
+          {...tabKeyboard.groupProps}
+          accessibilityLabel="자택 퀘스트 상태 분류"
+          accessibilityRole="tablist"
+          style={styles.tabs}
+        >
+          {TABS.map(({ state, label }, index) => {
+            const count = allQuests.filter((quest) => quest.state === state).length;
+            const active = tab === state;
+            return (
+              <Pressable
+                {...tabKeyboard.itemProps(index, 'tab')}
+                key={state}
+                accessibilityLabel={`${label} ${count}개 탭`}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                aria-selected={isWeb ? active : undefined}
+                onPress={() => setTab(state)}
+                style={[styles.tab, active && styles.tabActive]}
+              >
+                <Text numberOfLines={1} style={[styles.tabText, active && styles.tabTextActive]}>{label} {count}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
       <ThemedTextInput
         accessibilityLabel="자택 퀘스트 검색"
         onChangeText={setQuery}
@@ -140,7 +187,13 @@ export function HomeQuestAutomationEditor({ entry, saving, mutationMessage, load
           renderItem={({ item }) => {
             const active = selected.has(item.id);
             return (
-              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: active }} onPress={() => toggle(item.id)} style={[styles.card, active && styles.cardSelected]}>
+              <Pressable
+                accessibilityLabel={`${item.name}, ${STATE_LABEL[item.state]}`}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: active }}
+                onPress={() => toggle(item.id)}
+                style={[styles.card, active && styles.cardSelected]}
+              >
                 <View style={styles.cardTitleRow}>
                   <Text style={styles.cardTitle}>{item.name}</Text>
                   {active ? <Check color={theme.colors.primary} size={18} /> : null}
@@ -155,13 +208,15 @@ export function HomeQuestAutomationEditor({ entry, saving, mutationMessage, load
       )}
       <View style={styles.actions}>
         <PrimaryButton
+          accessibilityLabel="자택 관리 자동화 삭제"
           disabled={saving}
           icon={<Trash2 color={theme.colors.danger} size={17} />}
           label="삭제"
-          onPress={() => { void onDelete(); }}
+          onPress={confirmDelete}
           variant="danger"
         />
         <PrimaryButton
+          accessibilityLabel="자택 관리 자동화 저장"
           disabled={saving || loading}
           icon={<Save color={theme.colors.primaryInk} size={17} />}
           label="저장"
@@ -199,15 +254,17 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.semibold,
   },
+  tabsScroll: { flexGrow: 0 },
+  tabsContent: { flexGrow: 1 },
   tabs: { flexDirection: 'row', gap: theme.spacing.xs },
   tab: {
     alignItems: 'center',
     borderBottomColor: theme.colors.borderSubtle,
     borderBottomWidth: 2,
-    flex: 1,
     justifyContent: 'center',
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: theme.control.touchTarget,
+    minWidth: theme.control.touchTarget,
+    paddingHorizontal: theme.spacing.lg,
   },
   tabActive: { borderBottomColor: theme.colors.primary },
   tabText: {

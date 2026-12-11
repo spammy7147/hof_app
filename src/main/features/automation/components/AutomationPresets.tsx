@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, Copy, FolderOpen, Pause, Plus, RefreshCw, Save, Trash2 } from 'lucide-react-native';
+import { AlertTriangle, ChevronRight, Copy, FolderOpen, Pause, Plus, RefreshCw, Save, Trash2 } from 'lucide-react-native';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { AppModal } from '../../../components/AppModal';
 import { FixedBottomAction } from '../../../components/FixedBottomAction';
@@ -37,14 +37,14 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
   const [openPresetId, setOpenPresetId] = useState<number | null>(null);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; openSwipeable.current?.close(); };
+    return () => { mounted.current = false; openSwipeable.current?.close?.(); };
   }, []);
   const disabled = state.busy || !state.loaded;
   useEffect(() => {
-    openSwipeable.current?.close(); openSwipeable.current = null; setOpenPresetId(null);
+    openSwipeable.current?.close?.(); openSwipeable.current = null; setOpenPresetId(null);
   }, [disabled, state.presets]);
   const remove = (preset: AutomationPresetResponse) => {
-    openSwipeable.current?.close();
+    openSwipeable.current?.close?.();
     AppAlert.alert('프리셋을 삭제할까요?',
       `「${preset.name}」의 저장본을 삭제합니다. 현재 실행 중인 자동화 설정은 그대로 유지됩니다.`, [
         { text: '취소', style: 'cancel' },
@@ -86,7 +86,7 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
           enabled={!disabled} overshootRight={false} rightThreshold={40}
           onSwipeableWillOpen={() => {
             const next = swipeables.current.get(preset.id) ?? null;
-            if (openSwipeable.current !== next) openSwipeable.current?.close();
+            if (openSwipeable.current !== next) openSwipeable.current?.close?.();
             openSwipeable.current = next;
             setOpenPresetId(preset.id);
           }}
@@ -101,7 +101,7 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
           </Pressable>}>
           <Pressable accessibilityRole="button"
           accessibilityLabel={preset.name + ' 프리셋 설정'} accessibilityHint="프리셋의 자동화 항목을 설정합니다. 왼쪽으로 밀면 삭제 버튼이 나옵니다"
-          disabled={disabled} onPress={() => { openSwipeable.current?.close(); onOpen(preset.id); }}
+          disabled={disabled} onPress={() => { openSwipeable.current?.close?.(); onOpen(preset.id); }}
           style={({ pressed }) => [styles.presetCard, disabled && styles.disabled, pressed && styles.pressed]}>
           <View style={styles.presetIcon}><FolderOpen color={theme.colors.primary} size={20} /></View>
           <View style={styles.copy}>
@@ -135,15 +135,31 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
   const canApplyLive = lifecycle === 'RUNNING' && editor.canApplyWhileRunning();
   const canApply = lifecycle === 'PAUSED' || lifecycle === 'STOPPED' || canApplyLive;
   const canSave = !busy && state.loaded && state.name.trim().length > 0 && (state.selectedId != null || state.presets.length < 10);
+  const needsSaveBeforeApply = state.dirty || state.selectedId == null;
   const saveLabel = state.selectedId == null ? '새 프리셋 저장' : '변경사항 저장';
   const applyDisabled = !canSave || !canApply;
+  const draftWarnings = [...new Set((draft.aggregate?.entries ?? []).flatMap((entry) => entry.warnings))];
+  const openCopyModal = () => {
+    editor.clearError();
+    setCopyName('');
+  };
+  const closeCopyModal = () => {
+    editor.clearError();
+    setCopyName(null);
+  };
   const apply = () => {
-    AppAlert.alert('프리셋을 자동화에 적용할까요?',
-      canApplyLive ? `「${state.name.trim()}」의 항목 켜기·끄기를 실행 중인 자동화에 반영합니다. 진행 중인 행동은 마무리하고 다음 판단부터 반영해요.`
-        : `「${state.name.trim()}」의 모든 항목·판단 순서·맵 설정으로 현재 구성을 교체합니다. 적용 후 자동화를 직접 시작하거나 재개해 주세요.`, [
+    const title = needsSaveBeforeApply ? '프리셋을 저장하고 적용할까요?' : '프리셋을 자동화에 적용할까요?';
+    const confirmLabel = needsSaveBeforeApply ? '저장하고 적용' : '적용';
+    AppAlert.alert(
+      title,
+      canApplyLive
+        ? `「${state.name.trim()}」의 항목 켜기·끄기를${needsSaveBeforeApply ? ' 저장한 뒤' : ''} 실행 중인 자동화에 반영합니다. 진행 중인 행동은 마무리하고 다음 판단부터 반영해요.`
+        : `「${state.name.trim()}」의 모든 항목·판단 순서·맵 설정을${needsSaveBeforeApply ? ' 저장한 뒤' : ''} 현재 구성에 적용합니다. 적용 후 자동화를 직접 시작하거나 재개해 주세요.`,
+      [
         { text: '취소', style: 'cancel' },
-        { text: '적용', onPress: () => { if (mounted.current) void editor.apply(); } },
-      ]);
+        { text: confirmLabel, onPress: () => { if (mounted.current) void editor.apply(); } },
+      ],
+    );
   };
   const remove = async () => {
     if (!mounted.current) return;
@@ -151,7 +167,7 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
   };
   const saveCopy = async () => {
     if (copyName == null) return;
-    if (await editor.save(true, copyName) && mounted.current) setCopyName(null);
+    if (await editor.save(true, copyName) && mounted.current) closeCopyModal();
   };
   return (
     <View style={styles.panel}>
@@ -172,7 +188,7 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
 
       {state.selectedId != null ? <View style={styles.manageActions}>
         <Pressable accessibilityRole="button" accessibilityLabel="다른 이름으로 프리셋 전체 저장"
-          disabled={busy || state.presets.length >= 10} onPress={() => setCopyName('')}
+          disabled={busy || state.presets.length >= 10} onPress={openCopyModal}
           style={({ pressed }) => [styles.manageButton, (busy || state.presets.length >= 10) && styles.disabled, pressed && styles.pressed]}>
           <Copy color={theme.colors.textMuted} size={16} /><Text style={styles.helper}>다른 이름으로 저장</Text>
         </Pressable>
@@ -187,6 +203,16 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
         </Pressable>
       </View> : null}
 
+      {draftWarnings.length > 0 ? (
+        <View accessibilityRole="alert" style={styles.draftWarningBanner}>
+          <AlertTriangle color={theme.colors.warning} size={16} />
+          <View style={styles.copy}>
+            <Text style={styles.warning}>초안 설정 경고 {draftWarnings.length}건</Text>
+            <Text style={styles.draftWarningDetail}>{draftWarnings[0]}</Text>
+          </View>
+        </View>
+      ) : null}
+
       {children}
 
       <AppModal
@@ -197,7 +223,7 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
               accessibilityLabel="다른 이름으로 저장 취소"
               disabled={busy}
               label="취소"
-              onPress={() => setCopyName(null)}
+              onPress={closeCopyModal}
               size="compact"
               style={styles.flexButton}
               variant="secondary"
@@ -213,7 +239,7 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
             />
           </View>
         )}
-        onClose={() => { if (!busy) setCopyName(null); }}
+        onClose={() => { if (!busy) closeCopyModal(); }}
         presentation="dialog"
         subtitle="편집한 구성을 새 프리셋으로 저장해요. 기존 프리셋은 그대로 유지돼요."
         title="다른 이름으로 저장"
@@ -224,7 +250,10 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
           autoFocus
           editable={!busy}
           maxLength={100}
-          onChangeText={setCopyName}
+          onChangeText={(nextName) => {
+            editor.clearError();
+            setCopyName(nextName);
+          }}
           placeholder="새 프리셋 이름"
           value={copyName ?? ''}
         />
@@ -234,7 +263,7 @@ export function AutomationPresetDetail({ editor, lifecycle, onRefresh, onPause, 
       <FixedBottomAction>
         <View style={styles.footer}>
           {state.busy ? <View style={styles.feedback}><ActivityIndicator accessibilityLabel="프리셋 처리 중" color={theme.colors.primary} size="small" /><Text style={styles.helper}>프리셋 처리 중…</Text></View> : null}
-          {state.error ? <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text> : null}
+          {copyName == null && state.error ? <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text> : null}
           {state.message && !state.dirty ? <Text accessibilityLiveRegion="polite" style={styles.helper}>{state.message}</Text> : null}
           <View style={styles.footerHint}>
             <Text style={[styles.helper, styles.copy]}>{canApplyLive ? '항목 켜기·끄기는 자동화를 멈추지 않고 반영할 수 있어요.'
@@ -435,6 +464,22 @@ const styles = StyleSheet.create({
   feedback: { flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm },
   actions: { flexDirection: 'row', gap: theme.spacing.sm },
   flexButton: { flex: 1 },
+  draftWarningBanner: {
+    alignItems: 'flex-start',
+    backgroundColor: theme.colors.warningSoft,
+    borderColor: theme.colors.warningBorder,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
+  },
+  draftWarningDetail: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
   warning: {
     color: theme.colors.warning,
     fontSize: theme.fontSize.caption,

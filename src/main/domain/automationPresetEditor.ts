@@ -40,6 +40,66 @@ export function automationPresetSettings(entries: readonly TypedAutomationEntryR
     unionMaps: clone(entry.unionMaps ?? []).map(map => ({ ...map, displayName: null })), raidTargets: clone(entry.raidTargets ?? []) })) };
 }
 
+const BATTLE_MAP_SINGLE_RUN_TIME = 100;
+
+export function computeDraftEntryWarnings(
+  entry: TypedAutomationEntryResponse,
+  observedTimeMax: number | null = null,
+): string[] {
+  const minimumTimeWarning = entry.type === 'BATTLE_MAP'
+    && entry.minimumRemainingTime != null
+    && observedTimeMax != null
+    && entry.minimumRemainingTime + BATTLE_MAP_SINGLE_RUN_TIME > observedTimeMax
+    ? '현재 최대 Time으로는 설정한 최소 잔여 Time을 남기고 전투할 수 없습니다.'
+    : null;
+  if (!entry.enabled) return minimumTimeWarning ? [minimumTimeWarning] : [];
+  const warnings: string[] = [];
+  if (entry.type === 'QUEST' && entry.quests.every((quest) => !quest.enabled)) {
+    warnings.push('활성화된 퀘스트가 없습니다.');
+  } else if (entry.type === 'HOME_QUEST' && (entry.homeQuests ?? []).every((quest) => !quest.enabled)) {
+    warnings.push('활성화된 자택 퀘스트가 없습니다.');
+  } else if (entry.type === 'BATTLE_MAP') {
+    if (entry.battleMaps.length === 0) warnings.push('전투 맵 설정이 없습니다.');
+    if (minimumTimeWarning) warnings.push(minimumTimeWarning);
+  } else if (entry.type === 'ADVENTURE_MAP' && entry.adventureMaps.length === 0) {
+    warnings.push('모험맵 설정이 없습니다.');
+  } else if (entry.type === 'RAID' && (entry.raidTargets ?? []).length === 0) {
+    warnings.push('레이드 설정이 없습니다.');
+  } else if (entry.type === 'UNION' && (entry.unionMaps ?? []).length === 0) {
+    warnings.push('유니온 설정이 없습니다.');
+  }
+  return warnings;
+}
+
+function evaluateDraftEntries(
+  entries: readonly TypedAutomationEntryResponse[],
+  observedTimeMax: number | null,
+): TypedAutomationEntryResponse[] {
+  return entries.map((entry, priority) => {
+    const warnings = computeDraftEntryWarnings(entry, observedTimeMax);
+    return { ...entry, priority, warnings, ready: !entry.enabled || warnings.length === 0 };
+  });
+}
+
+function draftRuntimeWarnings(entries: readonly TypedAutomationEntryResponse[]): string[] {
+  return [...new Set(entries.filter((entry) => entry.enabled).flatMap((entry) => entry.warnings))];
+}
+
+function upsertPresetSummary(
+  presets: readonly AutomationPresetResponse[],
+  detail: AutomationPresetDetailResponse,
+): AutomationPresetResponse[] {
+  const summary: AutomationPresetResponse = {
+    id: detail.id,
+    name: detail.name,
+    entryCount: detail.settings.entries.length,
+    updatedAt: detail.updatedAt ?? '',
+  };
+  return presets.some((preset) => preset.id === detail.id)
+    ? presets.map((preset) => preset.id === detail.id ? summary : preset)
+    : [...presets, summary];
+}
+
 /** 저장·적용 경계를 분리하고 기존 편집 화면은 메모리의 구성만 변경한다. */
 export class AutomationPresetEditor {
   readonly draft: UnifiedAutomationController;
@@ -49,6 +109,8 @@ export class AutomationPresetEditor {
   private local = emptyAggregate();
   private current = emptyAggregate();
   private baseline: { settings: AutomationPresetSettings; name: string; id: number | null; revision: string | null } | null = null;
+  private baselineSettingsKey = '';
+  private settingsDirty = false;
   private replacing = false;
 
   constructor(private readonly api: AutomationPresetEditorApi) {
@@ -56,8 +118,8 @@ export class AutomationPresetEditor {
     this.draft.subscribe(() => {
       const aggregate = this.draft.getSnapshot().aggregate;
       if (!aggregate || !this.baseline || this.replacing) return;
-      const dirty = this.snapshot.name !== this.baseline.name
-        || JSON.stringify(automationPresetSettings(aggregate.entries)) !== JSON.stringify(this.baseline.settings);
+      this.settingsDirty = JSON.stringify(automationPresetSettings(aggregate.entries)) !== this.baselineSettingsKey;
+      const dirty = this.snapshot.name !== this.baseline.name || this.settingsDirty;
       if (dirty !== this.snapshot.dirty) this.patch({ dirty });
     });
   }
@@ -69,9 +131,15 @@ export class AutomationPresetEditor {
     return this.api.getApplied();
   }
 
+  clearError(): void {
+    if (this.snapshot.error != null) this.patch({ error: null });
+  }
+
   reset(): void {
     this.generation++;
     this.baseline = null;
+    this.baselineSettingsKey = '';
+    this.settingsDirty = false;
     this.replacing = false;
     this.local = this.current = emptyAggregate();
     this.draft.reset();
@@ -91,15 +159,50 @@ export class AutomationPresetEditor {
     });
   }
 
-  /** 최초 초기화가 이미 만든 초안을 같은 진입에서 다시 받지 않는다. 이후 진입은 새 구성을 읽는다. */
+  /**
+   * 대시보드 항목 편집 진입 시 적용 중인 프리셋이 현재 구성과 일치하면 해당 프리셋을 기준으로 열고,
+   * 그렇지 않으면 현재 구성을 미명명 초안으로 연다.
+   */
   async beginCurrentEdit(): Promise<boolean> {
-    return this.snapshot.loaded ? this.select(null) : this.initialize();
+    if (this.snapshot.dirty || this.snapshot.busy) return false;
+    if (!this.snapshot.loaded) {
+      return this.operation(async generation => {
+        const [current, presets, applied] = await Promise.all([
+          this.api.fetchCurrent(),
+          this.api.list(),
+          this.api.getApplied(),
+        ]);
+        if (generation !== this.generation) return;
+        this.current = clone(current);
+        if (applied?.matchesCurrent) {
+          const detail = await this.api.get(applied.id);
+          if (generation !== this.generation) return;
+          await this.replaceDraft(detail.settings, detail.name, detail.id, detail.revision);
+        } else {
+          await this.replaceDraft(automationPresetSettings(current.entries), '', null, null);
+        }
+        if (generation === this.generation) this.patch({ loaded: true, presets, applied });
+      });
+    }
+    return this.operation(async generation => {
+      const [current, applied] = await Promise.all([this.api.fetchCurrent(), this.api.getApplied()]);
+      if (generation !== this.generation) return;
+      this.current = clone(current);
+      if (applied?.matchesCurrent) {
+        const detail = await this.api.get(applied.id);
+        if (generation !== this.generation) return;
+        await this.replaceDraft(detail.settings, detail.name, detail.id, detail.revision);
+      } else {
+        await this.replaceDraft(automationPresetSettings(current.entries), '', null, null);
+      }
+      if (generation === this.generation) this.patch({ applied });
+    });
   }
 
   setName(name: string): void {
     if (this.snapshot.busy) return;
-    this.patch({ name, dirty: name !== this.baseline?.name
-      || JSON.stringify(automationPresetSettings(this.draft.getSnapshot().aggregate?.entries ?? [])) !== JSON.stringify(this.baseline?.settings) });
+    const dirty = this.baseline != null && (name !== this.baseline.name || this.settingsDirty);
+    this.patch({ name, dirty, ...(this.snapshot.error != null ? { error: null } : {}) });
   }
 
   async select(id: number | null): Promise<boolean> {
@@ -127,29 +230,22 @@ export class AutomationPresetEditor {
 
   canApplyWhileRunning(): boolean {
     const entries = this.draft.getSnapshot().aggregate?.entries;
+    if (!this.snapshot.loaded || entries == null) return false;
     const withoutEnabled = (items: readonly TypedAutomationEntryResponse[]) =>
-      automationPresetSettings(items).entries.map(entry => ({ ...entry, enabled: false }));
-    return this.snapshot.loaded && entries != null
-      && JSON.stringify(withoutEnabled(entries)) === JSON.stringify(withoutEnabled(this.current.entries));
+      automationPresetSettings(items).entries.map(entry => ({ ...entry, sourceEntryId: 0, enabled: false }));
+    return JSON.stringify(withoutEnabled(entries)) === JSON.stringify(withoutEnabled(this.current.entries));
   }
 
   async save(asNew = false, newName = this.snapshot.name): Promise<boolean> {
-    const name = newName.trim();
-    if (!name || name.length > 100) { this.patch({ error: '프리셋 이름은 1~100자로 입력해 주세요.' }); return false; }
-    if (this.snapshot.presets.some(preset => preset.name === name && (asNew || preset.id !== this.snapshot.selectedId))) {
-      this.patch({ error: '같은 이름의 프리셋이 있어요. 다른 이름을 입력해 주세요.' }); return false;
-    }
+    const validated = this.validateName(newName, asNew);
+    if (validated == null) return false;
     return this.operation(async generation => {
-      const id = asNew ? undefined : this.snapshot.selectedId ?? undefined;
-      const settings = automationPresetSettings(this.draft.getSnapshot().aggregate?.entries ?? []);
-      const detail = await this.api.save({ name, settings, ...(id == null ? {} : { revision: this.snapshot.revision! }) }, id);
-      if (generation !== this.generation) return;
-      await this.replaceDraft(detail.settings, detail.name, detail.id, detail.revision);
-      if (generation !== this.generation) return;
-      const summary = { id: detail.id, name: detail.name, entryCount: detail.settings.entries.length, updatedAt: detail.updatedAt ?? '' };
-      const presets = this.snapshot.presets.some(p => p.id === detail.id)
-        ? this.snapshot.presets.map(p => p.id === detail.id ? summary : p) : [...this.snapshot.presets, summary];
-      this.patch({ presets, message: '프리셋 전체를 저장했어요. 자동화에 적용하면 실행 설정이 바뀌어요.' });
+      const detail = await this.persistDraft(validated, asNew, generation);
+      if (!detail || generation !== this.generation) return;
+      this.patch({
+        presets: upsertPresetSummary(this.snapshot.presets, detail),
+        message: '프리셋 전체를 저장했어요. 자동화에 적용하면 실행 설정이 바뀌어요.',
+      });
       try {
         const applied = await this.api.getApplied();
         if (generation === this.generation) this.patch({ applied });
@@ -160,19 +256,62 @@ export class AutomationPresetEditor {
   }
 
   async apply(): Promise<boolean> {
-    if ((this.snapshot.dirty || this.snapshot.selectedId == null) && !await this.save()) return false;
+    const needsSave = this.snapshot.dirty || this.snapshot.selectedId == null;
+    const validatedName = needsSave ? this.validateName(this.snapshot.name, false) : this.snapshot.name.trim();
+    if (needsSave && validatedName == null) return false;
     return this.operation(async generation => {
-      const response = await this.api.apply(this.snapshot.selectedId!, this.snapshot.revision!);
+      let targetId = this.snapshot.selectedId;
+      let targetRevision = this.snapshot.revision;
+      if (needsSave) {
+        const detail = await this.persistDraft(validatedName!, false, generation);
+        if (!detail || generation !== this.generation) return;
+        targetId = detail.id;
+        targetRevision = detail.revision;
+        this.patch({ presets: upsertPresetSummary(this.snapshot.presets, detail) });
+      }
+      const response = await this.api.apply(targetId!, targetRevision!);
       if (generation !== this.generation) return;
       this.current = clone(response.automation);
       await this.replaceDraft(response.preset.settings, response.preset.name, response.preset.id, response.preset.revision);
       if (generation !== this.generation) return;
-      this.patch({ applied: { id: response.preset.id, name: response.preset.name, revision: response.preset.revision,
-        matchesCurrent: true }, message: response.automation.runtime.lifecycle === 'RUNNING'
-          ? '변경사항을 실행 중인 자동화에 반영했어요.' : '프리셋 전체를 적용했어요. 자동화를 시작하거나 재개해 주세요.' });
+      this.patch({
+        presets: upsertPresetSummary(this.snapshot.presets, response.preset),
+        applied: {
+          id: response.preset.id,
+          name: response.preset.name,
+          revision: response.preset.revision,
+          matchesCurrent: true,
+        },
+        message: response.automation.runtime.lifecycle === 'RUNNING'
+          ? '변경사항을 실행 중인 자동화에 반영했어요.'
+          : '프리셋 전체를 적용했어요. 자동화를 시작하거나 재개해 주세요.',
+      });
       try { await this.api.onApplied?.(); }
       catch { if (generation === this.generation) this.patch({ message: '프리셋은 적용됐어요. 실행 상태를 새로고침해 주세요.' }); }
     });
+  }
+
+  private validateName(rawName: string, asNew: boolean): string | null {
+    const name = rawName.trim();
+    if (!name || name.length > 100) {
+      this.patch({ error: '프리셋 이름은 1~100자로 입력해 주세요.' });
+      return null;
+    }
+    if (this.snapshot.presets.some(preset => preset.name === name && (asNew || preset.id !== this.snapshot.selectedId))) {
+      this.patch({ error: '같은 이름의 프리셋이 있어요. 다른 이름을 입력해 주세요.' });
+      return null;
+    }
+    return name;
+  }
+
+  private async persistDraft(name: string, asNew: boolean, generation: number): Promise<AutomationPresetDetailResponse | null> {
+    const id = asNew ? undefined : this.snapshot.selectedId ?? undefined;
+    const settings = automationPresetSettings(this.draft.getSnapshot().aggregate?.entries ?? []);
+    const detail = await this.api.save({ name, settings, ...(id == null ? {} : { revision: this.snapshot.revision! }) }, id);
+    if (generation !== this.generation) return null;
+    await this.replaceDraft(detail.settings, detail.name, detail.id, detail.revision);
+    if (generation !== this.generation) return null;
+    return detail;
   }
 
   async refresh(): Promise<boolean> {
@@ -200,11 +339,32 @@ export class AutomationPresetEditor {
     this.replacing = true;
     try {
       this.baseline = { settings: clone(settings), name, id, revision };
-      this.local = { ...clone(this.current), entries: settings.entries.map((entry, priority) => ({ ...clone(entry),
-        id: entry.sourceEntryId || -(priority + 1), priority, settingsRevision: '0', ready: true, warnings: [],
-        battleMapProgress: [], quests: entry.quests ?? [], battleMaps: entry.battleMaps ?? [], adventureMaps: entry.adventureMaps ?? [] })) };
+      const base = clone(this.current);
+      const observedTimeMax = base.hofStatus?.timeMax ?? null;
+      const entries = evaluateDraftEntries(
+        settings.entries.map((entry, priority) => ({
+          ...clone(entry),
+          id: entry.sourceEntryId || -(priority + 1),
+          priority,
+          settingsRevision: '0',
+          ready: true,
+          warnings: [],
+          battleMapProgress: [],
+          quests: entry.quests ?? [],
+          battleMaps: entry.battleMaps ?? [],
+          adventureMaps: entry.adventureMaps ?? [],
+        })),
+        observedTimeMax,
+      );
+      this.local = {
+        ...base,
+        entries,
+        runtime: { ...base.runtime, warnings: draftRuntimeWarnings(entries) },
+      };
       // 서버 표시용 선택 필드는 편집 초안의 내용 비교에서 제외한다.
       this.baseline.settings = automationPresetSettings(this.local.entries);
+      this.baselineSettingsKey = JSON.stringify(this.baseline.settings);
+      this.settingsDirty = false;
       this.draft.reset();
       await this.draft.load();
       if (generation === this.generation) this.patch({ name, selectedId: id, revision, dirty: false });
@@ -229,7 +389,13 @@ export class AutomationPresetEditor {
   private draftApi(): UnifiedAutomationControllerApi {
     const mutate = async (change: (entries: TypedAutomationEntryResponse[]) => TypedAutomationEntryResponse[]) => {
       if (this.snapshot.busy) throw new Error('프리셋을 처리하고 있어요. 완료 후 다시 편집해 주세요.');
-      this.local = { ...this.local, entries: change(clone(this.local.entries)).map((entry, priority) => ({ ...entry, priority })) };
+      const observedTimeMax = this.local.hofStatus?.timeMax ?? null;
+      const entries = evaluateDraftEntries(change(clone(this.local.entries)), observedTimeMax);
+      this.local = {
+        ...this.local,
+        entries,
+        runtime: { ...this.local.runtime, warnings: draftRuntimeWarnings(entries) },
+      };
       return clone(this.local);
     };
     const update = (type: AutomationType, patch: Partial<TypedAutomationEntryResponse>, id?: number) => mutate(entries => entries.map(entry =>

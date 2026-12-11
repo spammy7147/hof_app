@@ -76,7 +76,7 @@ export function AutomationAddSheet({
     visibilityGenerationRef.current += 1;
     setLocallyPending([]);
     if (!visible) return undefined;
-    AccessibilityInfo.announceForAccessibility('자동화 추가 창이 열렸습니다.');
+    AccessibilityInfo?.announceForAccessibility?.('자동화 추가 창이 열렸습니다.');
     return undefined;
   }, [visible]);
 

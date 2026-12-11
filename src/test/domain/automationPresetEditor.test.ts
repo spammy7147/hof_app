@@ -128,3 +128,166 @@ it('같은 최초 편집 진입은 현재 구성을 한 번만 읽고 다음 편
   assert.equal(await editor.beginCurrentEdit(), true);
   assert.equal(reads, 2);
 });
+
+it('대시보드에서 항목 편집 진입 시 적용 중인 프리셋이 현재 구성과 일치하면 해당 프리셋을 기준으로 연다', async () => {
+  const current: TypedAutomationAggregateResponse = {
+    entries: [{
+      id: 40, type: 'FISHING', priority: 0, enabled: true, ready: true, warnings: [],
+      quests: [], battleMaps: [], adventureMaps: [], battleMapProgress: [], fishingMaps: [],
+    }],
+    runtime: { lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
+      currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null } },
+  };
+  let matchesCurrent = true;
+  const presetDetail: AutomationPresetDetailResponse = {
+    id: 8,
+    name: '저녁 순환',
+    revision: 'r8',
+    settings: {
+      entries: [{
+        sourceEntryId: 40, type: 'FISHING', enabled: true, displayName: null, minimumRemainingTime: null,
+        quests: [], homeQuests: [], battleMaps: [], adventureMaps: [], fishingMaps: [], unionMaps: [], raidTargets: [],
+      }],
+    },
+  };
+  const editor = new AutomationPresetEditor({
+    fetchCurrent: async () => structuredClone(current),
+    list: async () => [{ id: 8, name: '저녁 순환', entryCount: 1, updatedAt: '' }],
+    getApplied: async () => ({ id: 8, name: '저녁 순환', revision: 'r8', matchesCurrent }),
+    get: async (id) => { assert.equal(id, 8); return structuredClone(presetDetail); },
+    save: async () => { throw new Error('unused'); },
+    remove: async () => [],
+    apply: async () => { throw new Error('unused'); },
+    fetchQuests: async () => [],
+  });
+
+  assert.equal(await editor.beginCurrentEdit(), true);
+  assert.equal(editor.getSnapshot().selectedId, 8);
+  assert.equal(editor.getSnapshot().name, '저녁 순환');
+  assert.equal(editor.getSnapshot().revision, 'r8');
+  assert.equal(editor.getSnapshot().dirty, false);
+
+  matchesCurrent = false;
+  assert.equal(await editor.beginCurrentEdit(), true);
+  assert.equal(editor.getSnapshot().selectedId, null);
+  assert.equal(editor.getSnapshot().name, '');
+});
+
+it('canApplyWhileRunning은 sourceEntryId를 정규화해 활성화 변경만 있을 때 실행 중 적용을 허용한다', async () => {
+  const current: TypedAutomationAggregateResponse = {
+    entries: [{
+      id: 101, type: 'FISHING', priority: 0, enabled: false, ready: true, warnings: [],
+      quests: [], battleMaps: [], adventureMaps: [], battleMapProgress: [], fishingMaps: [],
+    }],
+    runtime: { lifecycle: 'RUNNING', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
+      currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null } },
+  };
+  const saved: AutomationPresetDetailResponse = {
+    id: 3,
+    name: '낚시만',
+    revision: '0',
+    settings: {
+      entries: [{
+        sourceEntryId: 0, type: 'FISHING', enabled: true, displayName: null, minimumRemainingTime: null,
+        quests: [], homeQuests: [], battleMaps: [], adventureMaps: [], fishingMaps: [], unionMaps: [], raidTargets: [],
+      }],
+    },
+  };
+  const editor = new AutomationPresetEditor({
+    fetchCurrent: async () => structuredClone(current),
+    list: async () => [{ id: 3, name: '낚시만', entryCount: 1, updatedAt: '' }],
+    getApplied: async () => null,
+    get: async () => structuredClone(saved),
+    save: async () => saved,
+    remove: async () => [],
+    apply: async () => ({ automation: current, preset: saved }),
+    fetchQuests: async () => [],
+  });
+  await editor.initialize();
+  await editor.select(3);
+  assert.equal(editor.canApplyWhileRunning(), true);
+  await editor.draft.createEntry('COLOSSEUM');
+  assert.equal(editor.canApplyWhileRunning(), false);
+});
+
+it('이름 입력은 설정 재직렬화 없이 dirty를 갱신하고, 초안 설정 경고와 clearError를 정확히 반영한다', async (t) => {
+  const current: TypedAutomationAggregateResponse = {
+    entries: [{
+      id: 1, type: 'RAID', priority: 0, enabled: false, ready: true, warnings: [],
+      quests: [], battleMaps: [], adventureMaps: [], battleMapProgress: [], raidTargets: [],
+    }],
+    runtime: { lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
+      currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null } },
+  };
+  const editor = new AutomationPresetEditor({
+    fetchCurrent: async () => structuredClone(current),
+    list: async () => [{ id: 2, name: '중복이름', entryCount: 0, updatedAt: '' }],
+    getApplied: async () => null,
+    get: async () => { throw new Error('unused'); },
+    save: async () => { throw new Error('unused'); },
+    remove: async () => [],
+    apply: async () => { throw new Error('unused'); },
+    fetchQuests: async () => [],
+  });
+  await editor.initialize();
+
+  // 빈 레이드 항목을 활성화하면 초안 경고가 즉시 계산되어야 한다
+  await editor.draft.saveRaidSettings({ enabled: true, targets: [] });
+  const raidEntry = editor.draft.getSnapshot().aggregate!.entries[0]!;
+  assert.deepEqual(raidEntry.warnings, ['레이드 설정이 없습니다.']);
+  assert.equal(raidEntry.ready, false);
+
+  // 중복 이름 오류 발생 후 clearError로 정리된다
+  assert.equal(await editor.save(true, '중복이름'), false);
+  assert.match(editor.getSnapshot().error ?? '', /같은 이름/);
+  editor.clearError();
+  assert.equal(editor.getSnapshot().error, null);
+
+  // setName은 JSON.stringify / JSON.parse를 호출하지 않고 dirty를 계산한다
+  const stringifySpy = t.mock.method(JSON, 'stringify');
+  const parseSpy = t.mock.method(JSON, 'parse');
+  editor.setName('새 이름');
+  assert.equal(editor.getSnapshot().name, '새 이름');
+  assert.equal(editor.getSnapshot().dirty, true);
+  assert.equal(stringifySpy.mock.callCount(), 0);
+  assert.equal(parseSpy.mock.callCount(), 0);
+});
+
+it('저장 후 적용 흐름은 중간 getApplied 호출 없이 단일 작업으로 저장 뒤 적용하고, 적용 실패 시 저장본을 유지한다', async () => {
+  let getAppliedCalls = 0;
+  let applyShouldFail = true;
+  const current: TypedAutomationAggregateResponse = { entries: [], runtime: { lifecycle: 'STOPPED', stopReason: null,
+    nextAttemptAt: null, warnings: [], lastError: null, currentAction: null,
+    dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null } } };
+  const editor = new AutomationPresetEditor({
+    fetchCurrent: async () => structuredClone(current),
+    list: async () => [],
+    getApplied: async () => { getAppliedCalls++; return null; },
+    get: async () => { throw new Error('unused'); },
+    save: async (request) => ({ id: 9, name: request.name, revision: 'r1', settings: structuredClone(request.settings) }),
+    remove: async () => [],
+    apply: async (id, revision) => {
+      assert.equal(id, 9);
+      assert.equal(revision, 'r1');
+      if (applyShouldFail) throw new Error('적용 중 오류');
+      return { automation: current, preset: { id: 9, name: '신규', revision: 'r2', settings: { entries: [] } } };
+    },
+    fetchQuests: async () => [],
+  });
+  await editor.initialize();
+  assert.equal(getAppliedCalls, 1);
+  editor.setName('신규');
+
+  assert.equal(await editor.apply(), false);
+  assert.equal(getAppliedCalls, 1);
+  assert.equal(editor.getSnapshot().selectedId, 9);
+  assert.equal(editor.getSnapshot().revision, 'r1');
+  assert.equal(editor.getSnapshot().dirty, false);
+  assert.match(editor.getSnapshot().error ?? '', /적용 중 오류/);
+
+  applyShouldFail = false;
+  assert.equal(await editor.apply(), true);
+  assert.equal(getAppliedCalls, 1);
+  assert.equal(editor.getSnapshot().revision, 'r2');
+  assert.equal(editor.getSnapshot().applied?.id, 9);
+});
