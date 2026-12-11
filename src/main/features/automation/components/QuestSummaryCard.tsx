@@ -57,7 +57,6 @@ export function QuestSummaryCard({
           pressed && styles.summaryPressed,
           disabled && styles.summaryDisabled,
         ]}
-        testID={`quest-summary:${snapshot.name}`}
       >
         <View style={styles.copy}>
           <View style={styles.titleRow}>

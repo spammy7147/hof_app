@@ -32,7 +32,6 @@ export function PartyPresetSearchResults({
       disabled={disabled}
       rowAccessibilityLabel={selectionLabels ? `${item.preset.name} 프리셋 선택` : undefined}
       selectionControl={selectionLabels}
-      testID="party-preset-search-result"
       onSelect={onSelectPreset}
     />
   ), [disabled, onSelectPreset, selectedPresetId, selectionLabels]);
@@ -61,7 +60,6 @@ type PartyPresetRowProps = {
   path: string | null;
   preset: PartyPresetResponse;
   selected: boolean;
-  testID: string;
   onSelect: (preset: PartyPresetResponse) => void;
 };
 
@@ -73,7 +71,6 @@ export const PartyPresetRow = memo(function PartyPresetRow({
   preset,
   selected,
   disabled = false,
-  testID,
   onSelect,
 }: PartyPresetRowProps) {
   const handlePress = useCallback(() => {
@@ -95,7 +92,6 @@ export const PartyPresetRow = memo(function PartyPresetRow({
         disabled ? styles.disabled : null,
         pressed && !disabled ? styles.pressed : null,
       ]}
-      testID={testID}
     >
       <View style={styles.presetCopy}>
         <View style={styles.presetTitleRow}>

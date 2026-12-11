@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { BattleLogResponse, BattleSideResponse } from '../../main/types/api';
-import { App, api, refreshTokenStorage, ui } from './nativeApp';
+import { serveScenarioBackend } from './backendStub';
+import { App, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 afterEach(async () => {
-  await ui.cleanup();
-  await api.clearLocalSession();
+  await resetNativeAppState();
 });
 
 it('전투 로그의 마지막 행을 기준으로 이전 기록을 이어서 표시한다', async (t) => {
@@ -133,46 +133,27 @@ async function openBattleLogs() {
 
 function serveBattleLogs(t: TestContext, respond: (cursor: string | null, outcome: string | null) => Response | Promise<Response>) {
   const requests: [string | null, string | null][] = [];
-  const reads: Record<string, unknown> = {
-    '/api/status': {
-      accountId: 1, playerName: '전투 계정', funds: 1000, timeCurrent: 80, timeMax: 100, work: '', auction: '',
-      totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt: '2026-12-11T00:00:00Z',
-    },
-    '/api/automation/unified': {
-      entries: [],
-      runtime: {
-        lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
-        currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
+  serveScenarioBackend(t, {
+    accessToken: 'battle-logs-access',
+    refreshToken: 'battle-logs-refresh',
+    reads: {
+      '/api/status': {
+        accountId: 1, playerName: '전투 계정', funds: 1000, timeCurrent: 80, timeMax: 100, work: '', auction: '',
+        totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt: '2026-12-11T00:00:00Z',
+      },
+      '/api/battle/stats': {
+        accountId: 1, dailyFunds: 0, weeklyFunds: 0, monthlyFunds: 0,
+        dailyBattles: 0, weeklyBattles: 0, monthlyBattles: 0, adventureMapOutcomes: [],
       },
     },
-    '/api/characters': [],
-    '/api/characters/sync-jobs/current': null,
-    '/api/characters/operation-jobs/current': { job: null },
-    '/api/party-presets/catalog': { folders: [], presets: [] },
-    '/api/captcha/pass-maintenance': { enabled: false, lifecycleState: 'DISABLED', passState: 'UNKNOWN', userActionRequired: false },
-    '/api/battle/stats': {
-      accountId: 1, dailyFunds: 0, weeklyFunds: 0, monthlyFunds: 0,
-      dailyBattles: 0, weeklyBattles: 0, monthlyBattles: 0, adventureMapOutcomes: [],
+    respond: ({ method, path, url }) => {
+      if (method === 'GET' && path === '/api/battle/logs/page') {
+        const request: (typeof requests)[number] = [url.searchParams.get('cursor'), url.searchParams.get('outcome')];
+        requests.push(request);
+        return respond(...request);
+      }
+      return undefined;
     },
-  };
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const path = url.pathname;
-    if (path === '/api/auth/refresh') {
-      return Response.json({
-        accessToken: 'battle-logs-access', tokenType: 'Bearer', refreshToken: 'battle-logs-refresh',
-        accessTokenExpiresAt: '2060-01-01T00:00:00Z', refreshTokenExpiresAt: '2060-02-01T00:00:00Z',
-      });
-    }
-    if (path === '/api/app-releases/android/latest') return Response.json({ updateAvailable: false, release: null });
-    if (path === '/api/battle/logs/page') {
-      assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer battle-logs-access');
-      const request: (typeof requests)[number] = [url.searchParams.get('cursor'), url.searchParams.get('outcome')];
-      requests.push(request);
-      return respond(...request);
-    }
-    if (Object.hasOwn(reads, path)) return Response.json(reads[path]);
-    return new Response(null, { status: 404 });
   });
   return requests;
 }

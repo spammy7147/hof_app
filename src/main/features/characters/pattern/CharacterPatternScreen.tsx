@@ -288,7 +288,7 @@ export function CharacterPatternScreen({
               >
                 <Text style={styles.handleText}>≡</Text>
               </Pressable>
-              <View testID={`pattern-row-controls-${index + 1}`} style={styles.rowMain}>
+              <View style={styles.rowMain}>
                 <Pressable
                   accessibilityLabel={`${index + 1}번 행동 조건 선택`}
                   onPress={() => setPicker({ index, type: "CONDITION" })}

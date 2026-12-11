@@ -829,7 +829,6 @@ const PartyPresetManagedRow = memo(function PartyPresetManagedRow({
   ), [beginDrag, count, deletePreset, disabled, index, moveDown, moveUp, name]);
   return (
     <ReanimatedSwipeable
-      testID={`party-preset-managed-row-${presetId}`}
       ref={register}
       containerStyle={styles.swipeContainer}
       enabled={!disabled}

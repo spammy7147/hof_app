@@ -2,8 +2,23 @@ import Module from 'node:module';
 import React from 'react';
 import type { AlertButton } from 'react-native';
 
+const DEFAULT_CACHE_DIR = 'file:///cache/';
+const DEFAULT_NATIVE_BUILD_VERSION = '46';
 const storage = new Map<string, string>();
-const subscription = () => ({ remove() {} });
+const defaultSubscription = () => ({ remove() {} });
+const defaultExitApp = () => {};
+const defaultAlert = (_title: string, _message?: string, _buttons?: AlertButton[]) => {};
+const defaultStartActivityAsync = async (_action: string, _options: object) => ({ resultCode: 0 });
+const defaultDownloadFileAsync = async (_url: string, destination: DeviceFile) => {
+  destination.create();
+  return destination;
+};
+const defaultSecureStore = {
+  isAvailableAsync: async () => true,
+  getItemAsync: async (key: string) => storage.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { storage.set(key, value); },
+  deleteItemAsync: async (key: string) => { storage.delete(key); },
+};
 const pressable = (props: Record<string, unknown> & { children?: React.ReactNode; disabled?: boolean; accessibilityState?: object }) =>
   React.createElement('Pressable', {
     ...props,
@@ -31,10 +46,7 @@ function flatList<T>({ data, keyExtractor, renderItem, ListHeaderComponent, List
 }
 
 export class DeviceFile {
-  static async downloadFileAsync(_url: string, destination: DeviceFile) {
-    destination.create();
-    return destination;
-  }
+  static downloadFileAsync = defaultDownloadFileAsync;
 
   exists = false;
   readonly uri: string;
@@ -48,10 +60,13 @@ export class DeviceFile {
   create() { this.exists = true; }
   delete() { this.exists = false; }
 }
-export const installer = { startActivityAsync: async (_action: string, _options: object) => ({ resultCode: 0 }) };
-export const backHandler = { addEventListener: subscription, exitApp() {} };
-export const application = { nativeBuildVersion: '46' };
-export const deviceAlert = { alert(_title: string, _message?: string, _buttons?: AlertButton[]) {} };
+export const fileSystem = { File: DeviceFile, Paths: { cache: DEFAULT_CACHE_DIR } };
+export const installer = { startActivityAsync: defaultStartActivityAsync };
+export const backHandler = { addEventListener: defaultSubscription, exitApp: defaultExitApp };
+export const application = { nativeBuildVersion: DEFAULT_NATIVE_BUILD_VERSION };
+export const deviceAlert = { alert: defaultAlert };
+export const secureStore = { ...defaultSecureStore };
+const appState = { currentState: 'active', addEventListener: defaultSubscription };
 
 // Node에서 기기 API를 대체하고 화면과 HTTP 클라이언트는 앱 진입점에서 불러온다.
 const nativeModules: Record<string, unknown> = {
@@ -68,7 +83,7 @@ const nativeModules: Record<string, unknown> = {
       create: <T,>(styles: T) => styles,
       flatten: (style: unknown) => Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style,
     },
-    AppState: { currentState: 'active', addEventListener: subscription },
+    AppState: appState,
     BackHandler: backHandler,
   },
   'react-native-safe-area-context': {
@@ -82,14 +97,9 @@ const nativeModules: Record<string, unknown> = {
   'expo-clipboard': {},
   'expo-status-bar': { StatusBar: 'StatusBar' },
   'expo-application': application,
-  'expo-file-system': { File: DeviceFile, Paths: { cache: 'file:///cache/' } },
+  'expo-file-system': fileSystem,
   'expo-intent-launcher': installer,
-  'expo-secure-store': {
-    isAvailableAsync: async () => true,
-    getItemAsync: async (key: string) => storage.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => { storage.set(key, value); },
-    deleteItemAsync: async (key: string) => { storage.delete(key); },
-  },
+  'expo-secure-store': secureStore,
 };
 
 function loadApp() {
@@ -121,3 +131,21 @@ function loadApp() {
 }
 
 export const { ui, App, refreshTokenStorage, api } = loadApp();
+
+/** 시나리오 테스트 간 저장소·API 클라이언트·네이티브 스텁 상태를 초기값으로 되돌린다. */
+export async function resetNativeAppState(): Promise<void> {
+  await ui.cleanup();
+  Object.assign(secureStore, defaultSecureStore);
+  DeviceFile.downloadFileAsync = defaultDownloadFileAsync;
+  fileSystem.File = DeviceFile;
+  fileSystem.Paths.cache = DEFAULT_CACHE_DIR;
+  installer.startActivityAsync = defaultStartActivityAsync;
+  backHandler.addEventListener = defaultSubscription;
+  backHandler.exitApp = defaultExitApp;
+  application.nativeBuildVersion = DEFAULT_NATIVE_BUILD_VERSION;
+  deviceAlert.alert = defaultAlert;
+  appState.currentState = 'active';
+  appState.addEventListener = defaultSubscription;
+  await api.resetForTest();
+  storage.clear();
+}

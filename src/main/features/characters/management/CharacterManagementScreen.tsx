@@ -90,7 +90,6 @@ export function CharacterManagementScreen({
         <Modal
           animationType="slide"
           onRequestClose={() => setItemsOpen(false)}
-          testID="character-items-modal"
           visible
         >
           <SafeAreaView edges={["top", "bottom"]} style={styles.itemsModal}>

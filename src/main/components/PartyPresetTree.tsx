@@ -94,7 +94,6 @@ export function PartyPresetTree({
             preset={item.preset}
             selected={item.preset.id === selectedPresetId}
             disabled={disabled}
-            testID="party-preset-row"
             onSelect={onSelectPreset}
           />
         );
@@ -154,11 +153,10 @@ const PartyPresetFolderRow = memo(function PartyPresetFolderRow({
         disabled ? styles.disabled : null,
         pressed && !disabled ? styles.pressed : null,
       ]}
-      testID="party-preset-folder-row"
     >
       <Folder color={expanded ? theme.colors.accentGreen : theme.colors.textMuted} size={16} />
       <Text numberOfLines={1} style={styles.folderName}>{name}</Text>
-      <Text style={styles.folderCount} testID="party-preset-folder-count">{count}</Text>
+      <Text style={styles.folderCount}>{count}</Text>
       {expanded
         ? <ChevronDown color={theme.colors.textMuted} size={17} />
         : <ChevronRight color={theme.colors.textMuted} size={17} />}
@@ -190,11 +188,10 @@ const PartyPresetUnassignedRow = memo(function PartyPresetUnassignedRow({
         disabled ? styles.disabled : null,
         pressed && !disabled ? styles.pressed : null,
       ]}
-      testID="party-preset-unassigned-row"
     >
       <Folder color={expanded ? theme.colors.accentGreen : theme.colors.textMuted} size={16} />
       <Text numberOfLines={1} style={styles.folderName}>미지정</Text>
-      <Text style={styles.folderCount} testID="party-preset-folder-count">{count}</Text>
+      <Text style={styles.folderCount}>{count}</Text>
       {expanded
         ? <ChevronDown color={theme.colors.textMuted} size={17} />
         : <ChevronRight color={theme.colors.textMuted} size={17} />}

@@ -63,8 +63,8 @@ export function CharacterEquipmentScreen({
           value={`${detail.stats.costUsed ?? "-"} / ${detail.stats.costMax ?? "-"}`}
         />
       </View>
-      <View testID="equipment-preset-controls" style={styles.presetBox}>
-        <View testID="equipment-preset-grid" style={styles.presetGrid}>
+      <View style={styles.presetBox}>
+        <View style={styles.presetGrid}>
           <PresetCard slotNumber={1} actions={actions} />
           <PresetCard slotNumber={2} actions={actions} />
         </View>
@@ -261,7 +261,7 @@ function PresetCard({
   actions: CharacterManagementHubResource["actions"];
 }) {
   return (
-    <View testID={`equipment-preset-${slotNumber}`} style={styles.presetCard}>
+    <View style={styles.presetCard}>
       <Text style={styles.presetLabel}>장비 {slotNumber}</Text>
       <Action
         label="불러오기"

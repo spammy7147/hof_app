@@ -87,7 +87,7 @@ function PurchasePanel({ api, mode }: Props & { mode: ShopMode }) {
         renderSelectedFooter={(row) => { const item = data.items.find((entry) => entry.id === row.id); return item ? <QuantityInput inputAccessibilityLabel={`${item.label} 구매 수량`} label="수량" value={cart[item.id]} max={maxForPrice(item.price ?? 0)} onChange={(quantity) => setCart((current) => ({ ...current, [item.id]: quantity }))} onValidityChange={(valid) => setInvalidQuantities((current) => ({ ...current, [item.id]: !valid }))} /> : null; }}
         footer={data.result || town.error ? <View style={styles.section}>{data.result ? <TownActionResult result={data.result} /> : null}{town.error ? <Text style={styles.error}>{town.error}</Text> : null}</View> : null} />
     </View>
-    <View style={styles.purchaseActionBar} testID="purchase-action-bar">
+    <View style={styles.purchaseActionBar}>
       {town.status === 'error' || (data.stale && town.status === 'ready') ? <ActionButton label="다시 확인" disabled={false} onPress={() => void town.reload().catch(() => undefined)} /> : null}
       <Text style={styles.total}>예상 총액 ${total.toLocaleString()}</Text>
       {quantityInvalid ? <Text style={styles.error}>선택한 품목의 수량을 확인하세요.</Text> : null}
@@ -125,7 +125,7 @@ function SellPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
         renderSelectedFooter={(row) => { const item = data.items.find((entry) => entry.id === row.id); return item ? <QuantityInput inputAccessibilityLabel={`${item.label} 판매 수량`} label="수량" value={quantities[item.id] ?? 1} max={item.quantity ?? MAX_QUANTITY} onChange={(quantity) => setQuantities((current) => ({ ...current, [item.id]: quantity }))} onValidityChange={(valid) => setInvalidQuantities((current) => ({ ...current, [item.id]: !valid }))} /> : null; }}
         footer={data.result ? <View style={styles.section}><TownActionResult result={data.result} /></View> : null} />
     </View>
-    <View style={styles.sellActionBar} testID="sell-action-bar">
+    <View style={styles.sellActionBar}>
       {zero.length ? <Text style={styles.warning}>$0 판매 품목 {zero.length}개가 포함되어 있습니다.</Text> : null}
       <Text style={styles.total}>예상 판매액 ${total.toLocaleString()}</Text>
       {quantityInvalid ? <Text style={styles.error}>선택한 품목의 수량을 확인하세요.</Text> : null}

@@ -77,7 +77,7 @@ export function AutomationPresets({ editor, lifecycle, onRefresh, onOpen }: {
         </Pressable> : null}
         {state.presets.map(preset => <ReanimatedSwipeable key={preset.id}
           ref={node => { if (node) swipeables.current.set(preset.id, node); else swipeables.current.delete(preset.id); }}
-          testID={`automation-preset-swipeable-${preset.id}`} containerStyle={styles.presetRow}
+          containerStyle={styles.presetRow}
           enabled={!disabled} overshootRight={false} rightThreshold={40}
           onSwipeableWillOpen={() => {
             const next = swipeables.current.get(preset.id) ?? null;

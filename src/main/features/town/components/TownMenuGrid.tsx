@@ -52,7 +52,6 @@ export function TownMenuGrid({
               />
               <Text
                 style={[styles.label, selected && styles.selectedLabel]}
-                testID="town-menu-label"
               >
                 {item.label}
               </Text>

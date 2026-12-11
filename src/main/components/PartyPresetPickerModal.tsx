@@ -157,7 +157,7 @@ export function PartyPresetPickerModal({
               </View>
             ) : null}
 
-            <View style={styles.catalogArea} testID="party-preset-catalog-area">
+            <View style={styles.catalogArea}>
               {searching ? (
                 <PartyPresetSearchResults
                   disabled={disabled}
