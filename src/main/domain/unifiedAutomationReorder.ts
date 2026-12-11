@@ -77,3 +77,34 @@ export class UnifiedAutomationReorderQueue<T> {
     resolvers.forEach((resolve) => resolve());
   }
 }
+
+export type MoveAutomationEntryResult<T> = {
+  entries: T[];
+  fromIndex: number;
+  toIndex: number;
+};
+
+/** 지정한 인덱스의 자동화 항목을 한 칸 위(-1) 또는 아래(+1)로 이동한 새 목록을 반환한다. 이동할 수 없으면 null을 반환한다. */
+export function moveAutomationEntryByOffset<T>(
+  entries: readonly T[],
+  index: number,
+  offset: -1 | 1,
+): MoveAutomationEntryResult<T> | null {
+  const targetIndex = index + offset;
+  if (index < 0 || index >= entries.length || targetIndex < 0 || targetIndex >= entries.length) {
+    return null;
+  }
+  const next = [...entries];
+  const [moved] = next.splice(index, 1);
+  next.splice(targetIndex, 0, moved);
+  return { entries: next, fromIndex: index, toIndex: targetIndex };
+}
+
+/** 자동화 판단 순서 이동 결과를 접근성 안내 문구로 만든다. */
+export function formatAutomationReorderAnnouncement(
+  displayName: string,
+  toIndex: number,
+  total: number,
+): string {
+  return `${displayName} 항목을 ${total}개 중 ${toIndex + 1}번째로 이동했습니다.`;
+}

@@ -2,10 +2,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  MAX_RECENT_TOWN_MENUS,
   TOWN_CATEGORIES,
+  TOWN_GRID_NARROW_BREAKPOINT,
   TOWN_MENUS,
   getTownMenuById,
+  getTownMenuGridColumns,
   getTownMenusForCategory,
+  groupTownMenusByCategory,
+  recordRecentTownMenuId,
+  resolveRecentTownMenus,
   searchTownMenus,
 } from '../../main/domain/townMenus';
 
@@ -121,5 +127,65 @@ describe('town menu catalog', () => {
   it('finds a menu by its stable id', () => {
     assert.equal(getTownMenuById('raidInfo')?.label, '전투 정보실');
     assert.equal(getTownMenuById('does-not-exist'), undefined);
+  });
+
+  it('groups visible town menus in canonical category order and omits empty categories', () => {
+    const allGroups = groupTownMenusByCategory(TOWN_MENUS);
+    assert.deepEqual(
+      allGroups.map(({ category }) => category.id),
+      TOWN_CATEGORIES.map(({ id }) => id),
+    );
+    assert.equal(
+      allGroups.reduce((sum, group) => sum + group.menus.length, 0),
+      33,
+    );
+
+    const subset = [
+      getTownMenuById('pantheon')!,
+      getTownMenuById('fishingExchange')!,
+      getTownMenuById('fishing')!,
+      getTownMenuById('stash')!,
+    ];
+    const subsetGroups = groupTownMenusByCategory(subset);
+    assert.deepEqual(
+      subsetGroups.map(({ category, menus }) => [category.id, menus.map(({ id }) => id)]),
+      [
+        ['life', ['fishingExchange', 'fishing']],
+        ['special', ['pantheon', 'stash']],
+      ],
+    );
+    assert.deepEqual(groupTownMenusByCategory([]), []);
+  });
+
+  it('maintains deduplicated MRU recent town menu IDs up to max 4 without mutating input', () => {
+    assert.equal(MAX_RECENT_TOWN_MENUS, 4);
+    const initial = ['fishing', 'generalShop', 'refineWorkshop'] as const;
+    const bumped = recordRecentTownMenuId(initial, 'generalShop');
+    assert.deepEqual(bumped, ['generalShop', 'fishing', 'refineWorkshop']);
+    assert.deepEqual(initial, ['fishing', 'generalShop', 'refineWorkshop']);
+
+    const full = recordRecentTownMenuId(bumped, 'sewingShop');
+    assert.deepEqual(full, ['sewingShop', 'generalShop', 'fishing', 'refineWorkshop']);
+
+    const capped = recordRecentTownMenuId(full, 'pantheon');
+    assert.deepEqual(capped, ['pantheon', 'sewingShop', 'generalShop', 'fishing']);
+
+    assert.deepEqual(recordRecentTownMenuId(capped, 'stash', 0), []);
+    assert.deepEqual(
+      resolveRecentTownMenus(['fishing', 'fishing', 'raidInfo', 'colosseumExchange', 'sewingShop', 'stash']).map(({ id }) => id),
+      ['fishing', 'raidInfo', 'colosseumExchange', 'sewingShop'],
+    );
+  });
+
+  it('uses 2 columns below 360px and 3 columns at or above 360px', () => {
+    assert.equal(TOWN_GRID_NARROW_BREAKPOINT, 360);
+    assert.equal(getTownMenuGridColumns(320), 2);
+    assert.equal(getTownMenuGridColumns(359), 2);
+    assert.equal(getTownMenuGridColumns(360), 3);
+    assert.equal(getTownMenuGridColumns(390), 3);
+    assert.equal(getTownMenuGridColumns(520), 3);
+    assert.equal(getTownMenuGridColumns(0), 3);
+    assert.equal(getTownMenuGridColumns(-10), 3);
+    assert.equal(getTownMenuGridColumns(Number.NaN), 3);
   });
 });

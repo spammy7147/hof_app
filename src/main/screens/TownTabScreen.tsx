@@ -1,9 +1,13 @@
+import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import {
   BackHandler,
+  Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
   type View as NativeView,
 } from 'react-native';
 
@@ -13,7 +17,11 @@ import { SearchInput } from '../components/SearchInput';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import {
   DEFAULT_TOWN_CATEGORY_ID,
+  TOWN_CATEGORIES,
   getTownMenuById,
+  groupTownMenusByCategory,
+  recordRecentTownMenuId,
+  resolveRecentTownMenus,
   searchTownMenus,
   type TownCategoryFilterId,
   type TownMenuId,
@@ -39,6 +47,7 @@ import { RewardPanel } from '../features/town/panels/RewardPanel';
 import { ShopPanel } from '../features/town/panels/ShopPanel';
 import { TOWN_PANEL_REGISTRY } from '../features/town/townPanelRegistry';
 import { focusAccessibilityTarget, getAccessibilityFocusTarget } from '../platform/accessibilityFocus';
+import { TOWN_ICON_SOURCES } from './townAssets';
 import { theme } from '../styles/theme';
 import type { FishingBattleTarget, HofCharacter } from '../types/api';
 
@@ -78,14 +87,25 @@ function assertNever(value: never): never {
 export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
   const [categoryId, setCategoryId] = useState<TownCategoryFilterId>(DEFAULT_TOWN_CATEGORY_ID);
   const [query, setQuery] = useState('');
+  const [recentMenuIds, setRecentMenuIds] = useState<TownMenuId[]>([]);
+  const [listWidth, setListWidth] = useState(0);
   const [internalMenuId, setInternalMenuId] = useState<TownMenuId | null>(null);
   const [internalDetailOpen, setInternalDetailOpen] = useState(false);
   const menuId = controlledMenuId === undefined ? internalMenuId : controlledMenuId;
   const detailOpen = controlledDetailOpen === undefined ? internalDetailOpen : controlledDetailOpen;
   const menuTriggerRefs = useRef(new Map<TownMenuId, NativeView>());
+  const recentTriggerRefs = useRef(new Map<TownMenuId, NativeView>());
+  const lastOpenedSourceRef = useRef<'grid' | 'recent'>('grid');
   const pendingFocusRestore = useRef<TownMenuId | null>(null);
 
   const visibleMenus = useMemo(() => searchTownMenus(query, categoryId), [categoryId, query]);
+  const groupedMenus = useMemo(() => groupTownMenusByCategory(visibleMenus), [visibleMenus]);
+  const recentMenus = useMemo(() => resolveRecentTownMenus(recentMenuIds), [recentMenuIds]);
+  const isAllUnfiltered = categoryId === 'all' && query.trim().length === 0;
+  const selectedCategoryLabel = useMemo(
+    () => TOWN_CATEGORIES.find((category) => category.id === categoryId)?.label ?? null,
+    [categoryId],
+  );
   const selectedMenu = menuId == null ? null : getTownMenuById(menuId) ?? null;
   const townApiIdentity = getTownApiIdentity(sessionTownApi);
   const townApi = useMemo<TownApi | undefined>(() => {
@@ -112,9 +132,30 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   }, [menuId, onDetailStateChange]);
 
   const changeDetail = useCallback((nextMenuId: TownMenuId | null, open: boolean) => {
+    if (open && nextMenuId != null) {
+      setRecentMenuIds((prev) => recordRecentTownMenuId(prev, nextMenuId));
+    }
     if (onDetailStateChange) onDetailStateChange(nextMenuId, open);
     else { setInternalMenuId(nextMenuId); setInternalDetailOpen(open); }
   }, [onDetailStateChange]);
+
+  const handleOpenMenu = useCallback((nextMenuId: TownMenuId, source: 'grid' | 'recent') => {
+    lastOpenedSourceRef.current = source;
+    onCaptureListScroll?.();
+    changeDetail(nextMenuId, true);
+  }, [changeDetail, onCaptureListScroll]);
+
+  const handleMenuTriggerRef = useCallback((nextMenuId: TownMenuId, node: NativeView | null) => {
+    if (node == null) menuTriggerRefs.current.delete(nextMenuId);
+    else menuTriggerRefs.current.set(nextMenuId, node);
+  }, []);
+
+  const handleListLayout = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (Number.isFinite(nextWidth) && nextWidth > 0) {
+      setListWidth((prev) => (prev === nextWidth ? prev : nextWidth));
+    }
+  }, []);
 
   useEffect(() => {
     if (!detailOpen) return;
@@ -130,7 +171,10 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
     if (detailOpen || restoreMenuId == null) return;
     pendingFocusRestore.current = null;
     onRestoreListScroll?.();
-    const triggerHandle = getAccessibilityFocusTarget(menuTriggerRefs.current.get(restoreMenuId) ?? null);
+    const targetNode = lastOpenedSourceRef.current === 'recent'
+      ? (recentTriggerRefs.current.get(restoreMenuId) ?? menuTriggerRefs.current.get(restoreMenuId) ?? null)
+      : (menuTriggerRefs.current.get(restoreMenuId) ?? null);
+    const triggerHandle = getAccessibilityFocusTarget(targetNode);
     if (triggerHandle != null) focusAccessibilityTarget(triggerHandle);
   }, [detailOpen, onRestoreListScroll]);
 
@@ -212,7 +256,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   }
 
   const list = (
-    <View style={styles.container}>
+    <View onLayout={handleListLayout} style={styles.container}>
       <ScreenHeader
         title="마을"
         subtitle="생활, 거래, 제작과 특수 시설을 한곳에서 이용하세요."
@@ -233,27 +277,94 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         selectedCategoryId={categoryId}
       />
 
+      {isAllUnfiltered && recentMenus.length > 0 ? (
+        <View style={styles.recentSection}>
+          <View style={styles.resultHeader}>
+            <Text accessibilityRole="header" style={styles.resultTitle}>최근 방문</Text>
+            <Text style={styles.resultCount}>{recentMenus.length}개</Text>
+          </View>
+          <View style={styles.recentStrip}>
+            {recentMenus.map((item) => {
+              const selected = item.id === menuId;
+              return (
+                <Pressable
+                  accessibilityLabel={`최근 방문 ${item.label} 열기`}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  key={item.id}
+                  onPress={() => handleOpenMenu(item.id, 'recent')}
+                  ref={(node) => {
+                    if (node == null) recentTriggerRefs.current.delete(item.id);
+                    else recentTriggerRefs.current.set(item.id, node);
+                  }}
+                  style={({ pressed }) => [
+                    styles.recentChip,
+                    selected && styles.recentChipSelected,
+                    pressed && styles.recentChipPressed,
+                  ]}
+                >
+                  <Image
+                    accessible={false}
+                    contentFit="contain"
+                    source={TOWN_ICON_SOURCES[item.iconId]}
+                    style={styles.recentIcon}
+                  />
+                  <Text style={[styles.recentLabel, selected && styles.recentLabelSelected]}>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.resultHeader}>
-        <Text style={styles.resultTitle}>{categoryId === 'all' ? '전체 시설' : '선택한 시설'}</Text>
+        <Text style={styles.resultTitle}>
+          {isAllUnfiltered
+            ? '전체 시설'
+            : query.trim().length > 0
+              ? '검색 결과'
+              : (selectedCategoryLabel ?? '선택한 시설')}
+        </Text>
         <Text style={styles.resultCount}>{visibleMenus.length}개</Text>
       </View>
 
-      <TownMenuGrid
-        menus={visibleMenus}
-        onSelectMenu={(nextMenuId) => {
-          onCaptureListScroll?.();
-          changeDetail(nextMenuId, true);
-        }}
-        onMenuTriggerRef={(nextMenuId, node) => {
-          if (node == null) menuTriggerRefs.current.delete(nextMenuId);
-          else menuTriggerRefs.current.set(nextMenuId, node);
-        }}
-        selectedMenuId={menuId}
-      />
+      {isAllUnfiltered ? (
+        <View style={styles.categoryGroupStack}>
+          {groupedMenus.map((group) => (
+            <View key={group.category.id} style={styles.categorySection}>
+              <View style={styles.categoryHeader}>
+                <Text accessibilityRole="header" style={styles.categoryTitle}>
+                  {group.category.label}
+                </Text>
+                <Text style={styles.resultCount}>{group.menus.length}개</Text>
+              </View>
+              <TownMenuGrid
+                containerWidth={listWidth}
+                menus={group.menus}
+                onMenuTriggerRef={handleMenuTriggerRef}
+                onSelectMenu={(nextMenuId) => handleOpenMenu(nextMenuId, 'grid')}
+                selectedMenuId={menuId}
+              />
+            </View>
+          ))}
+        </View>
+      ) : (
+        <TownMenuGrid
+          containerWidth={listWidth}
+          menus={visibleMenus}
+          onMenuTriggerRef={handleMenuTriggerRef}
+          onSelectMenu={(nextMenuId) => handleOpenMenu(nextMenuId, 'grid')}
+          selectedMenuId={menuId}
+        />
+      )}
     </View>
   );
   return renderContent?.(list, false) ?? list;
 }
+
+const townRecentTouch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
 
 const styles = StyleSheet.create({
   recovery: {
@@ -311,6 +422,65 @@ const styles = StyleSheet.create({
     color: theme.colors.danger,
     fontSize: theme.fontSize.section,
     lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  recentSection: {
+    gap: theme.spacing.sm,
+  },
+  recentStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
+  },
+  recentChip: {
+    minHeight: townRecentTouch,
+    minWidth: townRecentTouch,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
+  },
+  recentChipSelected: {
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  recentChipPressed: {
+    backgroundColor: theme.colors.surfacePressed,
+  },
+  recentIcon: {
+    width: theme.icon.decoration,
+    height: theme.icon.decoration,
+  },
+  recentLabel: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  recentLabelSelected: {
+    color: theme.colors.primary,
+  },
+  categoryGroupStack: {
+    gap: theme.layout.sectionGap,
+  },
+  categorySection: {
+    gap: theme.spacing.sm,
+  },
+  categoryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: theme.spacing.xs,
+  },
+  categoryTitle: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.semibold,
   },
 });
