@@ -1,7 +1,10 @@
 import { Image } from 'expo-image';
+import { AlertCircle, CheckCircle2, HelpCircle, Info } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AppModal } from '../../../components/AppModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import { theme } from '../../../styles/theme';
 import type { TownActionResultResponse, TownResultStatus } from '../../../types/api';
 import { normalizeTownResult } from '../api/townApi';
@@ -24,76 +27,80 @@ export function TownActionResult({ result, onRefresh, successNoticeTitle }: Town
     setNoticeVisible(true);
   }, [result]);
 
+  const statusColor = statusTintColor(displayResult.status);
+  const StatusIcon = statusIcon(displayResult.status);
+
   return (
-    <Modal
-      animationType="fade"
-      onRequestClose={() => setNoticeVisible(false)}
-      transparent
+    <AppModal
       visible={noticeVisible}
+      onClose={() => setNoticeVisible(false)}
+      presentation="dialog"
+      accessibilityLabel={noticeAccessibilityLabel(displayResult.status, successNoticeTitle)}
+      cardStyle={styles.modalCard}
+      footer={(
+        <>
+          {displayResult.refreshRequired && onRefresh ? (
+            <PrimaryButton
+              label="새로고침"
+              accessibilityLabel="마을 정보 새로고침"
+              variant="secondary"
+              size="compact"
+              onPress={() => {
+                setNoticeVisible(false);
+                onRefresh();
+              }}
+              style={styles.actionButton}
+            />
+          ) : null}
+          <PrimaryButton
+            label="확인"
+            accessibilityLabel="결과 확인"
+            size="compact"
+            onPress={() => setNoticeVisible(false)}
+            style={styles.actionButton}
+          />
+        </>
+      )}
     >
-      <View style={styles.modalRoot}>
-        <View
-          accessibilityLabel={noticeAccessibilityLabel(displayResult.status, successNoticeTitle)}
-          accessibilityRole="alert"
-          accessibilityViewIsModal
-          style={[styles.notice, statusStyle(displayResult.status)]}
-        >
-          <View style={styles.noticeHeader}>
-            <Text style={[styles.statusMark, statusTextStyle(displayResult.status)]}>
-              {statusMark(displayResult.status)}
-            </Text>
-            <Text style={styles.noticeTitle}>{noticeTitle(displayResult.status, successNoticeTitle)}</Text>
-          </View>
-          <ScrollView contentContainerStyle={styles.noticeContent}>
-            <ResultContent emptyUnknown={emptyUnknown} result={displayResult} />
-          </ScrollView>
-          <View style={styles.noticeActions}>
-            {displayResult.refreshRequired && onRefresh ? (
-              <Pressable
-                accessibilityLabel="마을 정보 새로고침"
-                accessibilityRole="button"
-                onPress={() => {
-                  setNoticeVisible(false);
-                  onRefresh();
-                }}
-                style={[styles.noticeButton, styles.secondaryButton]}
-              >
-                <Text style={styles.secondaryButtonLabel}>새로고침</Text>
-              </Pressable>
-            ) : null}
-            <Pressable
-              accessibilityLabel="결과 확인"
-              accessibilityRole="button"
-              onPress={() => setNoticeVisible(false)}
-              style={[styles.noticeButton, styles.confirmButton]}
-            >
-              <Text style={styles.confirmButtonLabel}>확인</Text>
-            </Pressable>
-          </View>
+      <View
+        accessibilityLabel={noticeAccessibilityLabel(displayResult.status, successNoticeTitle)}
+        accessibilityRole="alert"
+        style={styles.alertBody}
+      >
+        <View style={[styles.noticeHeader, statusSurfaceStyle(displayResult.status)]}>
+          <StatusIcon color={statusColor} size={20} strokeWidth={2} />
+          <Text style={[styles.noticeTitle, { color: statusColor }]}>
+            {noticeTitle(displayResult.status, successNoticeTitle)}
+          </Text>
         </View>
+        <ScrollView contentContainerStyle={styles.noticeContent} style={styles.noticeScroll}>
+          <ResultContent emptyUnknown={emptyUnknown} result={displayResult} />
+        </ScrollView>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 
 function ResultContent({ emptyUnknown, result }: { emptyUnknown: boolean; result: TownActionResultResponse }) {
-  return <>
-    {result.messages.map((message, index) => (
-      <Text key={`${message}-${index}`} style={styles.message}>{message}</Text>
-    ))}
-    {result.items.map((item, index) => (
-      <View key={`${item.name}-${index}`} style={styles.item}>
-        {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.image} /> : null}
-        <View style={styles.itemText}>
-          <Text style={styles.itemName}>
-            {`${item.name}${item.quantity !== null ? ` ×${item.quantity}` : ''}`}
-          </Text>
-          {item.detail ? <Text style={styles.detail}>{item.detail}</Text> : null}
+  return (
+    <>
+      {result.messages.map((message, index) => (
+        <Text key={`${message}-${index}`} style={styles.message}>{message}</Text>
+      ))}
+      {result.items.map((item, index) => (
+        <View key={`${item.name}-${index}`} style={styles.item}>
+          {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.image} /> : null}
+          <View style={styles.itemText}>
+            <Text style={styles.itemName}>
+              {`${item.name}${item.quantity !== null ? ` ×${item.quantity}` : ''}`}
+            </Text>
+            {item.detail ? <Text style={styles.detail}>{item.detail}</Text> : null}
+          </View>
         </View>
-      </View>
-    ))}
-    {emptyUnknown ? <Text style={styles.message}>결과를 확인하지 못했습니다. 정보를 새로고침해 주세요.</Text> : null}
-  </>;
+      ))}
+      {emptyUnknown ? <Text style={styles.message}>결과를 확인하지 못했습니다. 정보를 새로고침해 주세요.</Text> : null}
+    </>
+  );
 }
 
 function noticeTitle(status: TownResultStatus, successTitle?: string): string {
@@ -110,62 +117,93 @@ function noticeAccessibilityLabel(status: TownResultStatus, successTitle?: strin
   return '결과 확인 필요 알림';
 }
 
-function statusMark(status: TownResultStatus): string {
-  if (status === 'SUCCESS') return '✓';
-  if (status === 'FAILURE') return '!';
-  if (status === 'INFORMATIONAL') return 'i';
-  return '?';
+function statusIcon(status: TownResultStatus) {
+  if (status === 'SUCCESS') return CheckCircle2;
+  if (status === 'FAILURE') return AlertCircle;
+  if (status === 'INFORMATIONAL') return Info;
+  return HelpCircle;
 }
 
-function statusTextStyle(status: TownResultStatus) {
-  if (status === 'SUCCESS') return styles.successText;
-  if (status === 'FAILURE') return styles.failureText;
-  return styles.informationText;
+function statusTintColor(status: TownResultStatus): string {
+  if (status === 'SUCCESS') return theme.colors.success;
+  if (status === 'FAILURE') return theme.colors.danger;
+  if (status === 'INFORMATIONAL') return theme.colors.info;
+  return theme.colors.warning;
 }
 
-function statusStyle(status: TownResultStatus) {
-  if (status === 'SUCCESS') return styles.success;
-  if (status === 'FAILURE') return styles.failure;
-  return styles.informational;
+function statusSurfaceStyle(status: TownResultStatus) {
+  if (status === 'SUCCESS') return styles.successSurface;
+  if (status === 'FAILURE') return styles.failureSurface;
+  if (status === 'INFORMATIONAL') return styles.infoSurface;
+  return styles.warningSurface;
 }
 
 const styles = StyleSheet.create({
-  modalRoot: {
-    alignItems: 'center',
-    backgroundColor: theme.colors.overlay,
-    flex: 1,
-    justifyContent: 'center',
-    padding: theme.spacing.xl,
-  },
-  notice: {
-    backgroundColor: theme.colors.surface,
-    borderLeftWidth: 5,
-    borderRadius: theme.radius.md,
-    gap: theme.spacing.md,
+  modalCard: {
     maxHeight: '80%',
-    padding: theme.spacing.lg,
-    width: '100%',
   },
-  noticeHeader: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.md },
-  statusMark: { fontSize: theme.fontSize.display, fontWeight: '900', lineHeight: theme.lineHeight.display, textAlign: 'center', width: 36 },
-  successText: { color: theme.colors.accentGreen },
-  failureText: { color: theme.colors.danger },
-  informationText: { color: theme.colors.accentBlue },
-  noticeTitle: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.title, fontWeight: '900' },
-  noticeContent: { gap: theme.spacing.sm },
-  noticeActions: { flexDirection: 'row', gap: theme.spacing.sm },
-  noticeButton: { alignItems: 'center', borderRadius: theme.radius.md, flex: 1, justifyContent: 'center', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, },
-  confirmButton: { backgroundColor: theme.colors.accentGreen },
-  confirmButtonLabel: { color: theme.colors.buttonText, fontSize: theme.fontSize.body, fontWeight: '900' },
-  secondaryButton: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderWidth: 1 },
-  secondaryButtonLabel: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '800' },
-  success: { borderLeftColor: theme.colors.accentGreen },
-  failure: { borderLeftColor: theme.colors.danger },
-  informational: { borderLeftColor: theme.colors.accentBlue },
-  message: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body },
-  item: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  image: { borderRadius: theme.radius.sm, height: 36, width: 36 },
-  itemText: { flex: 1 },
-  itemName: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '700' },
-  detail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline },
+  alertBody: {
+    gap: theme.spacing.md,
+  },
+  noticeHeader: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.md,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.md,
+  },
+  successSurface: { backgroundColor: theme.colors.successSoft },
+  failureSurface: { backgroundColor: theme.colors.dangerSoft },
+  infoSurface: { backgroundColor: theme.colors.infoSoft },
+  warningSurface: { backgroundColor: theme.colors.warningSoft },
+  noticeTitle: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  noticeScroll: {
+    maxHeight: 280,
+  },
+  noticeContent: {
+    gap: theme.spacing.sm,
+  },
+  actionButton: {
+    flex: 1,
+  },
+  message: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+  },
+  item: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: theme.spacing.sm,
+  },
+  image: {
+    borderRadius: theme.radius.sm,
+    height: 36,
+    width: 36,
+  },
+  itemText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  itemName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  detail: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    marginTop: theme.spacing.hairline,
+  },
 });

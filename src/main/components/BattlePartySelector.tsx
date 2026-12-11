@@ -1,7 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
-import type { ReactNode } from 'react';
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   type BattlePartyMember,
@@ -14,6 +13,9 @@ import {
 import { displayCharacterJob, displayCharacterName, formatCharacterLevel } from '../domain/characters';
 import { theme } from '../styles/theme';
 import type { HofCharacter } from '../types/api';
+import { AppModal } from './AppModal';
+import { ThemedTextInput } from './FormField';
+import { PrimaryButton } from './PrimaryButton';
 
 type BattlePartySelectorProps = {
   characters: HofCharacter[];
@@ -109,12 +111,12 @@ export function BattlePartySelector({
                   </Text>
                   {patternDropdownOpen ? (
                     <ChevronUp
-                      color={hasPatterns ? theme.colors.textMuted : theme.colors.borderStrong}
+                      color={hasPatterns ? theme.colors.textMuted : theme.colors.textDisabled}
                       size={14}
                     />
                   ) : (
                     <ChevronDown
-                      color={hasPatterns ? theme.colors.textMuted : theme.colors.borderStrong}
+                      color={hasPatterns ? theme.colors.textMuted : theme.colors.textDisabled}
                       size={14}
                     />
                   )}
@@ -233,14 +235,13 @@ function CharacterDropdown({
 
   return (
     <PickerModal onClose={onClose} title={`${activeSlotIndex + 1}번 캐릭터 선택`}>
-      <TextInput
+      <ThemedTextInput
+        accessibilityLabel={`${activeSlotIndex + 1}번 캐릭터 검색`}
         autoCapitalize="none"
         autoCorrect={false}
         clearButtonMode="while-editing"
         onChangeText={setSearchText}
         placeholder="캐릭터 이름 / 직업 / 레벨 검색"
-        placeholderTextColor={theme.colors.textMuted}
-        style={styles.searchInput}
         value={searchText}
       />
       <FlatList
@@ -332,30 +333,20 @@ type PickerModalProps = {
 };
 
 /**
- * 캐릭터 선택과 패턴 선택에서 함께 쓰는 하단 모달 껍데기다.
+ * 캐릭터 선택과 패턴 선택에서 함께 쓰는 하단 시트 모달이다.
  */
 function PickerModal({ children, onClose, title }: PickerModalProps) {
   return (
-    <Modal
-      animationType="slide"
-      onRequestClose={onClose}
-      presentationStyle="overFullScreen"
-      transparent
+    <AppModal
       visible
+      onClose={onClose}
+      presentation="sheet"
+      title={title}
+      cardStyle={styles.modalSheet}
+      footer={<PrimaryButton label="닫기" variant="secondary" size="compact" onPress={onClose} />}
     >
-      <View style={styles.modalRoot}>
-        <Pressable accessibilityRole="button" onPress={onClose} style={styles.modalBackdrop} />
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalSheet}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <Pressable accessibilityRole="button" onPress={onClose} style={styles.modalCloseButton}>
-              <Text style={styles.modalCloseText}>닫기</Text>
-            </Pressable>
-          </View>
-          {children}
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>
+      {children}
+    </AppModal>
   );
 }
 
@@ -384,7 +375,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: theme.spacing.xs,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.sm,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.xs,
@@ -399,8 +390,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
   },
   activeSlotBox: {
-    borderColor: theme.colors.accentGreen,
-    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   slotText: {
     minWidth: 0,
@@ -414,72 +405,66 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   slotMeta: {
     flexShrink: 0,
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   patternDropdownButton: {
     width: 90,
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.hairline,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.sm,
     backgroundColor: theme.colors.surfaceAlt,
     paddingHorizontal: theme.spacing.xs,
-    minWidth: theme.control.touch,
   },
   activePatternDropdownButton: {
-    borderColor: theme.colors.accentGreen,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   disabledPatternDropdownButton: {
-    opacity: 0.52,
+    opacity: 0.48,
   },
   patternDropdownText: {
     minWidth: 0,
     flexShrink: 1,
     color: theme.colors.text,
     fontSize: theme.fontSize.caption,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
     textAlign: 'center',
   },
   disabledPatternDropdownText: {
-    color: theme.colors.textMuted,
-  },
-  searchInput: {
-    minHeight: theme.control.input,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.body,
-    fontWeight: '800',
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    minWidth: theme.control.touch,
+    color: theme.colors.textDisabled,
   },
   dropdownScroll: {
     maxHeight: 260,
   },
   dropdownOption: {
-    minHeight: 46,
+    minHeight: theme.control.denseRow,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.borderSubtle,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
-    minWidth: theme.control.touch,
   },
   activeDropdownOption: {
-    backgroundColor: theme.colors.surfaceAlt,
+    backgroundColor: theme.colors.primarySoft,
   },
   dropdownOptionText: {
     minWidth: 0,
@@ -489,85 +474,37 @@ const styles = StyleSheet.create({
   optionName: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   activeOptionName: {
-    color: theme.colors.accentGreen,
+    color: theme.colors.primary,
   },
   optionMeta: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ['tabular-nums'],
   },
   selectedMark: {
-    color: theme.colors.accentGreen,
+    color: theme.colors.primary,
     fontSize: theme.fontSize.caption,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
   },
   emptySearchText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.md,
   },
   pressed: {
     opacity: 0.78,
   },
-  modalRoot: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  modalBackdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
-  },
   modalSheet: {
-    maxHeight: '72%',
-    overflow: 'hidden',
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.borderStrong,
-    borderTopLeftRadius: theme.radius.md,
-    borderTopRightRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    paddingBottom: theme.spacing.md,
-  },
-  modalHeader: {
-    minHeight: theme.control.touch,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: theme.spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    paddingHorizontal: theme.spacing.md,
-  },
-  modalTitle: {
-    minWidth: 0,
-    flex: 1,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.body,
-    fontWeight: '900',
-  },
-  modalCloseButton: {
-    minHeight: theme.control.touch,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
-    paddingHorizontal: theme.spacing.md,
-    minWidth: theme.control.touch,
-  },
-  modalCloseText: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.caption,
-    fontWeight: '900',
+    maxHeight: '76%',
   },
 });

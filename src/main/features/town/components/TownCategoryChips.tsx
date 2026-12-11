@@ -55,27 +55,29 @@ const styles = StyleSheet.create({
   },
   chip: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.pill,
     backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.lg,
-    minWidth: theme.control.touch,
+    paddingHorizontal: theme.spacing.xl,
   },
   selectedChip: {
-    borderColor: theme.colors.accentBlue,
-    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   label: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
   },
   selectedLabel: {
-    color: theme.colors.text,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.78,
   },
 });

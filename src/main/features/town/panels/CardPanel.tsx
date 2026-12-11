@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AppModal } from '../../../components/AppModal';
+import { PrimaryButton } from '../../../components/PrimaryButton';
 import { theme } from '../../../styles/theme';
 import { toUserFacingErrorMessage } from '../../../domain/userFacingErrors';
 import type {
@@ -176,27 +178,84 @@ function MaterialSelectField({ disabled, label, open, placeholder, selected, onO
 function SearchableMaterialSelect({ cards, label, selectedId, onClose, onSelect }: { cards: CardItemResponse[]; label: string; selectedId: string | null; onClose: () => void; onSelect: (candidateId: string) => void }) {
   const [query, setQuery] = useState('');
   const visibleCards = useMemo(() => filterCards(cards, query).filter((card) => card.selectable), [cards, query]);
-  return <Modal animationType="slide" onRequestClose={onClose} presentationStyle="overFullScreen" transparent visible>
-    <View accessibilityViewIsModal style={styles.modalRoot}>
-      <Pressable accessibilityLabel={`${label} 선택 배경 닫기`} accessibilityRole="button" onPress={onClose} style={styles.modalBackdrop} />
-      <View style={styles.modalSheet}>
-        <View style={styles.modalHeader}><Text style={styles.modalTitle}>{label} 선택</Text><Pressable accessibilityLabel={`${label} 선택 닫기`} accessibilityRole="button" onPress={onClose} style={styles.modalClose}><Text style={styles.modalCloseText}>닫기</Text></Pressable></View>
-        <TextInput accessibilityLabel={`${label} 검색`} autoFocus value={query} onChangeText={setQuery} placeholder="카드명·등급 검색" placeholderTextColor={theme.colors.textMuted} style={styles.input} />
-        <FlatList accessibilityRole="radiogroup" data={visibleCards} keyboardShouldPersistTaps="handled" keyExtractor={(item) => item.id} ListEmptyComponent={<Text style={styles.muted}>검색 결과가 없습니다.</Text>} contentContainerStyle={styles.modalList} renderItem={({ item }) => {
+  return (
+    <AppModal
+      visible
+      onClose={onClose}
+      presentation="sheet"
+      title={`${label} 선택`}
+      cardStyle={styles.modalSheet}
+      footer={<PrimaryButton label="닫기" accessibilityLabel={`${label} 선택 닫기`} variant="secondary" size="compact" onPress={onClose} />}
+    >
+      <TextInput accessibilityLabel={`${label} 검색`} autoFocus value={query} onChangeText={setQuery} placeholder="카드명·등급 검색" placeholderTextColor={theme.colors.textMuted} style={styles.input} />
+      <FlatList
+        accessibilityRole="radiogroup"
+        data={visibleCards}
+        keyboardShouldPersistTaps="handled"
+        keyExtractor={(item) => item.id}
+        ListEmptyComponent={<Text style={styles.muted}>검색 결과가 없습니다.</Text>}
+        contentContainerStyle={styles.modalList}
+        style={styles.modalScroll}
+        renderItem={({ item }) => {
           const checked = item.id === selectedId;
-          return <Pressable accessibilityLabel={`${label} ${item.label} 선택`} accessibilityRole="radio" accessibilityState={{ checked }} onPress={() => onSelect(item.id)} style={[styles.modalOption, checked && styles.modalOptionSelected]}>
-            <View style={styles.modalOptionText}><Text style={styles.modalOptionLabel}>{item.label}</Text><Text style={styles.modalOptionDetail}>{[item.rarity, ...item.restrictions, item.detail, item.owned != null ? `보유 ${item.owned.toLocaleString()}장` : null, item.cost != null ? `${item.cost.toLocaleString()} Funds` : null].filter(Boolean).join(' · ')}</Text></View>
-            {checked ? <Text style={styles.selectedMark}>✓</Text> : null}
-          </Pressable>;
-        }} />
-      </View>
-    </View>
-  </Modal>;
+          return (
+            <Pressable
+              accessibilityLabel={`${label} ${item.label} 선택`}
+              accessibilityRole="radio"
+              accessibilityState={{ checked }}
+              onPress={() => onSelect(item.id)}
+              style={[styles.modalOption, checked && styles.modalOptionSelected]}
+            >
+              <View style={styles.modalOptionText}>
+                <Text style={[styles.modalOptionLabel, checked && styles.modalOptionLabelSelected]}>{item.label}</Text>
+                <Text style={styles.modalOptionDetail}>{[item.rarity, ...item.restrictions, item.detail, item.owned != null ? `보유 ${item.owned.toLocaleString()}장` : null, item.cost != null ? `${item.cost.toLocaleString()} Funds` : null].filter(Boolean).join(' · ')}</Text>
+              </View>
+              {checked ? <Text style={styles.selectedMark}>✓</Text> : null}
+            </Pressable>
+          );
+        }}
+      />
+    </AppModal>
+  );
 }
 function QuantityInput({ label, inputAccessibilityLabel = label, value, onChange, min, max, valid }: { label: string; inputAccessibilityLabel?: string; value: string; onChange: (value: string) => void; min: number; max: number; valid: boolean }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={inputAccessibilityLabel} keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid]} />{!valid ? <Text style={styles.error}>{min}~{max.toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>; }
 function History({ lines }: { lines: string[] }) { const [open, setOpen] = useState(false); return <View><Pressable accessibilityLabel="최근 카드 결과 펼치기" accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}><Text style={styles.historyTitle}>최근 결과 {open ? '접기' : '펼치기'}</Text></Pressable>{open ? lines.slice(-30).map((line, index) => <Text key={`${line}-${index}`} style={styles.muted}>{line}</Text>) : null}</View>; }
-function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, retry }: { loading: boolean; error: string | null; retry: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.muted}>{loading ? '카드 정보를 불러오는 중...' : error ?? '카드 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void retry().catch(() => undefined)} /> : null}</View>; }
 function info(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 
-const styles = StyleSheet.create({ container: { flex: 1, gap: theme.spacing.md }, listArea: { flex: 1, minHeight: 0 }, sellActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.spacing.sm }, pairActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, marginTop: theme.spacing.md, padding: theme.spacing.sm }, section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md }, muted: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body }, owned: { color: theme.colors.text, fontSize: theme.fontSize.body }, total: { color: theme.colors.accentGreen, fontSize: theme.fontSize.body, fontWeight: '900' }, error: { fontSize: theme.fontSize.body, color: theme.colors.danger }, field: { gap: theme.spacing.xs }, materialField: { gap: theme.spacing.xs }, label: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, materialSelect: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, materialSelectText: { flex: 1, gap: theme.spacing.hairline }, materialValue: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, materialPlaceholder: { color: theme.colors.textMuted }, materialMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption }, chevron: { color: theme.colors.text, fontSize: theme.fontSize.section, marginLeft: theme.spacing.sm }, input: { fontSize: theme.fontSize.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, paddingHorizontal: theme.spacing.md, minWidth: theme.control.touch, }, invalid: { borderColor: theme.colors.danger }, button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, padding: theme.spacing.md, minWidth: theme.control.touch, }, buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' }, disabled: { opacity: 0.45 }, pressed: { opacity: 0.75 }, historyTitle: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800', paddingVertical: theme.spacing.sm }, modalRoot: { flex: 1, justifyContent: 'flex-end' }, modalBackdrop: { backgroundColor: 'rgba(0, 0, 0, 0.6)', bottom: 0, left: 0, position: 'absolute', right: 0, top: 0, minHeight: theme.control.touch, minWidth: theme.control.touch, }, modalSheet: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderStrong, borderTopLeftRadius: theme.radius.md, borderTopRightRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, maxHeight: '78%', padding: theme.spacing.md }, modalHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' }, modalTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: '900' }, modalClose: { padding: theme.spacing.sm, minHeight: theme.control.touch, minWidth: theme.control.touch, }, modalCloseText: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: '800' }, modalList: { gap: theme.spacing.xs, paddingBottom: theme.spacing.md }, modalOption: { alignItems: 'center', borderColor: theme.colors.borderStrong, borderRadius: theme.radius.sm, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, padding: theme.spacing.sm, minWidth: theme.control.touch, }, modalOptionSelected: { borderColor: theme.colors.accentGreen }, modalOptionText: { flex: 1, gap: theme.spacing.hairline }, modalOptionLabel: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' }, modalOptionDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption }, selectedMark: { color: theme.colors.accentGreen, fontSize: theme.fontSize.section, fontWeight: '900', marginLeft: theme.spacing.sm } });
+const styles = StyleSheet.create({
+  container: { flex: 1, gap: theme.spacing.md },
+  listArea: { flex: 1, minHeight: 0 },
+  sellActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
+  pairActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, marginTop: theme.spacing.md, padding: theme.layout.cardPadding },
+  section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md },
+  muted: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  owned: { color: theme.colors.text, fontSize: theme.fontSize.body },
+  total: { color: theme.colors.primary, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.bold, fontVariant: ['tabular-nums'] },
+  error: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.danger, fontWeight: theme.fontWeight.medium },
+  field: { gap: theme.spacing.xs },
+  materialField: { gap: theme.spacing.xs },
+  label: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
+  materialSelect: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  materialSelectText: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  materialValue: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  materialPlaceholder: { fontSize: theme.fontSize.body, color: theme.colors.textMuted },
+  materialMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontVariant: ['tabular-nums'] },
+  chevron: { color: theme.colors.textMuted, fontSize: theme.fontSize.section, marginLeft: theme.spacing.sm },
+  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
+  invalid: { borderColor: theme.colors.danger },
+  disabled: { opacity: 0.48 },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  historyTitle: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.info, fontWeight: theme.fontWeight.medium, paddingVertical: theme.spacing.sm },
+  modalSheet: { maxHeight: '78%' },
+  modalScroll: { maxHeight: 280 },
+  modalList: { gap: theme.spacing.xs, paddingBottom: theme.spacing.md },
+  modalOption: { alignItems: 'center', borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, padding: theme.layout.cardPadding },
+  modalOptionSelected: { borderColor: theme.colors.primaryBorder, backgroundColor: theme.colors.primarySoft },
+  modalOptionText: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  modalOptionLabel: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
+  modalOptionLabelSelected: { color: theme.colors.primary },
+  modalOptionDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.regular },
+  selectedMark: { color: theme.colors.primary, fontSize: theme.fontSize.section, fontWeight: theme.fontWeight.semibold, marginLeft: theme.spacing.sm },
+});

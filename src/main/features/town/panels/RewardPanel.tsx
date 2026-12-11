@@ -147,7 +147,7 @@ function OrbPanel({ api, resolveCaptcha }: Props) {
 
 function OrbCount({ label, value }: { label: string; value: number | null }) { return <View style={styles.countRow}><Text style={styles.hint}>{label}</Text><Text style={styles.count}>{value == null ? '확인 불가' : `${value.toLocaleString()}개`}</Text></View>; }
 function cleanOrbRewardLabel(label: string) { return label.replace(/^[\s\-_―—–━─]+|[\s\-_―—–━─]+$/g, '').trim(); }
-function ActionButton({ label, disabled, onPress, compact = false }: { label: string; disabled: boolean; onPress: () => void; compact?: boolean }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, compact && styles.compactButton, disabled && styles.disabled]}><Text adjustsFontSizeToFit={compact} minimumFontScale={0.75} numberOfLines={compact ? 1 : undefined} style={[styles.buttonText, compact && styles.compactButtonText]}>{label}</Text></Pressable>; }
+function ActionButton({ label, disabled, onPress, compact = false }: { label: string; disabled: boolean; onPress: () => void; compact?: boolean }) { return <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={[styles.button, compact && styles.compactButton, disabled && styles.disabled]}><Text numberOfLines={compact ? 1 : undefined} style={[styles.buttonText, compact && styles.compactButtonText]}>{label}</Text></Pressable>; }
 function LoadState({ loading, error, reload }: { loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? '보상 시설 정보를 불러오는 중...' : error ?? '보상 시설 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
 function information(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 
@@ -156,21 +156,21 @@ const styles = StyleSheet.create({
   list: { flex: 1, minHeight: 0 },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.md },
   actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm },
-  stashActionBar: { borderTopColor: theme.colors.border, borderTopWidth: 1, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
+  stashActionBar: { borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
   stashActionGrid: { flexWrap: 'nowrap', gap: theme.spacing.xs },
-  orbActionBar: { backgroundColor: theme.colors.background, borderTopColor: theme.colors.border, borderTopWidth: 1, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
+  orbActionBar: { backgroundColor: theme.colors.background, borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
   orbActionGrid: { flexWrap: 'nowrap', gap: theme.spacing.xs },
-  button: { alignItems: 'center', backgroundColor: theme.colors.accentGreen, borderRadius: theme.radius.sm, justifyContent: 'center', minHeight: theme.control.input, minWidth: 112, paddingHorizontal: theme.spacing.md },
+  button: { alignItems: 'center', backgroundColor: theme.colors.primary, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: 112, paddingHorizontal: theme.spacing.md },
   compactButton: { flex: 1, minHeight: theme.control.touch, minWidth: 0, paddingHorizontal: theme.spacing.xs },
-  buttonText: { fontSize: theme.fontSize.body, color: theme.colors.background, fontWeight: '900' },
-  compactButtonText: { fontSize: theme.fontSize.caption, textAlign: 'center' },
-  disabled: { opacity: 0.45 },
-  hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body },
-  label: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '900' },
+  buttonText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.primaryInk, fontWeight: theme.fontWeight.semibold },
+  compactButtonText: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, textAlign: 'center' },
+  disabled: { opacity: 0.48 },
+  hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
+  label: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold },
   countRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  count: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: '800' },
-  estimated: { fontSize: theme.fontSize.body, color: theme.colors.accentAmber, lineHeight: theme.lineHeight.body },
-  outcomes: { backgroundColor: theme.colors.surface, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.spacing.md },
-  success: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, lineHeight: theme.lineHeight.body },
-  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body },
+  count: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.text, fontWeight: theme.fontWeight.semibold, fontVariant: ['tabular-nums'] },
+  estimated: { fontSize: theme.fontSize.body, color: theme.colors.warning, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  outcomes: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderWidth: 1, borderRadius: theme.radius.md, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
+  success: { fontSize: theme.fontSize.body, color: theme.colors.success, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
+  error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
 });

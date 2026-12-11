@@ -75,8 +75,8 @@ function EmptyMenuList() {
 
 const styles = StyleSheet.create({
   row: {
-    gap: theme.spacing.sm,
-    marginBottom: theme.spacing.sm,
+    gap: theme.layout.rowGap,
+    marginBottom: theme.layout.rowGap,
   },
   cell: {
     flex: 1,
@@ -85,21 +85,21 @@ const styles = StyleSheet.create({
   card: {
     flex: 1,
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.sm,
-    minWidth: theme.control.touch,
   },
   selectedCard: {
-    borderColor: theme.colors.accentAmber,
-    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
   },
   icon: {
     width: theme.icon.decoration,
@@ -110,12 +110,12 @@ const styles = StyleSheet.create({
     minWidth: 0,
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
     lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
     textAlign: 'center',
   },
   selectedLabel: {
-    color: theme.colors.accentAmber,
+    color: theme.colors.primary,
   },
   empty: {
     minHeight: 77,
@@ -123,22 +123,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: theme.spacing.xs,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.layout.cardPadding,
   },
   emptyTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   emptyText: {
     color: theme.colors.textMuted,
-    fontSize: theme.fontSize.body,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
     textAlign: 'center',
   },
   pressed: {
-    opacity: 0.75,
+    backgroundColor: theme.colors.surfacePressed,
   },
 });
