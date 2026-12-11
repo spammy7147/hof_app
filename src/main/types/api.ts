@@ -385,6 +385,7 @@ export type FishingResponse = {
   battleTarget: FishingBattleTarget | null;
   catches: FishingCatchItem[];
   result: TownActionResultResponse | null;
+  battleObservationComplete?: boolean;
 };
 
 export type FishingExchangeResponse = {
@@ -571,26 +572,46 @@ export type SaveColosseumTeamRequest = { fighterCandidateIds: string[] };
 export type ChallengeColosseumRequest = Record<string, never>;
 export type ColosseumShopResponse = {
   categories: Array<{ id: string; label: string; current: boolean }>; currentCategoryId: string | null;
-  items: Array<{ id: string; label: string; selectable: boolean; detail: string | null; cost: number | null; owned: number | null }>;
+  items: Array<{
+    id: string; label: string; selectable: boolean; detail: string | null; cost: number | null; owned: number | null;
+    minQuantity?: number; maxQuantity?: number | null;
+  }>;
   currencies: Array<{ label: string; quantity: number | null }>; result: TownActionResultResponse | null;
 };
 export type ColosseumTradeRequest = { candidateId: string; categoryCandidateId: string | null; quantity: number };
 
 export type RaidAction = 'REGISTER' | 'LEAVE' | 'START' | 'RESET' | 'REWARD' | 'WAIT_RESET' | 'REFRESH';
 export type RaidStatus = 'RECRUITING' | 'WAITING' | 'READY' | 'IN_BATTLE' | 'COMPLETED' | 'CLOSED' | 'TESTING' | 'UNKNOWN';
+export type RaidCooldownObservationSource = 'HOF_DIRECT' | 'HOF_SINGLE_TARGET_INFERENCE';
+export type RaidRewardWindowStatus = 'AVAILABLE' | 'CLAIM_WINDOW' | 'ABSENT' | 'INCOMPLETE';
+export type RaidBattleObservationStatus = 'OBSERVED' | 'ABSENT' | 'INCOMPLETE';
+export type RaidBattleObservationEvidence = {
+  caseId: string;
+  reasonCode: string;
+  candidateSeconds: number[];
+  candidateCount: number;
+  mapCount: number;
+  domFingerprint: string;
+  responseShapeFingerprint: string;
+};
 export type RaidBattleTarget = {
   categoryId: string;
   mapCode: string;
   cooldownRemainingSeconds: number | null;
+  cooldownSource?: RaidCooldownObservationSource | null;
 };
 export type RaidPubRaidResponse = {
   id: string; name: string; playable: boolean; difficulty: string | null; maxPartySize: number | null;
   rewardDamage: string | null; status: RaidStatus; statusText: string | null; waitSeconds: number | null;
   applicants: string[]; joined: boolean; actions: RaidAction[]; battleTarget: RaidBattleTarget | null;
+  rewardWindowStatus?: RaidRewardWindowStatus; rewardWaitSeconds?: number | null;
 };
 export type RaidPubResponse = {
   raids: RaidPubRaidResponse[]; applied: boolean; applyWait: boolean; applyWaitSeconds: number | null; myStatus: string | null;
   globalActions: RaidAction[]; result: TownActionResultResponse | null;
+  pageComplete?: boolean;
+  battleObservationStatus?: RaidBattleObservationStatus;
+  battleObservationEvidence?: RaidBattleObservationEvidence | null;
 };
 export type RaidPubActionRequest = { action: RaidAction; raidId: string | null };
 

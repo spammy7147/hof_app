@@ -415,6 +415,19 @@ export class BackendApiClient {
       : this.request(path, { signal });
   }
 
+  /** 상태를 바꾸지 않는 town 조회용 POST(예: 카드 재료 후보 조회)를 수동 변경 잠금 없이 호출한다. */
+  queryTownResource<TRequest, TResponse>(
+    path: TownApiPath,
+    request: TRequest,
+    signal?: AbortSignal,
+  ): Promise<TResponse> {
+    return this.request(path, {
+      method: 'POST',
+      body: JSON.stringify(request),
+      signal,
+    });
+  }
+
   /** 기능별 request DTO를 town namespace에 제출한다. 임의 HOF URL/form은 받지 않는다. */
   submitTownAction<TRequest, TResponse>(
     path: TownApiPath,

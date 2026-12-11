@@ -126,11 +126,13 @@ function loadApp() {
   try {
     const ui = require('@testing-library/react-native/pure') as typeof import('@testing-library/react-native/pure');
     const { default: App } = require('../../main/App') as typeof import('../../main/App');
+    const { TownTabScreen } = require('../../main/screens/TownTabScreen') as typeof import('../../main/screens/TownTabScreen');
+    const { createTownApi } = require('../../main/features/town/api/townApi') as typeof import('../../main/features/town/api/townApi');
     const { refreshTokenStorage } = require(nativeStorage) as typeof import('../../main/platform/tokenStorage.native');
     const runtime = require('../../main/services/appRuntime') as typeof import('../../main/services/appRuntime');
     const { BackendApiClient } = require('../../main/services/backendApi') as typeof import('../../main/services/backendApi');
     const { RequiredUpdateGate } = require('../../main/features/update/RequiredUpdateGate') as typeof import('../../main/features/update/RequiredUpdateGate');
-    return { ui, App, refreshTokenStorage, api: runtime.getAppBackendApiClient(), BackendApiClient, RequiredUpdateGate };
+    return { ui, App, TownTabScreen, createTownApi, refreshTokenStorage, api: runtime.getAppBackendApiClient(), BackendApiClient, RequiredUpdateGate };
   } finally {
     modules._load = originalLoad;
     if (previousUrl === undefined) delete process.env.EXPO_PUBLIC_HOF_BACKEND_URL;
@@ -138,4 +140,4 @@ function loadApp() {
   }
 }
 
-export const { ui, App, refreshTokenStorage, api, BackendApiClient, RequiredUpdateGate } = loadApp();
+export const { ui, App, TownTabScreen, createTownApi, refreshTokenStorage, api, BackendApiClient, RequiredUpdateGate } = loadApp();

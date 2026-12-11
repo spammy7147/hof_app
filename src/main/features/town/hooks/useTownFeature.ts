@@ -106,7 +106,11 @@ export function useTownFeature<TData, TRequest = never>({
     return executeWithCaptchaRetry(
       () => loadRef.current(),
       resolveCaptchaRef.current,
-      { isCancelled, onCaptchaWaiting: () => { if (!isCancelled()) setStatus('awaiting-captcha'); } },
+      {
+        isCancelled,
+        onCaptchaWaiting: () => { if (!isCancelled()) setStatus('awaiting-captcha'); },
+        onCaptchaResolved: () => { if (!isCancelled() && !mutationBusyRef.current) setStatus('loading'); },
+      },
     ).then((nextData) => {
       if (isCancelled()) throw new TownRequestCancelledError();
       latestLoadPendingRef.current = false;
@@ -154,7 +158,11 @@ export function useTownFeature<TData, TRequest = never>({
     };
     let mutationSucceeded = false;
 
-    return executeWithCaptchaRetry(operation, resolveCaptchaRef.current, { isCancelled })
+    return executeWithCaptchaRetry(operation, resolveCaptchaRef.current, {
+      isCancelled,
+      onCaptchaWaiting: () => { if (!isCancelled()) setStatus('awaiting-captcha'); },
+      onCaptchaResolved: () => { if (!isCancelled()) setStatus('submitting'); },
+    })
       .then((rawResult) => {
         if (isCancelled()) throw new TownRequestCancelledError();
         const projected = projectActionRef.current?.(rawResult);
@@ -219,7 +227,11 @@ export function useTownFeature<TData, TRequest = never>({
   };
 }
 
-type CaptchaRetryOptions = { isCancelled?: () => boolean; onCaptchaWaiting?: () => void };
+type CaptchaRetryOptions = {
+  isCancelled?: () => boolean;
+  onCaptchaWaiting?: () => void;
+  onCaptchaResolved?: () => void;
+};
 
 /** CAPTCHA 해결 전후에 cancellation을 검사해 떠난 화면의 destructive action을 재실행하지 않는다. */
 export async function executeWithCaptchaRetry<T>(
@@ -239,6 +251,7 @@ export async function executeWithCaptchaRetry<T>(
     options.onCaptchaWaiting?.();
     await resolveCaptcha();
     assertActive(options);
+    options.onCaptchaResolved?.();
     const response = await operation();
     assertActive(options);
     return response;
