@@ -374,19 +374,22 @@ export function useCharacterSync({
   const onHomeStatusReady = useCallback(async (status: HofStatusResponse) => {
     const generation = syncGenerationRef.current;
     try {
-      if (!status.characterRosterObservationPending) {
-        verifyHomeRosterCommit(status, latestRosterObservationRef.current);
+      if (!status.characterRosterObservationPending && status.characterRosterObservationRequestedAt == null) {
         await startAutomaticSyncIfRequired(status.characterSyncRequired);
         return;
       }
 
-      const characters = await waitForRoster(status);
-      if (generation !== syncGenerationRef.current) return;
+      const observation = latestRosterObservationRef.current;
+      if (!status.characterRosterObservationPending) verifyHomeRosterCommit(status, observation);
+      const characters = status.characterRosterObservationPending
+        ? await waitForRoster(status)
+        : observation && await readObservedRoster(observation);
+      if (!characters || generation !== syncGenerationRef.current) return;
       setCharacterRosterError(null);
       const required = characters.some((character) => character.lifecycle === 'ACTIVE' && character.detailSyncedAt == null);
       if (!shouldStartAutomaticCharacterSync(required, automaticSyncEvaluatedRef.current) || fullSyncStartPromiseRef.current) return;
 
-      // 대기하는 동안 화면이나 다른 클라이언트가 시작한 상세 동기화를 다시 제출하지 않는다.
+      // 홈 조회 중 화면이나 다른 클라이언트가 시작한 상세 동기화를 다시 제출하지 않는다.
       const subscriptionGeneration = subscriptionGenerationRef.current;
       const current = await api.fetchLatestCharacterSyncJob();
       if (generation !== syncGenerationRef.current || subscriptionGeneration !== subscriptionGenerationRef.current) return;
@@ -395,7 +398,7 @@ export function useCharacterSync({
     } catch (error) {
       if (generation === syncGenerationRef.current) setCharacterRosterError(describeError(error));
     }
-  }, [api, describeError, startAutomaticSyncIfRequired, waitForRoster]);
+  }, [api, describeError, readObservedRoster, startAutomaticSyncIfRequired, waitForRoster]);
 
   const checkCharacterSync = useCallback(async () => {
     const subscriptionGeneration = subscriptionGenerationRef.current;

@@ -143,6 +143,40 @@ it('명단 반영 중에 완료된 상세 동기화는 새 작업으로 다시 �
   assert.deepEqual(writes.map(([path]) => path), ['/api/auth/refresh']);
 });
 
+it('홈 응답 전에 명단 반영과 마지막 캐릭터 상세가 끝나면 새 상세 동기화를 시작하지 않는다', async (t) => {
+  const { status, headers } = rosterStatusFixture();
+  const saved: HofCharacter = {
+    id: 17, hofCharacterId: '101', name: '저장된 캐릭터', job: '전사', level: 10,
+    patternSlotCount: 1, lifecycle: 'ACTIVE', revision: 'saved', detailSyncedAt: null,
+  };
+  const home = Promise.withResolvers<Response>();
+  let completed = false;
+  let observationReads = 0;
+  const { writes } = serveBackend(t, 46, (method, path) => {
+    if (method !== 'GET') return;
+    if (path === '/api/status') return home.promise;
+    if (path === '/api/status/roster-observation') {
+      observationReads += 1;
+      return Response.json({ pending: false }, { headers });
+    }
+    if (path === '/api/characters') {
+      return Response.json(completed ? [{ ...saved, name: '상세가 동기화된 캐릭터', detailSyncedAt: status.observedAt }] : [saved]);
+    }
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  await ui.userEvent.setup().press(await ui.screen.findByRole('tab', { name: '캐릭' }));
+  assert.ok(await ui.screen.findByText('저장된 캐릭터'));
+
+  completed = true;
+  home.resolve(Response.json({
+    ...status, synchronizedCharacterCount: 0, characterSyncRequired: true, characterRosterObservationPending: false,
+  }, { headers }));
+  assert.ok(await ui.screen.findByText('상세가 동기화된 캐릭터'));
+  assert.deepEqual(writes.map(([path]) => path), ['/api/auth/refresh']);
+  assert.equal(observationReads, 0);
+});
+
 it('명단 반영이 끝나면 상세가 없는 캐릭터를 확인하고 진행 중인 상세 동기화를 보존한다', async (t) => {
   const { status, headers } = rosterStatusFixture();
   const character: HofCharacter = {
