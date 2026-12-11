@@ -154,8 +154,8 @@ const PartyPresetFolderRow = memo(function PartyPresetFolderRow({
         pressed && !disabled ? styles.pressed : null,
       ]}
     >
-      <Folder color={expanded ? theme.colors.accentGreen : theme.colors.textMuted} size={16} />
-      <Text numberOfLines={1} style={styles.folderName}>{name}</Text>
+      <Folder color={expanded ? theme.colors.primary : theme.colors.textMuted} size={16} />
+      <Text numberOfLines={1} style={[styles.folderName, expanded ? styles.folderNameExpanded : null]}>{name}</Text>
       <Text style={styles.folderCount}>{count}</Text>
       {expanded
         ? <ChevronDown color={theme.colors.textMuted} size={17} />
@@ -189,8 +189,8 @@ const PartyPresetUnassignedRow = memo(function PartyPresetUnassignedRow({
         pressed && !disabled ? styles.pressed : null,
       ]}
     >
-      <Folder color={expanded ? theme.colors.accentGreen : theme.colors.textMuted} size={16} />
-      <Text numberOfLines={1} style={styles.folderName}>미지정</Text>
+      <Folder color={expanded ? theme.colors.primary : theme.colors.textMuted} size={16} />
+      <Text numberOfLines={1} style={[styles.folderName, expanded ? styles.folderNameExpanded : null]}>미지정</Text>
       <Text style={styles.folderCount}>{count}</Text>
       {expanded
         ? <ChevronDown color={theme.colors.textMuted} size={17} />
@@ -299,31 +299,43 @@ const depthStyles = [
 
 const styles = StyleSheet.create({
   list: { flex: 1, flexShrink: 1, width: '100%' },
-  listContent: { gap: theme.spacing.sm, width: '100%' },
+  listContent: { gap: theme.layout.rowGap, width: '100%' },
   folderRow: {
     alignItems: 'center',
-    backgroundColor: '#15251f',
-    borderColor: '#2e5143',
-    borderCurve: 'continuous',
+    backgroundColor: theme.colors.surfaceAlt,
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.sm,
     borderWidth: 1,
     flexDirection: 'row',
     gap: theme.spacing.sm,
     minHeight: theme.control.touch,
-    paddingHorizontal: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.xs,
     minWidth: theme.control.touch,
   },
-  folderRowExpanded: { backgroundColor: '#1b342b', borderColor: '#4f806c' },
-  folderName: { color: '#cce9dc', flex: 1, fontSize: theme.fontSize.body, fontWeight: '900' },
-  folderCount: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700' },
-  pressed: { opacity: 0.82 },
-  disabled: { opacity: 0.5 },
+  folderRowExpanded: { backgroundColor: theme.colors.primarySoft, borderColor: theme.colors.primaryBorder },
+  folderName: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  folderNameExpanded: { color: theme.colors.primary },
+  folderCount: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  disabled: { opacity: 0.48 },
   emptyState: {
     alignItems: 'center',
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
-    borderCurve: 'continuous',
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
     justifyContent: 'center',
@@ -331,5 +343,11 @@ const styles = StyleSheet.create({
     padding: theme.spacing.md,
     width: '100%',
   },
-  emptyText: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, fontWeight: '800', textAlign: 'center' },
+  emptyText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'center',
+  },
 });

@@ -1,15 +1,11 @@
 import { useEffect, useState } from "react";
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { AppAlert as Alert } from '../../../platform/AppAlert';
-import { SafeAreaView } from "react-native-safe-area-context";
 import {
   ChevronRight,
   ChevronsDown,
@@ -22,10 +18,16 @@ import {
   UserRoundX,
   type LucideIcon,
 } from "lucide-react-native";
+
+import { AppModal } from "../../../components/AppModal";
+import { ThemedTextInput } from "../../../components/FormField";
+import { PrimaryButton } from "../../../components/PrimaryButton";
+import { CardDivider, SectionCard } from "../../../components/SectionCard";
+import { AppAlert as Alert } from "../../../platform/AppAlert";
 import { theme } from "../../../styles/theme";
 import { toUserFacingErrorMessage } from "../../../domain/userFacingErrors";
 import type { CharacterManagementHubResource } from "../../../domain/characterManagementHubModule";
-import { CharacterSyncControl } from '../CharacterSyncScreen';
+import { CharacterSyncControl } from "../CharacterSyncScreen";
 import { CharacterItemsScreen } from "../items/CharacterItemsScreen";
 
 export function CharacterManagementScreen({
@@ -86,187 +88,215 @@ export function CharacterManagementScreen({
       : void action();
   return (
     <View style={styles.screen}>
-      {itemsOpen && (
-        <Modal
-          animationType="slide"
-          onRequestClose={() => setItemsOpen(false)}
-          visible
-        >
-          <SafeAreaView edges={["top", "bottom"]} style={styles.itemsModal}>
-            <CharacterItemsScreen
-              characterHub={characterHub}
-              onBack={() => setItemsOpen(false)}
-            />
-          </SafeAreaView>
-        </Modal>
-      )}
-      <SectionHeader title="일반 관리" />
-      <View style={styles.actionList}>
-        <ActionRow
-          icon={Pencil}
-          title="이름 변경"
-          description={`현재 이름 · ${detail.name}`}
-          onPress={() => {
-            setNewName("");
-            setRenameOpen(true);
-          }}
+      <AppModal
+        accessibilityLabel="아이템 사용"
+        animationType="slide"
+        cardStyle={styles.itemsModal}
+        onClose={() => setItemsOpen(false)}
+        presentation="fullscreen"
+        visible={itemsOpen}
+      >
+        <CharacterItemsScreen
+          characterHub={characterHub}
+          onBack={() => setItemsOpen(false)}
         />
-        <ActionRow
-          icon={PackageOpen}
-          title={itemsBusy ? "아이템 확인 중…" : "아이템 사용"}
-          description="성장·초기화와 기타 아이템을 찾아 사용합니다."
-          disabled={itemsBusy}
-          onPress={() => {
-            if (!actions.prepareItems) {
-              setItemsOpen(true);
-              return;
+      </AppModal>
+
+      <View style={styles.sectionBlock}>
+        <SectionHeader title="일반 관리" />
+        <SectionCard padded={false}>
+          <ActionRow
+            icon={Pencil}
+            title="이름 변경"
+            description={`현재 이름 · ${detail.name}`}
+            onPress={() => {
+              setNewName("");
+              setRenameOpen(true);
+            }}
+          />
+          <CardDivider />
+          <ActionRow
+            icon={PackageOpen}
+            title={itemsBusy ? "아이템 확인 중…" : "아이템 사용"}
+            description="성장·초기화와 기타 아이템을 찾아 사용합니다."
+            disabled={itemsBusy}
+            onPress={() => {
+              if (!actions.prepareItems) {
+                setItemsOpen(true);
+                return;
+              }
+              setItemsBusy(true);
+              void actions.prepareItems()
+                .then(() => setItemsOpen(true))
+                .catch((error) => Alert.alert("아이템 확인 실패", toUserFacingErrorMessage(error)))
+                .finally(() => setItemsBusy(false));
+            }}
+          />
+          <CardDivider />
+          <ActionRow
+            icon={Sparkles}
+            title="기도"
+            description={
+              detail.faith
+                ? `${detail.faith.godName} · ${detail.faith.current.toLocaleString()} / ${detail.faith.max.toLocaleString()}`
+                : "현재 캐릭터로 기도합니다."
             }
-            setItemsBusy(true);
-            void actions.prepareItems()
-              .then(() => setItemsOpen(true))
-              .catch((error) => Alert.alert("아이템 확인 실패", toUserFacingErrorMessage(error)))
-              .finally(() => setItemsBusy(false));
-          }}
-        />
-        <ActionRow
-          icon={Sparkles}
-          title="기도"
-          description={
-            detail.faith
-              ? `${detail.faith.godName} · ${detail.faith.current.toLocaleString()} / ${detail.faith.max.toLocaleString()}`
-              : "현재 캐릭터로 기도합니다."
-          }
-          onPress={() =>
-            actions.pray && run(actions.pray)
-          }
-        />
-        <ActionRow
-          icon={GraduationCap}
-          title="전직"
-          description={classOptions.length > 0 ? `전직 가능한 직업 ${classOptions.length}개` : "현재 전직할 수 없습니다."}
-          disabled={classOptions.length === 0}
-          onPress={() => {
-            setSelectedClass(null);
-            setClassOpen(true);
-          }}
-        />
+            onPress={() => actions.pray && run(actions.pray)}
+          />
+          <CardDivider />
+          <ActionRow
+            icon={GraduationCap}
+            title="전직"
+            description={classOptions.length > 0 ? `전직 가능한 직업 ${classOptions.length}개` : "현재 전직할 수 없습니다."}
+            disabled={classOptions.length === 0}
+            onPress={() => {
+              setSelectedClass(null);
+              setClassOpen(true);
+            }}
+          />
+        </SectionCard>
       </View>
 
-      <SectionHeader title="설정 도구" />
-      <View style={styles.actionList}>
-        <ActionRow
-          icon={Copy}
-          title="설정 가져오기"
-          description="같은 HOF 계정의 다른 캐릭터 설정을 복사합니다."
-          disabled={!canTransfer}
-          onPress={onImportSettings}
-        />
-        <CharacterSyncControl
-          characterHub={characterHub}
-          renderTrigger={({ onPress, label, status }) => (
-            <ActionRow
-              icon={RefreshCw}
-              title="동기화"
-              accessibilityLabel={label}
-              description={status || "현재 캐릭터의 설정과 저장 패턴·장비를 갱신합니다."}
-              onPress={onPress}
-            />
-          )}
-        />
-      </View>
-      <Modal
-        visible={renameOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setRenameOpen(false)}
-      >
-        <Pressable style={styles.overlay} onPress={() => setRenameOpen(false)}>
-          <Pressable style={styles.sheet} onPress={(event) => event.stopPropagation()}>
-            <Text style={styles.heading}>이름 변경</Text>
-            <Text style={styles.description}>
-              반각 16문자까지 입력할 수 있습니다. 이름 변경 중에는 Knockback을 실행할 수 없습니다.
-            </Text>
-            <TextInput
-              accessibilityLabel="새 캐릭터명"
-              value={newName}
-              onChangeText={setNewName}
-              maxLength={16}
-              autoFocus
-              style={styles.input}
-            />
-            <View style={styles.inline}>
-              <Button label="취소" onPress={() => setRenameOpen(false)} />
-              <Button
-                label="변경"
-                disabled={!newName.trim()}
-                onPress={() =>
-                  Alert.alert("이름 변경", `${detail.name}의 이름을 ${newName}으로 변경하시겠습니까?`, [
-                    { text: "취소", style: "cancel" },
-                    {
-                      text: "변경",
-                      onPress: () => {
-                        setRenameOpen(false);
-                        void actions.rename?.(newName);
-                      },
-                    },
-                  ])
-                }
+      <View style={styles.sectionBlock}>
+        <SectionHeader title="설정 도구" />
+        <SectionCard padded={false}>
+          <ActionRow
+            icon={Copy}
+            title="설정 가져오기"
+            description="같은 HOF 계정의 다른 캐릭터 설정을 복사합니다."
+            disabled={!canTransfer}
+            onPress={onImportSettings}
+          />
+          <CardDivider />
+          <CharacterSyncControl
+            characterHub={characterHub}
+            renderTrigger={({ onPress, label, status }) => (
+              <ActionRow
+                icon={RefreshCw}
+                title="동기화"
+                accessibilityLabel={label}
+                description={status || "현재 캐릭터의 설정과 저장 패턴·장비를 갱신합니다."}
+                onPress={onPress}
               />
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
-      <Modal visible={classOpen} transparent animationType="slide" onRequestClose={() => setClassOpen(false)}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setClassOpen(false)} />
-          <View style={styles.sheet}>
-            <Button label="취소" onPress={() => setClassOpen(false)} />
-            <ScrollView contentContainerStyle={styles.classOptions}>
-              <View style={styles.grip} />
-              <Text style={styles.heading}>전직</Text>
-              <Text style={styles.description}>서버에서 현재 가능한 전직 후보만 표시합니다.</Text>
-              {classOptions.map((option) => (
-                <Pressable
-                  key={option.value}
-                  onPress={() => setSelectedClass(option.value)}
-                  style={[styles.classChoice, selectedClass === option.value && styles.classSelected]}
-                >
-                  <Text style={styles.label}>{option.label}</Text>
-                </Pressable>
-              ))}
-              <View style={styles.classCompare}>
-                <View style={styles.compareCard}>
-                  <Text style={styles.compareLabel}>현재</Text>
-                  <Text style={styles.label}>{detail.job}</Text>
-                </View>
-                <Text style={styles.arrow}>→</Text>
-                <View style={styles.compareCard}>
-                  <Text style={styles.compareLabel}>변경</Text>
-                  <Text style={styles.label}>{classOptions.find((option) => option.value === selectedClass)?.label ?? "선택"}</Text>
-                </View>
-              </View>
-              <View style={[styles.inline, styles.classActions]}>
-                <Button
-                  disabled={!selectedClass}
-                  label="전직"
-                  onPress={() => {
-                    if (!selectedClass) return;
-                    const classValue = selectedClass;
-                    setClassOpen(false);
-                    if (actions.changeClass) run(
-                      () => actions.changeClass!(classValue),
-                      `${detail.job}에서 ${classOptions.find((option) => option.value === classValue)?.label} 직업으로 전직하시겠습니까?`,
-                    );
-                  }}
-                />
-              </View>
-            </ScrollView>
+            )}
+          />
+        </SectionCard>
+      </View>
+
+      <AppModal
+        animationType="slide"
+        footer={
+          <View style={styles.inline}>
+            <PrimaryButton
+              label="취소"
+              onPress={() => setRenameOpen(false)}
+              size="compact"
+              style={styles.modalButton}
+              variant="secondary"
+            />
+            <PrimaryButton
+              disabled={!newName.trim()}
+              label="변경"
+              onPress={() =>
+                Alert.alert("이름 변경", `${detail.name}의 이름을 ${newName}으로 변경하시겠습니까?`, [
+                  { text: "취소", style: "cancel" },
+                  {
+                    text: "변경",
+                    onPress: () => {
+                      setRenameOpen(false);
+                      void actions.rename?.(newName);
+                    },
+                  },
+                ])
+              }
+              size="compact"
+              style={styles.modalButton}
+            />
           </View>
-        </View>
-      </Modal>
-      {identityResolution && (
-        <View style={styles.card}>
-          <Text style={styles.label}>새 HOF ID 연결</Text>
+        }
+        onClose={() => setRenameOpen(false)}
+        presentation="sheet"
+        subtitle="반각 16문자까지 입력할 수 있습니다. 이름 변경 중에는 Knockback을 실행할 수 없습니다."
+        title="이름 변경"
+        visible={renameOpen}
+      >
+        <ThemedTextInput
+          accessibilityLabel="새 캐릭터명"
+          autoFocus
+          maxLength={16}
+          onChangeText={setNewName}
+          value={newName}
+        />
+      </AppModal>
+
+      <AppModal
+        animationType="slide"
+        cardStyle={styles.sheetCard}
+        footer={
+          <View style={styles.inline}>
+            <PrimaryButton
+              label="취소"
+              onPress={() => setClassOpen(false)}
+              size="compact"
+              style={styles.modalButton}
+              variant="secondary"
+            />
+            <PrimaryButton
+              disabled={!selectedClass}
+              label="전직"
+              onPress={() => {
+                if (!selectedClass) return;
+                const classValue = selectedClass;
+                setClassOpen(false);
+                if (actions.changeClass) {
+                  run(
+                    () => actions.changeClass!(classValue),
+                    `${detail.job}에서 ${classOptions.find((option) => option.value === classValue)?.label} 직업으로 전직하시겠습니까?`,
+                  );
+                }
+              }}
+              size="compact"
+              style={styles.modalButton}
+            />
+          </View>
+        }
+        onClose={() => setClassOpen(false)}
+        presentation="sheet"
+        subtitle="서버에서 현재 가능한 전직 후보만 표시합니다."
+        title="전직"
+        visible={classOpen}
+      >
+        <ScrollView contentContainerStyle={styles.classOptions} style={styles.sheetScroll}>
+          {classOptions.map((option) => (
+            <Pressable
+              key={option.value}
+              accessibilityRole="button"
+              onPress={() => setSelectedClass(option.value)}
+              style={[styles.classChoice, selectedClass === option.value && styles.classSelected]}
+            >
+              <Text style={[styles.label, selectedClass === option.value && styles.labelSelected]}>
+                {option.label}
+              </Text>
+            </Pressable>
+          ))}
+          <View style={styles.classCompare}>
+            <View style={styles.compareCard}>
+              <Text style={styles.compareLabel}>현재</Text>
+              <Text style={styles.label}>{detail.job}</Text>
+            </View>
+            <Text style={styles.arrow}>→</Text>
+            <View style={styles.compareCard}>
+              <Text style={styles.compareLabel}>변경</Text>
+              <Text style={styles.label}>
+                {classOptions.find((option) => option.value === selectedClass)?.label ?? "선택"}
+              </Text>
+            </View>
+          </View>
+        </ScrollView>
+      </AppModal>
+
+      {identityResolution ? (
+        <SectionCard title="새 HOF ID 연결">
           <Text style={styles.description}>{identityResolution.message}</Text>
           {identityResolution.candidates
             .filter(
@@ -283,26 +313,28 @@ export function CharacterManagementScreen({
                 style={[styles.classChoice, identityLinkPending && styles.disabled]}
               >
                 <Text style={styles.label}>{candidate.name}</Text>
-                <Text style={styles.description}>
-                  Lv.{candidate.level ?? "-"} · {candidate.job} · ID{" "}
-                  {candidate.hofCharacterId}
+                <Text style={styles.candidateMeta}>
+                  Lv.{candidate.level ?? "-"} · {candidate.job} · ID {candidate.hofCharacterId}
                 </Text>
               </Pressable>
             ))}
           {!showAllIdentityCandidates &&
             identityResolution.candidates.some(
               (candidate) => candidate.matchingFields.length === 0,
-            ) && (
-              <Button
+            ) ? (
+              <PrimaryButton
                 label="전체 캐릭터 보기"
                 onPress={() => setShowAllIdentityCandidates(true)}
+                size="compact"
+                variant="secondary"
               />
-            )}
-        </View>
-      )}
+            ) : null}
+        </SectionCard>
+      ) : null}
+
       <View style={styles.dangerZone}>
         <SectionHeader title="위험 작업" danger />
-        <View style={[styles.actionList, styles.dangerList]}>
+        <SectionCard padded={false} style={styles.dangerList}>
           <ActionRow
             icon={ChevronsDown}
             title="Knockback"
@@ -310,6 +342,7 @@ export function CharacterManagementScreen({
             danger
             onPress={() => setKnockbackOpen(true)}
           />
+          <CardDivider />
           <ActionRow
             icon={UserRoundX}
             title="Kick"
@@ -320,70 +353,88 @@ export function CharacterManagementScreen({
               setKickOpen(true);
             }}
           />
-        </View>
+        </SectionCard>
       </View>
 
-      <Modal visible={knockbackOpen} transparent animationType="slide" onRequestClose={() => setKnockbackOpen(false)}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setKnockbackOpen(false)} />
-          <View style={styles.sheet}>
-            <View style={styles.grip} />
-            <Text style={styles.heading}>Knockback</Text>
-            <Text style={styles.description}>{detail.name}을 HOF 캐릭터 목록 맨 뒤로 이동합니다.</Text>
-            <View style={styles.warningBox}>
-              <Text style={styles.warningTitle}>실행하면</Text>
-              <Text style={styles.warningText}>• HOF 저장 파티와 콜로세움 팀 연결이 사라질 수 있습니다.</Text>
-              <Text style={styles.warningText}>• 캐릭터의 HOF ID가 변경됩니다.</Text>
-              <Text style={styles.warningText}>• 앱이 새 ID를 찾고 기존 캐릭터와 다시 연결합니다.</Text>
-            </View>
-            <View style={styles.inline}>
-              <Button label="취소" onPress={() => setKnockbackOpen(false)} />
-              <Button
-                danger
-                label="계속"
-                onPress={() => {
-                  setKnockbackOpen(false);
-                  void actions.knockback?.(detail.name);
-                }}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={kickOpen} transparent animationType="slide" onRequestClose={() => setKickOpen(false)}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setKickOpen(false)} />
-          <View style={styles.sheet}>
-            <View style={styles.grip} />
-            <Text style={styles.heading}>Kick</Text>
-            <Text style={styles.description}>캐릭터는 HOF 서버에서 해고되고 앱의 보관함으로 이동합니다.</Text>
-            <View style={styles.dangerNotice}>
-              <Text style={styles.dangerNoticeText}>이 작업은 HOF 서버에서 되돌릴 수 없습니다. 계속하려면 캐릭터명 {detail.name}을 입력해 주세요.</Text>
-            </View>
-            <TextInput
-              accessibilityLabel="삭제 확인 캐릭터명"
-              value={kickName}
-              onChangeText={setKickName}
-              placeholder={`${detail.name} 입력`}
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.input}
+      <AppModal
+        animationType="slide"
+        footer={
+          <View style={styles.inline}>
+            <PrimaryButton
+              label="취소"
+              onPress={() => setKnockbackOpen(false)}
+              size="compact"
+              style={styles.modalButton}
+              variant="secondary"
             />
-            <View style={styles.inline}>
-              <Button label="취소" onPress={() => setKickOpen(false)} />
-              <Button
-                danger
-                label="Kick"
-                disabled={kickName !== detail.name}
-                onPress={() => {
-                  setKickOpen(false);
-                  void actions.kick?.(kickName);
-                }}
-              />
-            </View>
+            <PrimaryButton
+              label="계속"
+              onPress={() => {
+                setKnockbackOpen(false);
+                void actions.knockback?.(detail.name);
+              }}
+              size="compact"
+              style={styles.modalButton}
+              variant="danger"
+            />
           </View>
+        }
+        onClose={() => setKnockbackOpen(false)}
+        presentation="sheet"
+        subtitle={`${detail.name}을 HOF 캐릭터 목록 맨 뒤로 이동합니다.`}
+        title="Knockback"
+        visible={knockbackOpen}
+      >
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>실행하면</Text>
+          <Text style={styles.warningText}>• HOF 저장 파티와 콜로세움 팀 연결이 사라질 수 있습니다.</Text>
+          <Text style={styles.warningText}>• 캐릭터의 HOF ID가 변경됩니다.</Text>
+          <Text style={styles.warningText}>• 앱이 새 ID를 찾고 기존 캐릭터와 다시 연결합니다.</Text>
         </View>
-      </Modal>
+      </AppModal>
+
+      <AppModal
+        animationType="slide"
+        footer={
+          <View style={styles.inline}>
+            <PrimaryButton
+              label="취소"
+              onPress={() => setKickOpen(false)}
+              size="compact"
+              style={styles.modalButton}
+              variant="secondary"
+            />
+            <PrimaryButton
+              disabled={kickName !== detail.name}
+              label="Kick"
+              onPress={() => {
+                setKickOpen(false);
+                void actions.kick?.(kickName);
+              }}
+              size="compact"
+              style={styles.modalButton}
+              variant="dangerSolid"
+            />
+          </View>
+        }
+        onClose={() => setKickOpen(false)}
+        presentation="sheet"
+        subtitle="캐릭터는 HOF 서버에서 해고되고 앱의 보관함으로 이동합니다."
+        title="Kick"
+        visible={kickOpen}
+      >
+        <View style={styles.dangerNotice}>
+          <Text style={styles.dangerNoticeText}>
+            이 작업은 HOF 서버에서 되돌릴 수 없습니다. 계속하려면 캐릭터명 {detail.name}을 입력해 주세요.
+          </Text>
+        </View>
+        <ThemedTextInput
+          accessibilityLabel="삭제 확인 캐릭터명"
+          onChangeText={setKickName}
+          placeholder={`${detail.name} 입력`}
+          value={kickName}
+        />
+      </AppModal>
     </View>
   );
 }
@@ -409,14 +460,18 @@ function ActionRow({
   danger?: boolean;
   disabled?: boolean;
 }) {
-  const color = danger ? theme.colors.danger : theme.colors.accentBlue;
+  const color = danger ? theme.colors.danger : theme.colors.primary;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.actionRow, disabled && styles.disabled]}
+      style={({ pressed }) => [
+        styles.actionRow,
+        disabled && styles.disabled,
+        pressed && !disabled && styles.pressed,
+      ]}
     >
       <View style={[styles.actionIcon, danger && styles.dangerIcon]}>
         <Icon color={color} size={18} />
@@ -430,110 +485,130 @@ function ActionRow({
   );
 }
 
-function Button({
-  label,
-  onPress,
-  danger = false,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={[
-        styles.button,
-        danger && styles.dangerButton,
-        disabled && styles.disabled,
-      ]}
-    >
-      <Text style={[styles.buttonText, danger && styles.dangerText]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 const styles = StyleSheet.create({
-  screen: { gap: theme.spacing.sm, paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md },
-  itemsModal: { flex: 1, backgroundColor: theme.colors.background },
-  heading: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
-  dangerHeading: { color: theme.colors.danger },
-  actionList: {
-    overflow: "hidden",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
+  screen: {
+    gap: theme.layout.sectionGap,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.spacing.md,
+  },
+  sectionBlock: {
+    gap: theme.spacing.sm,
+  },
+  itemsModal: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    padding: 0,
+    gap: 0,
+  },
+  heading: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  dangerHeading: {
+    color: theme.colors.danger,
   },
   actionRow: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
     minWidth: theme.control.touch,
+  },
+  pressed: {
+    backgroundColor: theme.colors.surfacePressed,
   },
   actionIcon: {
     width: 34,
     height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: "#273344",
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.primarySoft,
   },
-  dangerIcon: { backgroundColor: "#3b242b" },
-  actionBody: { flex: 1, minWidth: 0 },
-  actionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
-  actionDescription: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline },
-  dangerZone: { gap: theme.spacing.xs, marginTop: theme.spacing.xs, paddingTop: theme.spacing.md, borderTopWidth: 1, borderTopColor: "#38272c" },
-  dangerList: { backgroundColor: "#2a1b20" },
-  card: {
-    gap: theme.spacing.sm,
-    backgroundColor: theme.colors.surfaceAlt,
-    borderRadius: theme.radius.md,
-    padding: theme.spacing.md,
+  dangerIcon: {
+    backgroundColor: theme.colors.dangerSoft,
   },
-  label: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
-  description: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body },
-  error: { color: theme.colors.danger, lineHeight: theme.lineHeight.body },
-  inline: { flexDirection: "row", gap: theme.spacing.xs },
-  input: { fontSize: theme.fontSize.body,
+  actionBody: {
     flex: 1,
-    minHeight: theme.control.input,
-    backgroundColor: theme.colors.background,
+    minWidth: 0,
+  },
+  actionTitle: {
     color: theme.colors.text,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing.md,
-    minWidth: theme.control.touch,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
-  button: {
-    minHeight: theme.control.input,
-    minWidth: 100,
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing.md,
+  actionDescription: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
   },
-  buttonText: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: "900" },
+  dangerZone: {
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.xs,
+    paddingTop: theme.spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.colors.borderSubtle,
+  },
+  dangerList: {
+    backgroundColor: theme.colors.dangerSoft,
+    borderColor: theme.colors.borderSubtle,
+  },
+  label: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  labelSelected: {
+    color: theme.colors.primary,
+  },
+  description: {
+    fontSize: theme.fontSize.body,
+    color: theme.colors.textMuted,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+  },
+  candidateMeta: {
+    fontSize: theme.fontSize.caption,
+    color: theme.colors.textMuted,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+  },
+  inline: {
+    flex: 1,
+    flexDirection: "row",
+    gap: theme.spacing.sm,
+  },
+  modalButton: {
+    flex: 1,
+  },
   classChoice: {
     minHeight: theme.control.input,
     justifyContent: "center",
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.sm,
     borderRadius: theme.radius.md,
     borderWidth: 1,
-    borderColor: "transparent",
-    backgroundColor: theme.colors.background,
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surfaceAlt,
     minWidth: theme.control.touch,
   },
-  classSelected: { borderColor: theme.colors.accentGreen },
-  classOptions: { gap: theme.spacing.md },
-  classActions: { flexWrap: "wrap" },
+  classSelected: {
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
+  },
+  classOptions: {
+    gap: theme.spacing.sm,
+  },
   classCompare: {
     minHeight: theme.control.input,
     flexDirection: "row",
@@ -541,34 +616,64 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: theme.spacing.md,
   },
-  compareCard: { flex: 1, gap: theme.spacing.hairline, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceAlt },
-  compareLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: "800" },
-  arrow: { color: theme.colors.accentGreen, fontSize: theme.fontSize.section, fontWeight: "900" },
-  dangerButton: { backgroundColor: "#3a2229" },
-  dangerText: { color: theme.colors.danger },
-  warningBox: { gap: theme.spacing.xs, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: "#32261c" },
-  warningTitle: { fontSize: theme.fontSize.body, color: theme.colors.accentAmber, fontWeight: "900" },
-  warningText: { color: "#f5d7a1", fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  dangerNotice: { padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: "#341f26" },
-  dangerNoticeText: { color: "#ffc1c1", fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption },
-  disabled: { opacity: 0.35 },
-  overlay: {
+  compareCard: {
     flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0,0,0,.7)",
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    gap: theme.spacing.hairline,
+    padding: theme.spacing.sm,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
   },
-  sheet: {
-    gap: theme.spacing.md,
+  compareLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  arrow: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.section,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  dangerText: {
+    color: theme.colors.danger,
+  },
+  warningBox: {
+    gap: theme.spacing.xs,
+    padding: theme.spacing.lg,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.warningSoft,
+  },
+  warningTitle: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.warning,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  warningText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  dangerNotice: {
+    padding: theme.spacing.lg,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.dangerSoft,
+  },
+  dangerNoticeText: {
+    color: theme.colors.danger,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  sheetCard: {
     maxHeight: "86%",
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.spacing.xl,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    backgroundColor: theme.colors.surface,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
   },
-  grip: { width: 36, height: 4, alignSelf: "center", borderRadius: 3, backgroundColor: "#4c596a", marginTop: theme.spacing.sm },
+  sheetScroll: {
+    flexShrink: 1,
+    maxHeight: 380,
+  },
 });

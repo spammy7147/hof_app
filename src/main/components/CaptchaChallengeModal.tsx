@@ -2,19 +2,17 @@ import { Image, type ImageSource } from 'expo-image';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
 import { theme } from '../styles/theme';
 import type { CaptchaChallengeResponse } from '../types/api';
+import { AppModal } from './AppModal';
+import { ThemedTextInput } from './FormField';
 import { PrimaryButton } from './PrimaryButton';
 
 type CaptchaChallengeModalProps = {
@@ -79,13 +77,8 @@ export function CaptchaChallengeModal({
    * 모달 닫기 요청을 처리한다. blocking 모드에서는 부모가 닫기 거부 메시지를 표시한다.
    */
   const requestClose = useCallback(() => {
-    if (blocking) {
-      onRequestClose?.();
-      return;
-    }
-
     onRequestClose?.();
-  }, [blocking, onRequestClose]);
+  }, [onRequestClose]);
 
   /**
    * 입력값을 부모 컴포넌트로 전달하고, 성공/재시도 여부에 따라 입력칸을 비운다.
@@ -102,168 +95,139 @@ export function CaptchaChallengeModal({
   const fallbackMessage = '대기 중인 캡차가 없습니다.';
 
   return (
-    <Modal
+    <AppModal
+      accessibilityLabel="캡차 입력"
       animationType="fade"
-      onRequestClose={requestClose}
-      presentationStyle="overFullScreen"
-      transparent
-      visible={visible}
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={0}
-        style={styles.keyboardAvoider}
-      >
-        <View style={styles.modalRoot}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={blocking}
-            onPress={requestClose}
-            style={styles.modalBackdrop}
-          />
-          <View style={styles.modalCard}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>캡차 입력</Text>
-            {blocking ? null : (
-              <Pressable accessibilityRole="button" onPress={requestClose} style={styles.closeButton}>
-                <Text style={styles.closeText}>닫기</Text>
-              </Pressable>
-            )}
-          </View>
-
-          <ScrollView
-            automaticallyAdjustKeyboardInsets
-            contentContainerStyle={styles.modalContent}
-            keyboardShouldPersistTaps="handled"
-            style={styles.modalScroll}
-          >
-            {isLoading ? (
-              <View style={styles.statePanel}>
-                <ActivityIndicator color={theme.colors.accentGreen} />
-                <Text style={styles.mutedText}>캡차 확인 중</Text>
-              </View>
-            ) : null}
-
-            {!isLoading && captcha ? (
-              <View style={styles.body}>
-                <Text style={styles.promptText}>{captcha.prompt}</Text>
-                {imageSource ? (
-                  <>
-                    <View style={styles.imageFrame}>
-                      <Image
-                        cachePolicy="none"
-                        contentFit="contain"
-                        onError={handleImageError}
-                        onLoad={() => setImageErrorMessage(null)}
-                        source={imageSource}
-                        style={styles.captchaImage}
-                      />
-                    </View>
-                    {imageErrorMessage ? <Text style={styles.errorText}>{imageErrorMessage}</Text> : null}
-                  </>
-                ) : (
-                  <Text style={styles.mutedText}>캡차 이미지 주소가 없습니다.</Text>
-                )}
-                <PrimaryButton
-                  label="자동 인식 다시 시도"
-                  variant="secondary"
-                  loading={isAutoSolving}
-                  disabled={isSubmitting || isLoading}
-                  onPress={onAutoRetry}
-                />
-                <TextInput
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  editable={!isSubmitting && !isAutoSolving}
-                  onChangeText={setAnswer}
-                  onSubmitEditing={() => {
-                    void submit();
-                  }}
-                  placeholder="보안문자 입력"
-                  placeholderTextColor={theme.colors.textMuted}
-                  returnKeyType="done"
-                  style={styles.input}
-                  value={answer}
-                />
-              </View>
-            ) : null}
-
-            {!isLoading && !captcha ? (
-              <View style={styles.statePanel}>
-                <Text style={styles.mutedText}>{message ?? fallbackMessage}</Text>
-              </View>
-            ) : null}
-
-            {message && captcha ? <Text style={styles.messageText}>{message}</Text> : null}
-            {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
-          </ScrollView>
-          {!isLoading && captcha ? (
-            <View style={styles.actionRow}>
-              <PrimaryButton
-                label="새로고침"
-                variant="secondary"
-                loading={isLoading}
-                disabled={isAutoSolving}
-                onPress={onRefresh}
-                style={styles.actionButton}
-              />
-              <PrimaryButton
-                label="제출"
-                loading={isSubmitting}
-                disabled={trimmedAnswer.length === 0 || isAutoSolving}
-                onPress={() => {
-                  void submit();
-                }}
-                style={styles.actionButton}
-              />
-            </View>
-          ) : null}
-          {!isLoading && !captcha ? (
+      backdropDismissible={!blocking}
+      cardStyle={styles.modalCard}
+      footer={
+        !isLoading && captcha ? (
+          <View style={styles.actionRow}>
             <PrimaryButton
-              label="다시 확인"
-              variant="secondary"
+              disabled={isAutoSolving}
+              label="새로고침"
               loading={isLoading}
               onPress={onRefresh}
+              size="compact"
+              style={styles.actionButton}
+              variant="secondary"
             />
-          ) : null}
+            <PrimaryButton
+              disabled={trimmedAnswer.length === 0 || isAutoSolving}
+              label="제출"
+              loading={isSubmitting}
+              onPress={() => {
+                void submit();
+              }}
+              size="compact"
+              style={styles.actionButton}
+            />
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+        ) : !isLoading && !captcha ? (
+          <View style={styles.actionRow}>
+            <PrimaryButton
+              label="다시 확인"
+              loading={isLoading}
+              onPress={onRefresh}
+              size="compact"
+              style={styles.actionButton}
+              variant="secondary"
+            />
+          </View>
+        ) : undefined
+      }
+      onClose={requestClose}
+      presentation="dialog"
+      visible={visible}
+    >
+      <View style={styles.modalHeader}>
+        <Text accessibilityRole="header" style={styles.modalTitle}>
+          캡차 입력
+        </Text>
+        {blocking ? null : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={requestClose}
+            style={({ pressed }) => [styles.closeButton, pressed && styles.closeButtonPressed]}
+          >
+            <Text style={styles.closeText}>닫기</Text>
+          </Pressable>
+        )}
+      </View>
+
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        contentContainerStyle={styles.modalContent}
+        keyboardShouldPersistTaps="handled"
+        style={styles.modalScroll}
+      >
+        {isLoading ? (
+          <View style={styles.statePanel}>
+            <ActivityIndicator color={theme.colors.primary} />
+            <Text style={styles.mutedText}>캡차 확인 중</Text>
+          </View>
+        ) : null}
+
+        {!isLoading && captcha ? (
+          <View style={styles.body}>
+            <Text style={styles.promptText}>{captcha.prompt}</Text>
+            {imageSource ? (
+              <>
+                <View style={styles.imageFrame}>
+                  <Image
+                    cachePolicy="none"
+                    contentFit="contain"
+                    onError={handleImageError}
+                    onLoad={() => setImageErrorMessage(null)}
+                    source={imageSource}
+                    style={styles.captchaImage}
+                  />
+                </View>
+                {imageErrorMessage ? <Text style={styles.errorText}>{imageErrorMessage}</Text> : null}
+              </>
+            ) : (
+              <Text style={styles.mutedText}>캡차 이미지 주소가 없습니다.</Text>
+            )}
+            <PrimaryButton
+              disabled={isSubmitting || isLoading}
+              label="자동 인식 다시 시도"
+              loading={isAutoSolving}
+              onPress={onAutoRetry}
+              size="compact"
+              variant="secondary"
+            />
+            <ThemedTextInput
+              accessibilityLabel="보안문자 입력"
+              autoCapitalize="none"
+              autoCorrect={false}
+              editable={!isSubmitting && !isAutoSolving}
+              onChangeText={setAnswer}
+              onSubmitEditing={() => {
+                void submit();
+              }}
+              placeholder="보안문자 입력"
+              returnKeyType="done"
+              value={answer}
+            />
+          </View>
+        ) : null}
+
+        {!isLoading && !captcha ? (
+          <View style={styles.statePanel}>
+            <Text style={styles.mutedText}>{message ?? fallbackMessage}</Text>
+          </View>
+        ) : null}
+
+        {message && captcha ? <Text style={styles.messageText}>{message}</Text> : null}
+        {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
+      </ScrollView>
+    </AppModal>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardAvoider: {
-    flex: 1,
-  },
-  modalRoot: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: theme.spacing.lg,
-  },
-  modalBackdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.66)',
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
-  },
   modalCard: {
-    width: '100%',
-    maxWidth: 420,
     maxHeight: '90%',
-    gap: theme.spacing.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.md,
-    borderCurve: 'continuous',
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
   },
   modalScroll: {
     flexShrink: 1,
@@ -272,7 +236,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
   },
   modalHeader: {
-    minHeight: 38,
+    minHeight: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -280,24 +244,28 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     color: theme.colors.text,
-    fontSize: theme.fontSize.body,
-    fontWeight: '900',
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
   },
   closeButton: {
     minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.sm,
-    borderCurve: 'continuous',
     paddingHorizontal: theme.spacing.md,
-    minWidth: theme.control.touch,
+  },
+  closeButtonPressed: {
+    backgroundColor: theme.colors.surfacePressed,
   },
   closeText: {
-    color: theme.colors.textMuted,
+    color: theme.colors.textSecondary,
     fontSize: theme.fontSize.caption,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
   },
   body: {
     gap: theme.spacing.md,
@@ -305,7 +273,7 @@ const styles = StyleSheet.create({
   promptText: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
+    fontWeight: theme.fontWeight.medium,
     lineHeight: theme.lineHeight.body,
   },
   imageFrame: {
@@ -314,9 +282,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
-    borderCurve: 'continuous',
+    borderColor: theme.colors.borderSubtle,
+    borderRadius: theme.radius.md,
     backgroundColor: theme.colors.background,
     padding: theme.spacing.sm,
   },
@@ -324,25 +291,12 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 86,
   },
-  input: {
-    minHeight: theme.control.input,
-    color: theme.colors.text,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
-    borderCurve: 'continuous',
-    backgroundColor: theme.colors.surfaceAlt,
-    paddingHorizontal: theme.spacing.md,
-    fontSize: theme.fontSize.body,
-    fontWeight: '800',
-    minWidth: theme.control.touch,
-  },
   actionRow: {
+    flex: 1,
     flexDirection: 'row',
     gap: theme.spacing.sm,
   },
   actionButton: {
-    minWidth: theme.control.touch,
     flex: 1,
   },
   statePanel: {
@@ -354,22 +308,22 @@ const styles = StyleSheet.create({
   mutedText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
-    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    lineHeight: theme.lineHeight.body,
     textAlign: 'center',
   },
   messageText: {
-    color: theme.colors.accentAmber,
+    color: theme.colors.warning,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
-    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    lineHeight: theme.lineHeight.body,
     textAlign: 'center',
   },
   errorText: {
     color: theme.colors.danger,
     fontSize: theme.fontSize.body,
-    fontWeight: '800',
-    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+    lineHeight: theme.lineHeight.body,
     textAlign: 'center',
   },
 });

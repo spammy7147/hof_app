@@ -88,7 +88,7 @@ function AppContent({ api }: { api: BackendApiClient }) {
   } else {
     content = (
       <View style={styles.bootContainer}>
-        <ActivityIndicator color={theme.colors.accentGreen} />
+        <ActivityIndicator color={theme.colors.primary} />
         <Text style={styles.bootText}>
           {state.kind === "ENDING" ? "로그인 정리 중" : "로그인 상태 확인 중"}
         </Text>
@@ -128,7 +128,7 @@ function SessionRecoveryOverlay({
       style={styles.sessionRecoveryOverlay}
     >
       <View style={styles.sessionRecoveryCard}>
-        <ActivityIndicator color={theme.colors.accentGreen} />
+        <ActivityIndicator color={theme.colors.primary} />
         <Text style={styles.sessionRecoveryTitle}>로그인 상태 복구 중</Text>
         <Text style={styles.sessionRecoveryMessage}>
           {errorMessage}{"\n"}
@@ -482,11 +482,13 @@ const styles = StyleSheet.create({
   bootText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
   bootstrapRecovery: {
     backgroundColor: theme.colors.surface,
     borderColor: theme.colors.danger,
-    borderRadius: theme.radius.sm,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
     gap: theme.spacing.xs,
     left: theme.spacing.md,
@@ -499,7 +501,8 @@ const styles = StyleSheet.create({
   bootstrapRecoveryTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
   bootstrapRecoveryRow: {
     alignItems: "center",
@@ -511,11 +514,14 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     flex: 1,
     fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
   },
   bootstrapRecoveryAction: {
-    color: theme.colors.accentGreen,
+    color: theme.colors.primary,
     fontSize: theme.fontSize.caption,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
   },
   sessionRecoveryOverlay: {
     ...StyleSheet.absoluteFill,
@@ -527,8 +533,8 @@ const styles = StyleSheet.create({
   sessionRecoveryCard: {
     alignItems: "center",
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     gap: theme.spacing.sm,
     maxWidth: 420,
@@ -538,17 +544,23 @@ const styles = StyleSheet.create({
   sessionRecoveryTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.section,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.semibold,
   },
   sessionRecoveryMessage: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
     textAlign: "center",
   },
   sessionRecoveryButton: {
-    borderColor: theme.colors.accentGreen,
-    borderRadius: theme.radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
     marginTop: theme.spacing.sm,
     paddingHorizontal: theme.spacing.lg,
@@ -557,8 +569,9 @@ const styles = StyleSheet.create({
     minWidth: theme.control.touch,
   },
   sessionRecoveryButtonText: {
-    color: theme.colors.accentGreen,
+    color: theme.colors.primary,
     fontSize: theme.fontSize.body,
-    fontWeight: "800",
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
   },
 });

@@ -230,8 +230,8 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.md,
+    borderColor: theme.colors.borderDefault,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     maxWidth: 480,
     padding: theme.spacing.xl,
@@ -240,7 +240,8 @@ const styles = StyleSheet.create({
   title: {
     color: theme.colors.text,
     fontSize: theme.fontSize.title,
-    fontWeight: '800',
+    lineHeight: theme.lineHeight.title,
+    fontWeight: theme.fontWeight.bold,
     marginBottom: theme.spacing.md,
     textAlign: 'center',
   },
@@ -248,6 +249,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.regular,
     marginBottom: theme.spacing.xl,
     textAlign: 'center',
   },

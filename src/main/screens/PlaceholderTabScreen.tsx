@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
+import { SectionCard } from '../components/SectionCard';
 import { theme } from '../styles/theme';
 
 type PlaceholderTabScreenProps = {
@@ -13,36 +14,34 @@ type PlaceholderTabScreenProps = {
 export function PlaceholderTabScreen({ title, summary }: PlaceholderTabScreenProps) {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>{title}</Text>
-      <View style={styles.panel}>
+      <Text accessibilityRole="header" style={styles.title}>
+        {title}
+      </Text>
+      <SectionCard style={styles.panel}>
         <Text style={styles.summary}>{summary}</Text>
-      </View>
+      </SectionCard>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    gap: theme.spacing.md,
+    gap: theme.layout.sectionGap,
   },
   title: {
     color: theme.colors.text,
     fontSize: theme.fontSize.title,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.title,
+    fontWeight: theme.fontWeight.bold,
   },
   panel: {
     minHeight: 78,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
     justifyContent: 'center',
   },
   summary: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.section,
-    fontWeight: '700',
+    fontWeight: theme.fontWeight.regular,
   },
 });

@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { FormField, ThemedTextInput } from '../components/FormField';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { SectionCard } from '../components/SectionCard';
 import { scrollFocusedInputIntoView } from '../components/keyboardAwareScroll';
 import { theme } from '../styles/theme';
 
@@ -36,6 +38,8 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
     });
   }
 
+  const visibleError = localError ?? errorMessage;
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -49,44 +53,73 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
         onFocus={(event) => scrollFocusedInputIntoView(scrollRef.current, event.nativeEvent.target)}
         ref={scrollRef}
       >
-        <View style={styles.header}>
-          <Text style={styles.appName}>Spammy HOF</Text>
-          <Text style={styles.subtitle}>HOF 계정을 확인하고 안전하게 연결합니다.</Text>
-        </View>
+        <SectionCard style={styles.card}>
+          <View style={styles.header}>
+            <View style={styles.brandBadge}>
+              <View style={styles.brandDot} />
+              <Text style={styles.brandBadgeText}>GUILD LEDGER</Text>
+            </View>
+            <Text accessibilityRole="header" style={styles.appName}>
+              Spammy HOF
+            </Text>
+            <Text style={styles.subtitle}>HOF 계정을 확인하고 안전하게 연결합니다.</Text>
+          </View>
 
-        <View style={styles.form}>
-          <TextInput
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSubmitting}
-            onChangeText={setLoginId}
-            placeholder="HOF ID"
-            placeholderTextColor={theme.colors.textMuted}
-            style={styles.input}
-            value={loginId}
-          />
-          <TextInput
-            autoCapitalize="none"
-            autoCorrect={false}
-            editable={!isSubmitting}
-            onChangeText={setPassword}
-            placeholder="비밀번호"
-            placeholderTextColor={theme.colors.textMuted}
-            secureTextEntry
-            style={styles.input}
-            value={password}
-          />
+          <View style={styles.form}>
+            <FormField label="HOF ID">
+              <ThemedTextInput
+                accessibilityLabel="HOF ID"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isSubmitting}
+                error={Boolean(visibleError) && !loginId.trim()}
+                onChangeText={(value) => {
+                  setLoginId(value);
+                  if (localError) setLocalError(null);
+                }}
+                placeholder="HOF ID"
+                returnKeyType="next"
+                value={loginId}
+              />
+            </FormField>
 
-          {localError || errorMessage ? (
-            <Text style={styles.error}>{localError ?? errorMessage}</Text>
-          ) : null}
+            <FormField label="비밀번호">
+              <ThemedTextInput
+                accessibilityLabel="비밀번호"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isSubmitting}
+                error={Boolean(visibleError) && !password}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  if (localError) setLocalError(null);
+                }}
+                onSubmitEditing={() => {
+                  void handleSubmit();
+                }}
+                placeholder="비밀번호"
+                returnKeyType="done"
+                secureTextEntry
+                value={password}
+              />
+            </FormField>
 
-          <PrimaryButton
-            label="로그인"
-            loading={isSubmitting}
-            onPress={handleSubmit}
-          />
-        </View>
+            {visibleError ? (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {visibleError}
+              </Text>
+            ) : null}
+
+            <PrimaryButton
+              label="로그인"
+              loading={isSubmitting}
+              onPress={() => {
+                void handleSubmit();
+              }}
+              style={styles.submitButton}
+            />
+          </View>
+        </SectionCard>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -101,38 +134,65 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     padding: theme.spacing.xl,
-    gap: theme.spacing.xl,
+  },
+  card: {
+    maxWidth: 420,
+    width: '100%',
+    alignSelf: 'center',
+    padding: theme.spacing.xxl,
+    gap: theme.spacing.xxl,
+    borderRadius: theme.radius.lg,
+    borderColor: theme.colors.borderDefault,
   },
   header: {
     gap: theme.spacing.sm,
   },
+  brandBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    backgroundColor: theme.colors.primarySoft,
+    borderColor: theme.colors.primaryBorder,
+    borderWidth: 1,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.xs,
+  },
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.primary,
+  },
+  brandBadgeText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.semibold,
+  },
   appName: {
     color: theme.colors.text,
     fontSize: theme.fontSize.display,
-    fontWeight: '900',
+    lineHeight: theme.lineHeight.display,
+    fontWeight: theme.fontWeight.bold,
   },
   subtitle: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.regular,
   },
   form: {
-    gap: theme.spacing.md,
-  },
-  input: {
-    minHeight: theme.control.input,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.sm,
-    backgroundColor: theme.colors.surface,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.body,
-    paddingHorizontal: theme.spacing.md,
-    minWidth: theme.control.touch,
+    gap: theme.spacing.lg,
   },
   error: {
     color: theme.colors.danger,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+  },
+  submitButton: {
+    marginTop: theme.spacing.xs,
   },
 });

@@ -95,10 +95,13 @@ export const PartyPresetRow = memo(function PartyPresetRow({
     >
       <View style={styles.presetCopy}>
         <View style={styles.presetTitleRow}>
-          <Text numberOfLines={1} style={styles.presetName}>{preset.name}</Text>
+          {browsingDepth != null ? <View style={styles.treeDot} /> : null}
+          <Text numberOfLines={1} style={[styles.presetName, selected ? styles.presetNameSelected : null]}>
+            {preset.name}
+          </Text>
           {preset.isPrimary ? (
             <View accessibilityLabel="대표 프리셋" style={styles.primaryBadge}>
-              <Star color={theme.colors.accentAmber} fill={theme.colors.accentAmber} size={13} />
+              <Star color={theme.colors.primary} fill={theme.colors.primary} size={13} />
               <Text style={styles.primaryText}>대표</Text>
             </View>
           ) : null}
@@ -123,43 +126,67 @@ function presetSearchResultKeyExtractor(result: PartyPresetSearchResult): string
 }
 
 const browsingDepthStyles = [
-  { alignSelf: 'stretch' as const, borderLeftColor: '#4f806c', borderLeftWidth: 2, marginLeft: theme.spacing.sm, marginRight: theme.spacing.sm },
-  { alignSelf: 'stretch' as const, borderLeftColor: '#4f806c', borderLeftWidth: 2, marginLeft: theme.spacing.md, marginRight: theme.spacing.md },
-  { alignSelf: 'stretch' as const, borderLeftColor: '#4f806c', borderLeftWidth: 2, marginLeft: theme.spacing.lg, marginRight: theme.spacing.lg },
-  { alignSelf: 'stretch' as const, borderLeftColor: '#4f806c', borderLeftWidth: 2, marginLeft: theme.spacing.xl, marginRight: theme.spacing.xl },
-  { alignSelf: 'stretch' as const, borderLeftColor: '#4f806c', borderLeftWidth: 2, marginLeft: theme.spacing.xl + theme.spacing.sm, marginRight: theme.spacing.xl + theme.spacing.sm },
+  { alignSelf: 'stretch' as const, marginLeft: theme.spacing.md },
+  { alignSelf: 'stretch' as const, marginLeft: theme.spacing.xl },
+  { alignSelf: 'stretch' as const, marginLeft: theme.spacing.xxl },
+  { alignSelf: 'stretch' as const, marginLeft: theme.spacing.xxl + theme.spacing.sm },
+  { alignSelf: 'stretch' as const, marginLeft: theme.spacing.xxl + theme.spacing.lg },
 ] as const;
 
 const styles = StyleSheet.create({
   list: { flex: 1, flexShrink: 1, width: '100%' },
-  searchListContent: { gap: theme.spacing.sm, width: '100%' },
+  searchListContent: { gap: theme.layout.rowGap, width: '100%' },
   presetRow: {
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
-    borderCurve: 'continuous',
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
     justifyContent: 'center',
     minHeight: theme.control.touch,
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.xs,
     minWidth: theme.control.touch,
   },
   fullWidth: { alignSelf: 'stretch', marginLeft: 0, width: '100%' },
-  selected: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.accentGreen },
-  pressed: { opacity: 0.82 },
-  disabled: { opacity: 0.5 },
+  selected: { backgroundColor: theme.colors.primarySoft, borderColor: theme.colors.primaryBorder },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  disabled: { opacity: 0.48 },
   presetCopy: { gap: theme.spacing.hairline, minWidth: 0 },
   presetTitleRow: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.sm },
-  presetName: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, fontWeight: '900' },
+  treeDot: {
+    width: 4,
+    height: 4,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.textDisabled,
+  },
+  presetName: {
+    color: theme.colors.text,
+    flex: 1,
+    minWidth: 0,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  presetNameSelected: {
+    color: theme.colors.primary,
+  },
   primaryBadge: { alignItems: 'center', flexDirection: 'row', gap: theme.spacing.xs },
-  primaryText: { color: theme.colors.accentAmber, fontSize: theme.fontSize.caption, fontWeight: '900' },
-  path: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700' },
+  primaryText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  path: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
   emptyState: {
     alignItems: 'center',
     backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.border,
-    borderCurve: 'continuous',
+    borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
     gap: theme.spacing.xs,
@@ -168,6 +195,18 @@ const styles = StyleSheet.create({
     padding: theme.spacing.lg,
     width: '100%',
   },
-  emptyTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: '900', textAlign: 'center' },
-  emptyCopy: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: '700', textAlign: 'center' },
+  emptyTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    textAlign: 'center',
+  },
+  emptyCopy: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    textAlign: 'center',
+  },
 });

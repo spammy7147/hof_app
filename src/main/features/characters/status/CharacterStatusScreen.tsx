@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { AppModal } from "../../../components/AppModal";
+import { PrimaryButton } from "../../../components/PrimaryButton";
+import { SectionCard } from "../../../components/SectionCard";
 import type { CharacterStat, HofCharacterStatusEffect } from "../../../types/api";
 import { theme } from "../../../styles/theme";
 import { CHARACTER_PATTERN_THRESHOLDS, recommendPatternStats } from "../../../domain/characterStats";
@@ -76,13 +79,18 @@ export function CharacterStatusScreen({
               <Text style={styles.characterName}>{detail.name}</Text>
               <Text style={styles.characterMeta}>Lv.{detail.level ?? "-"} · {detail.job}</Text>
             </View>
-            <Pressable accessibilityLabel="스탯 도움말" accessibilityRole="button" onPress={onOpenHelp} style={styles.helpButton}>
+            <Pressable
+              accessibilityLabel="스탯 도움말"
+              accessibilityRole="button"
+              onPress={onOpenHelp}
+              style={({ pressed }) => [styles.helpButton, pressed && styles.pressed]}
+            >
               <Text style={styles.helpButtonText}>?</Text>
             </Pressable>
           </View>
           <View style={styles.expHead}>
             <Text style={styles.caption}>EXP</Text>
-            <Text style={styles.caption}>
+            <Text style={styles.captionValue}>
               {stats.expMaxed ? "MAX" : `${formatNumber(stats.expCurrent)} / ${formatNumber(stats.expMax)}`}
             </Text>
           </View>
@@ -107,7 +115,7 @@ export function CharacterStatusScreen({
         ))}
       </View>
 
-      {displayEffects.length > 0 && (
+      {displayEffects.length > 0 ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>상태 효과</Text>
           <View style={styles.effects}>
@@ -124,10 +132,10 @@ export function CharacterStatusScreen({
             ))}
           </View>
         </View>
-      )}
+      ) : null}
 
-      {detail.faith && (
-        <View style={styles.faith}>
+      {detail.faith ? (
+        <SectionCard style={styles.faith}>
           <View style={styles.faithHead}>
             <Text style={styles.caption}>신앙 · {detail.faith.godName}</Text>
             <Text style={styles.faithValue}>{detail.faith.current.toLocaleString()} / {detail.faith.max.toLocaleString()}</Text>
@@ -135,10 +143,10 @@ export function CharacterStatusScreen({
           <View style={styles.progressTrack}>
             <View style={[styles.progressFill, { width: `${Math.min(100, (detail.faith.current / Math.max(1, detail.faith.max)) * 100)}%` }]} />
           </View>
-        </View>
-      )}
+        </SectionCard>
+      ) : null}
 
-      <View style={styles.allocate}>
+      <SectionCard>
         <View style={styles.allocateHead}>
           <Text style={styles.sectionTitle}>스탯 배분</Text>
           <View style={styles.pointValue}>
@@ -170,120 +178,156 @@ export function CharacterStatusScreen({
             );
           })}
         </View>
-        <Pressable
-          accessibilityRole="button"
+        <PrimaryButton
           disabled={used <= 0 || used > (stats.statusPoints ?? 0)}
-          onPress={() => allocateStats?.(
-            Object.fromEntries(
-              Object.entries(amounts).map(([key, value]) => [key, Number(value) || 0]),
-            ),
-          )}
-          style={[styles.apply, (used <= 0 || used > (stats.statusPoints ?? 0)) && styles.disabled]}
-        >
-          <Text style={styles.applyText}>스탯 올리기{used > 0 ? ` · ${used}pt` : ""}</Text>
-        </Pressable>
-      </View>
+          label={`스탯 올리기${used > 0 ? ` · ${used}pt` : ""}`}
+          onPress={() => {
+            void allocateStats?.(
+              Object.fromEntries(
+                Object.entries(amounts).map(([key, value]) => [key, Number(value) || 0]),
+              ),
+            );
+          }}
+        />
+      </SectionCard>
 
-      <Modal visible={helpOpen} transparent animationType="slide" onRequestClose={onCloseHelp}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onCloseHelp} />
-          <View style={styles.sheet}>
-            <View style={styles.grip} />
-            <Pressable accessibilityRole="button" accessibilityLabel="스탯 도움말 닫기" onPress={onCloseHelp} style={styles.closeButton}><Text style={styles.closeText}>닫기</Text></Pressable>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.sheetTitle}>스탯 역할</Text>
-              <Text style={styles.sheetSubtitle}>패턴 요구 수치는 Real INT와 Real SPD만 사용합니다.</Text>
-              {STAT_GUIDES.map(([name, primary, secondary]) => (
-                <View key={name} style={styles.guideRow}>
-                  <Text style={styles.guideName}>{name}</Text>
-                  <Text style={styles.guideText}>{primary}{"\n"}{secondary}</Text>
-                </View>
-              ))}
-              <View style={styles.formula}>
-                <Text style={styles.formulaLabel}>패턴 요구 수치</Text>
-                <Text style={styles.formulaText}>Real INT + (Real SPD ÷ 5의 정수 몫)</Text>
+      <AppModal
+        accessibilityLabel="스탯 역할"
+        animationType="slide"
+        cardStyle={styles.sheetCard}
+        footer={
+          <PrimaryButton
+            accessibilityLabel="스탯 도움말 닫기"
+            label="닫기"
+            onPress={() => onCloseHelp?.()}
+            size="compact"
+            style={styles.fullWidthButton}
+            variant="secondary"
+          />
+        }
+        onClose={() => onCloseHelp?.()}
+        presentation="sheet"
+        subtitle="패턴 요구 수치는 Real INT와 Real SPD만 사용합니다."
+        title="스탯 역할"
+        visible={helpOpen}
+      >
+        <ScrollView showsVerticalScrollIndicator={false} style={styles.sheetScroll}>
+          {STAT_GUIDES.map(([name, primary, secondary]) => (
+            <View key={name} style={styles.guideRow}>
+              <Text style={styles.guideName}>{name}</Text>
+              <Text style={styles.guideText}>{primary}{"\n"}{secondary}</Text>
+            </View>
+          ))}
+          <View style={styles.formula}>
+            <Text style={styles.formulaLabel}>패턴 요구 수치</Text>
+            <Text style={styles.formulaText}>Real INT + (Real SPD ÷ 5의 정수 몫)</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setTargetOpen(true)}
+            style={({ pressed }) => [styles.targetSelect, pressed && styles.pressed]}
+          >
+            <Text style={styles.targetLabel}>원하는 추가 패턴 수</Text>
+            <View style={styles.targetValueRow}>
+              <Text style={styles.targetValue}>기본 + {targetPatterns ?? "선택"}</Text>
+              <Text style={styles.chevron}>⌄</Text>
+            </View>
+          </Pressable>
+          <View style={styles.thresholds}>
+            {CHARACTER_PATTERN_THRESHOLDS.map((threshold, index) => (
+              <View key={threshold} style={[styles.threshold, targetPatterns != null && index < targetPatterns && styles.thresholdActive]}>
+                <Text style={[styles.thresholdValue, targetPatterns != null && index < targetPatterns && styles.thresholdValueActive]}>
+                  {threshold}
+                </Text>
+                <Text style={styles.thresholdLabel}>기본 +{index + 1}</Text>
               </View>
-              <Pressable accessibilityRole="button" onPress={() => setTargetOpen(true)} style={styles.targetSelect}>
-                <Text style={styles.targetLabel}>원하는 추가 패턴 수</Text>
-                <View style={styles.targetValueRow}>
-                  <Text style={styles.targetValue}>기본 + {targetPatterns ?? "선택"}</Text>
-                  <Text style={styles.chevron}>⌄</Text>
-                </View>
+            ))}
+          </View>
+          {recommendation ? (
+            <View style={styles.recommendation}>
+              <View style={styles.recommendCells}>
+                <RecommendCell label="Real INT" value={`+${recommendation.addInt}`} />
+                <RecommendCell label="Real SPD" value={`+${recommendation.addSpd}`} />
+              </View>
+              <View style={styles.recommendSummary}>
+                <Text style={styles.recommendText}>{recommendation.pointsUsed}pt 사용</Text>
+                <Text style={styles.recommendRemaining}>{recommendation.pointsRemaining}pt 남음</Text>
+              </View>
+              <PrimaryButton
+                label="배분에 반영"
+                onPress={() => {
+                  setAmounts((current) => ({ ...current, INT: String(recommendation.addInt), SPD: String(recommendation.addSpd) }));
+                  onCloseHelp?.();
+                }}
+                size="compact"
+              />
+            </View>
+          ) : null}
+        </ScrollView>
+      </AppModal>
+
+      <AppModal
+        accessibilityLabel="원하는 추가 패턴 수"
+        animationType="slide"
+        cardStyle={styles.sheetCard}
+        footer={
+          <PrimaryButton
+            accessibilityLabel="추가 패턴 수 선택 취소"
+            label="취소"
+            onPress={() => setTargetOpen(false)}
+            size="compact"
+            style={styles.fullWidthButton}
+            variant="secondary"
+          />
+        }
+        onClose={() => setTargetOpen(false)}
+        presentation="sheet"
+        title="원하는 추가 패턴 수"
+        visible={targetOpen}
+      >
+        <ScrollView contentContainerStyle={styles.targetOptions} style={styles.targetScroll}>
+          {CHARACTER_PATTERN_THRESHOLDS.map((_, index) => {
+            const plan = plans[index];
+            return (
+              <Pressable
+                key={index}
+                accessibilityRole="button"
+                disabled={!plan}
+                onPress={() => { setTargetPatterns(index + 1); setTargetOpen(false); }}
+                style={({ pressed }) => [
+                  styles.targetOption,
+                  !plan && styles.disabled,
+                  pressed && Boolean(plan) && styles.pressed,
+                ]}
+              >
+                <Text style={styles.targetOptionText}>기본 + {index + 1}</Text>
+                <Text style={styles.targetOptionMeta}>{plan ? `INT +${plan.addInt} · SPD +${plan.addSpd}` : "선택할 수 없음"}</Text>
               </Pressable>
-              <View style={styles.thresholds}>
-                {CHARACTER_PATTERN_THRESHOLDS.map((threshold, index) => (
-                  <View key={threshold} style={[styles.threshold, targetPatterns != null && index < targetPatterns && styles.thresholdActive]}>
-                    <Text style={styles.thresholdValue}>{threshold}</Text>
-                    <Text style={styles.thresholdLabel}>기본 +{index + 1}</Text>
-                  </View>
-                ))}
-              </View>
-              {recommendation && (
-                <View style={styles.recommendation}>
-                  <View style={styles.recommendCells}>
-                    <RecommendCell label="Real INT" value={`+${recommendation.addInt}`} />
-                    <RecommendCell label="Real SPD" value={`+${recommendation.addSpd}`} />
-                  </View>
-                  <View style={styles.recommendSummary}>
-                    <Text style={styles.recommendText}>{recommendation.pointsUsed}pt 사용</Text>
-                    <Text style={styles.recommendRemaining}>{recommendation.pointsRemaining}pt 남음</Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setAmounts((current) => ({ ...current, INT: String(recommendation.addInt), SPD: String(recommendation.addSpd) }));
-                      onCloseHelp?.();
-                    }}
-                    style={styles.recommendButton}
-                  >
-                    <Text style={styles.recommendButtonText}>배분에 반영</Text>
-                  </Pressable>
-                </View>
-              )}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+            );
+          })}
+        </ScrollView>
+      </AppModal>
 
-      <Modal visible={targetOpen} transparent animationType="slide" onRequestClose={() => setTargetOpen(false)}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setTargetOpen(false)} />
-          <View style={styles.targetSheet}>
-            <Pressable accessibilityRole="button" accessibilityLabel="추가 패턴 수 선택 취소" onPress={() => setTargetOpen(false)} style={styles.closeButton}><Text style={styles.closeText}>취소</Text></Pressable>
-            <ScrollView contentContainerStyle={styles.targetOptions}>
-              <View style={styles.grip} />
-              <Text style={styles.sheetTitle}>원하는 추가 패턴 수</Text>
-              {CHARACTER_PATTERN_THRESHOLDS.map((_, index) => {
-                const plan = plans[index];
-                return (
-                  <Pressable
-                    key={index}
-                    accessibilityRole="button"
-                    disabled={!plan}
-                    onPress={() => { setTargetPatterns(index + 1); setTargetOpen(false); }}
-                    style={[styles.targetOption, !plan && styles.disabled]}
-                  >
-                    <Text style={styles.targetOptionText}>기본 + {index + 1}</Text>
-                    <Text style={styles.targetOptionMeta}>{plan ? `INT +${plan.addInt} · SPD +${plan.addSpd}` : "선택할 수 없음"}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={effectDetail != null} transparent animationType="slide" onRequestClose={() => setEffectDetail(null)}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEffectDetail(null)} />
-          <View style={styles.targetSheet}>
-            <View style={styles.grip} />
-            <Text style={styles.sheetTitle}>{effectDetail?.valueText}</Text>
-            <Text style={styles.sheetSubtitle}>{effectDetail?.description}</Text>
-            <Pressable onPress={() => setEffectDetail(null)} style={styles.closeButton}><Text style={styles.closeText}>닫기</Text></Pressable>
-          </View>
-        </View>
-      </Modal>
+      <AppModal
+        accessibilityLabel={effectDetail?.valueText ?? "상태 효과"}
+        animationType="slide"
+        footer={
+          <PrimaryButton
+            label="닫기"
+            onPress={() => setEffectDetail(null)}
+            size="compact"
+            style={styles.fullWidthButton}
+            variant="secondary"
+          />
+        }
+        onClose={() => setEffectDetail(null)}
+        presentation="sheet"
+        subtitle={effectDetail?.description ?? undefined}
+        title={effectDetail?.valueText ?? ""}
+        visible={effectDetail != null}
+      >
+        <View />
+      </AppModal>
     </View>
   );
 }
@@ -300,7 +344,12 @@ function Vital({ label, base, bonus }: { label: string; base?: number | null; bo
 }
 
 function RecommendCell({ label, value }: { label: string; value: string }) {
-  return <View style={styles.recommendCell}><Text style={styles.caption}>{label}</Text><Text style={styles.recommendCellValue}>{value}</Text></View>;
+  return (
+    <View style={styles.recommendCell}>
+      <Text style={styles.caption}>{label}</Text>
+      <Text style={styles.recommendCellValue}>{value}</Text>
+    </View>
+  );
 }
 
 function formatNumber(value: number | null | undefined) {
@@ -314,23 +363,46 @@ function formatFreshness(value: string | null) {
 }
 
 const styles = StyleSheet.create({
-  screen: { gap: theme.spacing.md, paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.md },
+  screen: {
+    gap: theme.layout.sectionGap,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingTop: theme.spacing.md,
+  },
   hero: { flexDirection: "row", gap: theme.spacing.md },
   portrait: {
     width: 72,
     height: 72,
     borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
     backgroundColor: theme.colors.surfaceAlt,
   },
   portraitImage: { width: 68, height: 68 },
-  portraitFallback: { color: theme.colors.text, fontSize: theme.fontSize.title, fontWeight: "900" },
+  portraitFallback: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.title,
+    lineHeight: theme.lineHeight.title,
+    fontWeight: theme.fontWeight.bold,
+  },
   heroBody: { flex: 1, minWidth: 0 },
   nameRow: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing.xs },
-  characterName: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
-  characterMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, marginTop: theme.spacing.hairline },
+  characterName: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.bold,
+  },
+  characterMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
   helpButton: {
     width: theme.control.touch,
     height: theme.control.touch,
@@ -338,48 +410,159 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderDefault,
     backgroundColor: theme.colors.surfaceAlt,
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
   },
-  helpButtonText: { fontSize: theme.fontSize.body, color: theme.colors.accentBlue, fontWeight: "900" },
+  helpButtonText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.bold,
+  },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
   expHead: { flexDirection: "row", justifyContent: "space-between", marginTop: theme.spacing.xs },
-  caption: { color: theme.colors.textMuted, fontSize: theme.fontSize.small, fontWeight: "800" },
-  progressTrack: { height: 5, marginTop: theme.spacing.hairline, borderRadius: 4, overflow: "hidden", backgroundColor: "#273242" },
-  progressFill: { height: "100%", backgroundColor: theme.colors.accentGreen },
-  freshness: { color: theme.colors.textMuted, fontSize: theme.fontSize.micro, marginTop: theme.spacing.xs, textAlign: "right" },
-  vitals: { flexDirection: "row", gap: theme.spacing.xs },
-  vital: { flex: 1, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface },
-  vitalTotal: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900", marginTop: theme.spacing.hairline },
-  vitalBreakdown: { color: theme.colors.accentBlue, fontSize: theme.fontSize.small, marginTop: theme.spacing.hairline },
-  statStrip: { flexDirection: "row", gap: theme.spacing.xs },
-  statSummary: { flex: 1, alignItems: "center", paddingVertical: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface },
-  statSummaryValue: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: "900", marginTop: theme.spacing.hairline },
-  section: { gap: theme.spacing.xs, paddingTop: theme.spacing.hairline },
-  sectionTitle: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
+  caption: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+  },
+  captionValue: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
+  },
+  progressTrack: {
+    height: 5,
+    marginTop: theme.spacing.hairline,
+    borderRadius: theme.radius.pill,
+    overflow: "hidden",
+    backgroundColor: theme.colors.surfaceAlt,
+  },
+  progressFill: { height: "100%", backgroundColor: theme.colors.primary },
+  freshness: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.xs,
+    textAlign: "right",
+  },
+  vitals: { flexDirection: "row", gap: theme.layout.rowGap },
+  vital: {
+    flex: 1,
+    padding: theme.layout.cardPadding,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surface,
+  },
+  vitalTotal: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.bold,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
+  vitalBreakdown: {
+    color: theme.colors.info,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
+  statStrip: { flexDirection: "row", gap: theme.layout.rowGap },
+  statSummary: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: theme.spacing.xs,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surface,
+  },
+  statSummaryValue: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
+  section: { gap: theme.spacing.xs },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+  },
   effects: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs },
-  effect: { paddingHorizontal: theme.spacing.xs, paddingVertical: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: "#192330", minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  effectActive: { backgroundColor: "#193229" },
-  effectInactive: { opacity: 0.65 },
-  effectText: { color: "#d5dde8", fontSize: theme.fontSize.caption, fontWeight: "700" },
-  effectTextActive: { color: theme.colors.accentGreen },
-  faith: { padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface },
+  effect: {
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.xs,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  effectActive: { backgroundColor: theme.colors.successSoft },
+  effectInactive: { opacity: 0.6 },
+  effectText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  effectTextActive: { color: theme.colors.success },
+  faith: { gap: theme.spacing.xs },
   faithHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  faithValue: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: "900" },
-  allocate: { gap: theme.spacing.xs, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: "#18212c" },
+  faithValue: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+  },
   allocateHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   pointValue: { alignItems: "flex-end" },
-  pointNumber: { color: theme.colors.accentGreen, fontSize: theme.fontSize.section, fontWeight: "900" },
-  allocateList: { gap: theme.spacing.hairline },
+  pointNumber: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.section,
+    lineHeight: theme.lineHeight.section,
+    fontWeight: theme.fontWeight.bold,
+    fontVariant: ["tabular-nums"],
+  },
+  allocateList: { gap: theme.spacing.xs },
   allocateRow: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: theme.spacing.xs },
-  allocateName: { fontSize: theme.fontSize.body, width: 42, color: theme.colors.text, fontWeight: "900" },
-  allocateValue: { flex: 1, color: theme.colors.textMuted, fontSize: theme.fontSize.caption },
+  allocateName: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    width: 42,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  allocateValue: {
+    flex: 1,
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+  },
   pointInput: {
     width: 92,
     minHeight: theme.control.input,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.md,
     backgroundColor: theme.colors.surfaceAlt,
     color: theme.colors.text,
@@ -388,62 +571,174 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
     textAlign: "center",
     textAlignVertical: "center",
-    fontWeight: "900",
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
     minWidth: theme.control.touch,
   },
-  apply: { minHeight: theme.control.primary, alignItems: "center", justifyContent: "center", borderRadius: theme.radius.md, backgroundColor: theme.colors.accentGreen, minWidth: theme.control.touch, },
-  applyText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: "900" },
-  disabled: { opacity: 0.35 },
-  overlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,.72)" },
-  sheet: {
-    maxHeight: "82%",
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.spacing.lg,
-    borderTopLeftRadius: 19,
-    borderTopRightRadius: 19,
-    backgroundColor: "#1b2430",
+  disabled: { opacity: 0.4 },
+  sheetCard: { maxHeight: "86%" },
+  sheetScroll: { flexShrink: 1, maxHeight: 440 },
+  targetScroll: { flexShrink: 1, maxHeight: 360 },
+  targetOptions: { gap: theme.layout.rowGap },
+  guideRow: {
+    paddingVertical: theme.spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.borderSubtle,
   },
-  targetSheet: {
-    maxHeight: "76%",
-    gap: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.spacing.lg,
-    borderTopLeftRadius: 19,
-    borderTopRightRadius: 19,
-    backgroundColor: "#1b2430",
+  guideName: {
+    color: theme.colors.info,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
   },
-  targetOptions: { gap: theme.spacing.xs },
-  grip: { width: 36, height: 4, alignSelf: "center", borderRadius: 3, backgroundColor: "#4c596a", marginVertical: theme.spacing.sm },
-  sheetTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
-  sheetSubtitle: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline, marginBottom: theme.spacing.xs },
-  guideRow: { paddingVertical: theme.spacing.xs, borderBottomWidth: 1, borderBottomColor: "#2c3746" },
-  guideName: { color: theme.colors.accentBlue, fontSize: theme.fontSize.caption, fontWeight: "900" },
-  guideText: { color: "#d4dde8", fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, marginTop: theme.spacing.hairline },
-  formula: { gap: theme.spacing.hairline, marginTop: theme.spacing.sm, padding: theme.spacing.md, borderRadius: theme.radius.md, backgroundColor: "#121923" },
-  formulaLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  formulaText: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900", lineHeight: theme.lineHeight.section },
-  targetSelect: { marginTop: theme.spacing.sm, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceAlt, minHeight: theme.control.touch, minWidth: theme.control.touch, },
-  targetLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  targetValueRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: theme.spacing.hairline },
-  targetValue: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900" },
+  guideText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    marginTop: theme.spacing.hairline,
+  },
+  formula: {
+    gap: theme.spacing.hairline,
+    marginTop: theme.spacing.sm,
+    padding: theme.spacing.md,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.header,
+  },
+  formulaLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  formulaText: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    fontWeight: theme.fontWeight.semibold,
+    lineHeight: theme.lineHeight.section,
+  },
+  targetSelect: {
+    marginTop: theme.spacing.sm,
+    padding: theme.spacing.sm,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+    minHeight: theme.control.touch,
+    minWidth: theme.control.touch,
+  },
+  targetLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  targetValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: theme.spacing.hairline,
+  },
+  targetValue: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+  },
   chevron: { color: theme.colors.textMuted, fontSize: theme.fontSize.section },
-  thresholds: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing.xs, marginTop: theme.spacing.xs },
-  threshold: { width: "18%", flexGrow: 1, alignItems: "center", paddingVertical: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: "#222c39" },
-  thresholdActive: { backgroundColor: "#193229" },
-  thresholdValue: { color: theme.colors.text, fontSize: theme.fontSize.caption, fontWeight: "900" },
-  thresholdLabel: { color: theme.colors.textMuted, fontSize: theme.fontSize.micro, marginTop: theme.spacing.hairline },
-  recommendation: { gap: theme.spacing.xs, marginTop: theme.spacing.sm, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: "#18251f" },
+  thresholds: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: theme.spacing.xs,
+    marginTop: theme.spacing.xs,
+  },
+  threshold: {
+    width: "18%",
+    flexGrow: 1,
+    alignItems: "center",
+    paddingVertical: theme.spacing.xs,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+  },
+  thresholdActive: {
+    backgroundColor: theme.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: theme.colors.primaryBorder,
+  },
+  thresholdValue: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+  },
+  thresholdValueActive: { color: theme.colors.primary },
+  thresholdLabel: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.micro,
+    lineHeight: theme.lineHeight.compact,
+    fontWeight: theme.fontWeight.regular,
+    marginTop: theme.spacing.hairline,
+  },
+  recommendation: {
+    gap: theme.spacing.xs,
+    marginTop: theme.spacing.sm,
+    padding: theme.layout.cardPadding,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.primarySoft,
+  },
   recommendCells: { flexDirection: "row", gap: theme.spacing.xs },
-  recommendCell: { flex: 1, padding: theme.spacing.xs, borderRadius: theme.radius.md, backgroundColor: "#223129" },
-  recommendCellValue: { color: theme.colors.text, fontSize: theme.fontSize.body, fontWeight: "900", marginTop: theme.spacing.hairline },
+  recommendCell: {
+    flex: 1,
+    padding: theme.spacing.xs,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+  },
+  recommendCellValue: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.bold,
+    fontVariant: ["tabular-nums"],
+    marginTop: theme.spacing.hairline,
+  },
   recommendSummary: { flexDirection: "row", justifyContent: "space-between" },
-  recommendText: { color: theme.colors.text, fontSize: theme.fontSize.caption },
-  recommendRemaining: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: "900" },
-  recommendButton: { minHeight: theme.control.touch, alignItems: "center", justifyContent: "center", borderRadius: theme.radius.md, backgroundColor: theme.colors.accentGreen, minWidth: theme.control.touch, },
-  recommendButtonText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: "900" },
-  closeButton: { minHeight: theme.control.touch, alignItems: "center", justifyContent: "center", marginTop: theme.spacing.md, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceAlt, minWidth: theme.control.touch, },
-  closeText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900" },
-  targetOption: { minHeight: theme.control.input, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: theme.spacing.md, borderRadius: theme.radius.md, backgroundColor: theme.colors.surfaceAlt, minWidth: theme.control.touch, },
-  targetOptionText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900" },
-  targetOptionMeta: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption },
+  recommendText: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+  },
+  recommendRemaining: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+  },
+  fullWidthButton: { flex: 1 },
+  targetOption: {
+    minHeight: theme.control.input,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: theme.spacing.lg,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.surfaceAlt,
+    minWidth: theme.control.touch,
+  },
+  targetOptionText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+  },
+  targetOptionMeta: {
+    color: theme.colors.textMuted,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    fontVariant: ["tabular-nums"],
+  },
 });

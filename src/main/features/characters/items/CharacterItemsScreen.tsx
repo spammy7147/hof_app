@@ -5,10 +5,14 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { AppAlert as Alert } from '../../../platform/AppAlert';
+
+import { ThemedTextInput } from "../../../components/FormField";
+import { PrimaryButton } from "../../../components/PrimaryButton";
+import { ScreenHeader } from "../../../components/ScreenHeader";
+import { SegmentedControl } from "../../../components/SegmentedControl";
+import { AppAlert as Alert } from "../../../platform/AppAlert";
 import type { HofCharacterDetail } from "../../../types/api";
 import { theme } from "../../../styles/theme";
 import type { CharacterManagementHubResource } from "../../../domain/characterManagementHubModule";
@@ -64,121 +68,118 @@ export function CharacterItemsScreen({
   }, [allItems, detail.equipmentCandidates, lastUse]);
   return (
     <View style={styles.screen}>
-      <View style={styles.head}>
-        <Pressable onPress={onBack} style={styles.back}>
-          <Text style={styles.backText}>‹ 관리</Text>
-        </Pressable>
-        <Text style={styles.title}>아이템 사용</Text>
-        <View style={styles.back} />
-      </View>
-      <View style={styles.tabs}>
-        <Tab
-          label="성장·초기화"
-          active={tab === "growth"}
-          onPress={() => {
-            setTab("growth");
-            setSelected(null);
-          }}
-        />
-        <Tab
-          label="기타 아이템"
-          active={tab === "other"}
-          onPress={() => {
-            setTab("other");
-            setSelected(null);
-          }}
-        />
-      </View>
-      <TextInput
-        accessibilityLabel="아이템 검색"
-        value={query}
-        onChangeText={setQuery}
-        placeholder="이름·효과 검색"
-        placeholderTextColor={theme.colors.textMuted}
-        style={styles.search}
+      <ScreenHeader
+        backAccessibilityLabel="관리로 돌아가기"
+        onBack={onBack}
+        style={styles.header}
+        title="아이템 사용"
       />
-      <FlatList
-        accessibilityLabel="사용 가능한 아이템"
-        contentContainerStyle={styles.listContent}
-        data={items}
-        extraData={selected}
-        keyboardShouldPersistTaps="handled"
-        keyExtractor={(item, index) => `${item.value}-${index}`}
-        ListHeaderComponent={query.trim() ? (
-          <Text style={styles.searchSummary}>성장·초기화와 기타 아이템을 함께 검색합니다.</Text>
-        ) : null}
-        ListFooterComponent={outcome ? <Text style={styles.outcome}>{outcome}</Text> : null}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => setSelected(item.value)}
-            style={[styles.item, selected === item.value && styles.selected]}
-          >
-            {item.iconUrl ? (
-              <Image source={{ uri: item.iconUrl }} style={styles.icon} />
-            ) : (
-              <View style={styles.fallbackIcon}>
-                <Text style={styles.fallbackText}>{item.name.slice(0, 1)}</Text>
+      <View style={styles.content}>
+        <SegmentedControl
+          itemRole="tab"
+          onChange={(next) => {
+            setTab(next);
+            setSelected(null);
+          }}
+          options={[
+            { value: "growth", label: "성장·초기화" },
+            { value: "other", label: "기타 아이템" },
+          ]}
+          value={tab}
+        />
+        <ThemedTextInput
+          accessibilityLabel="아이템 검색"
+          onChangeText={setQuery}
+          placeholder="이름·효과 검색"
+          value={query}
+        />
+        <FlatList
+          accessibilityLabel="사용 가능한 아이템"
+          contentContainerStyle={styles.listContent}
+          data={items}
+          extraData={selected}
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={(item, index) => `${item.value}-${index}`}
+          ListHeaderComponent={query.trim() ? (
+            <Text style={styles.searchSummary}>성장·초기화와 기타 아이템을 함께 검색합니다.</Text>
+          ) : null}
+          ListFooterComponent={outcome ? <Text style={styles.outcome}>{outcome}</Text> : null}
+          renderItem={({ item }) => (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setSelected(item.value)}
+              style={({ pressed }) => [
+                styles.item,
+                selected === item.value && styles.selected,
+                pressed && styles.pressed,
+              ]}
+            >
+              {item.iconUrl ? (
+                <Image source={{ uri: item.iconUrl }} style={styles.icon} />
+              ) : (
+                <View style={styles.fallbackIcon}>
+                  <Text style={styles.fallbackText}>{item.name.slice(0, 1)}</Text>
+                </View>
+              )}
+              <View style={styles.body}>
+                <View style={styles.itemTitleRow}>
+                  <Text style={[styles.name, selected === item.value && styles.selectedName]}>
+                    {item.name}
+                  </Text>
+                  {item.quantity != null ? <Text style={styles.quantity}>x{item.quantity}</Text> : null}
+                </View>
+                {query.trim() ? (
+                  <Text style={styles.category}>
+                    {itemCategoryLabel(item.typeCode)}
+                  </Text>
+                ) : null}
+                <Text style={styles.description}>{item.description}</Text>
               </View>
-            )}
+            </Pressable>
+          )}
+          style={styles.list}
+        />
+        {chosen ? (
+          <View style={styles.bottom}>
             <View style={styles.body}>
-              <View style={styles.itemTitleRow}>
-                <Text style={styles.name}>{item.name}</Text>
-                {item.quantity != null ? <Text style={styles.quantity}>x{item.quantity}</Text> : null}
-              </View>
-              {query.trim() ? (
-                <Text style={styles.category}>
-                  {itemCategoryLabel(item.typeCode)}
-                </Text>
-              ) : null}
-              <Text style={styles.description}>{item.description}</Text>
+              <Text style={styles.name}>{chosen.name}</Text>
+              <Text style={styles.description}>
+                {detail.name}에게 사용합니다.
+              </Text>
             </View>
-          </Pressable>
-        )}
-        style={styles.list}
-      />
-      {chosen && (
-        <View style={styles.bottom}>
-          <View style={styles.body}>
-            <Text style={styles.name}>{chosen.name}</Text>
-            <Text style={styles.description}>
-              {detail.name}에게 사용합니다.
-            </Text>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => Alert.alert(
-              "아이템 사용",
-              `${detail.name}에게 ${chosen.name}${chosen.quantity != null ? ` x${chosen.quantity}` : ""}을(를) 사용하시겠습니까?\n${chosen.description}`,
-              [
-                { text: "취소", style: "cancel" },
-                {
-                  text: "사용",
-                  onPress: () => {
-                    setOutcome(null);
-                    const pendingUse = {
-                      value: chosen.value,
-                      name: chosen.name,
-                      before: chosen.quantity ?? null,
-                      observation: detail.equipmentCandidates,
-                    };
-                    const use = useItem?.(chosen.value);
-                    if (!use) return;
-                    void use.then(
-                      () => setLastUse(pendingUse),
-                      () => undefined,
-                    );
+            <PrimaryButton
+              label="사용"
+              onPress={() => Alert.alert(
+                "아이템 사용",
+                `${detail.name}에게 ${chosen.name}${chosen.quantity != null ? ` x${chosen.quantity}` : ""}을(를) 사용하시겠습니까?\n${chosen.description}`,
+                [
+                  { text: "취소", style: "cancel" },
+                  {
+                    text: "사용",
+                    onPress: () => {
+                      setOutcome(null);
+                      const pendingUse = {
+                        value: chosen.value,
+                        name: chosen.name,
+                        before: chosen.quantity ?? null,
+                        observation: detail.equipmentCandidates,
+                      };
+                      const use = useItem?.(chosen.value);
+                      if (!use) return;
+                      void use.then(
+                        () => setLastUse(pendingUse),
+                        () => undefined,
+                      );
+                    },
                   },
-                },
-              ],
-            )}
-            style={styles.use}
-          >
-            <Text style={styles.useText}>
-              사용
-            </Text>
-          </Pressable>
-        </View>
-      )}
+                ],
+              )}
+              size="compact"
+              style={styles.use}
+            />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -188,113 +189,112 @@ function itemCategoryLabel(typeCode: string): string {
   return "기타 아이템";
 }
 
-function Tab({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.tab, active && styles.tabActive]}
-    >
-      <Text style={[styles.tabText, active && styles.tabTextActive]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    gap: theme.spacing.sm,
     backgroundColor: theme.colors.background,
   },
-  head: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+  header: {
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingVertical: theme.spacing.xs,
+    backgroundColor: theme.colors.header,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
   },
-  back: { minWidth: 72, minHeight: theme.control.input, justifyContent: "center" },
-  backText: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "800" },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, fontWeight: "900" },
-  tabs: { flexDirection: "row", gap: theme.spacing.xs },
-  tab: {
+  content: {
     flex: 1,
-    minHeight: theme.control.input,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
-  },
-  tabActive: { backgroundColor: "#22483d" },
-  tabText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, fontWeight: "800" },
-  tabTextActive: { color: theme.colors.accentGreen },
-  search: { fontSize: theme.fontSize.body,
-    minHeight: theme.control.input,
-    backgroundColor: theme.colors.surfaceAlt,
-    color: theme.colors.text,
-    borderRadius: theme.radius.md,
-    paddingHorizontal: theme.spacing.md,
-    minWidth: theme.control.touch,
+    gap: theme.spacing.md,
+    padding: theme.layout.screenPadding,
   },
   list: { flex: 1 },
-  listContent: { gap: theme.spacing.xs },
-  searchSummary: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.caption, paddingVertical: theme.spacing.hairline },
+  listContent: { gap: theme.layout.rowGap },
+  searchSummary: {
+    fontSize: theme.fontSize.caption,
+    color: theme.colors.textMuted,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+    paddingVertical: theme.spacing.hairline,
+  },
   item: {
     minHeight: theme.control.touch,
     flexDirection: "row",
     gap: theme.spacing.sm,
     padding: theme.spacing.sm,
-    backgroundColor: theme.colors.surfaceAlt,
+    backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.md,
     borderWidth: 1,
-    borderColor: "transparent",
+    borderColor: theme.colors.borderSubtle,
     minWidth: theme.control.touch,
   },
-  selected: { borderColor: theme.colors.accentGreen },
+  pressed: { backgroundColor: theme.colors.surfacePressed },
+  selected: {
+    borderColor: theme.colors.primaryBorder,
+    backgroundColor: theme.colors.primarySoft,
+  },
   icon: { width: 44, height: 44 },
   fallbackIcon: {
     width: 44,
     height: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.background,
-  },
-  fallbackText: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, fontWeight: "900" },
-  body: { flex: 1, gap: theme.spacing.hairline },
-  itemTitleRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing.xs },
-  name: { fontSize: theme.fontSize.body, color: theme.colors.text, fontWeight: "900" },
-  quantity: { fontSize: theme.fontSize.body, color: theme.colors.accentGreen, fontWeight: "900" },
-  category: { color: theme.colors.accentGreen, fontSize: theme.fontSize.caption, fontWeight: "800" },
-  description: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.caption },
-  outcome: { fontSize: theme.fontSize.body,
-    color: theme.colors.accentGreen,
+    borderRadius: theme.radius.sm,
     backgroundColor: theme.colors.surfaceAlt,
+  },
+  fallbackText: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.textMuted,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  body: { flex: 1, minWidth: 0, gap: theme.spacing.hairline },
+  itemTitleRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing.xs },
+  name: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.text,
+    fontWeight: theme.fontWeight.semibold,
+  },
+  selectedName: { color: theme.colors.primary },
+  quantity: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    color: theme.colors.primary,
+    fontWeight: theme.fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+  },
+  category: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.medium,
+  },
+  description: {
+    fontSize: theme.fontSize.caption,
+    color: theme.colors.textMuted,
+    lineHeight: theme.lineHeight.caption,
+    fontWeight: theme.fontWeight.regular,
+  },
+  outcome: {
+    fontSize: theme.fontSize.body,
+    lineHeight: theme.lineHeight.body,
+    fontWeight: theme.fontWeight.medium,
+    fontVariant: ["tabular-nums"],
+    color: theme.colors.success,
+    backgroundColor: theme.colors.successSoft,
     borderRadius: theme.radius.md,
     padding: theme.spacing.md,
   },
   bottom: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing.xs,
+    gap: theme.spacing.sm,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.sm,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    padding: theme.layout.cardPadding,
     borderRadius: theme.radius.md,
   },
   use: {
     minWidth: 90,
-    minHeight: theme.control.input,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.accentGreen,
   },
-  useText: { fontSize: theme.fontSize.body, color: theme.colors.buttonText, fontWeight: "900" },
 });
