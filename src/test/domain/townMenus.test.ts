@@ -12,10 +12,19 @@ import {
   groupTownMenusByCategory,
   recordRecentTownMenuId,
   resolveRecentTownMenus,
+  relatedTownMenus,
+  resolveFrequentTownMenus,
   searchTownMenus,
 } from '../../main/domain/townMenus';
 
 describe('town menu catalog', () => {
+  it('groups the five shop routes and ranks repeat visits outside the recent bar', () => {
+    assert.deepEqual(relatedTownMenus('sell').map(({ id }) => id), ['generalShop', 'sundriesShop', 'darkShop', 'sell', 'combine']);
+    assert.deepEqual(relatedTownMenus('raidInfo'), []);
+    const visits = { generalShop: 5, darkShop: 4, sell: 2, raidInfo: 1 };
+    assert.deepEqual(resolveFrequentTownMenus(visits, ['generalShop']).map(({ id }) => id), ['darkShop', 'sell']);
+  });
+
   it('maps the workbase menu to the workcloth APK menu path', () => {
     assert.equal(getTownMenuById('workbase')?.apkMenu, 'workcloth');
   });

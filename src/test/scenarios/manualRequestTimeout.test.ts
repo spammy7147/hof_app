@@ -821,6 +821,7 @@ it('신전 미확인 복구는 카탈로그가 아니라 실제 신전 상세를
   await user.press(ui.screen.getByRole('button', { name: '신전 거리 열기' }));
   await user.press(await ui.screen.findByRole('button', { name: '마르둑 신전 상세' }));
   await user.press(await ui.screen.findByRole('button', { name: /마르둑 신전 정액 기부/ }));
+  await user.press(ui.screen.getByRole('button', { name: '정액 기부' }));
 
   assert.ok(await ui.screen.findByText(/결과 미확인/));
   assert.ok(secondListenerCalls >= 1);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { SearchInput, useDebouncedSearch } from '../../../components/SearchInput';
 import { AppModal } from '../../../components/AppModal';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenHeader } from '../../../components/ScreenHeader';
@@ -13,6 +14,7 @@ import type { TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownCategoryDropdown as CategoryDropdown } from '../components/TownCategoryDropdown';
 import { TownItemList } from '../components/TownItemList';
+import { useTownConfirmation } from '../hooks/useTownFacility';
 import { useTownFeature } from '../hooks/useTownFeature';
 
 type Props = { api: TownApi; mode: CraftingMode; resolveCaptcha?: () => Promise<void> };
@@ -26,11 +28,12 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [additionalIds, setAdditionalIds] = useState<string[]>([]);
   const [quantityText, setQuantityText] = useState('1');
-  const [searchQuery, setSearchQuery] = useState('');
+  const search = useDebouncedSearch();
   const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
   const [refineCount, setRefineCount] = useState<number | null>(null);
   const [requestedCategoryId, setRequestedCategoryId] = useState<string | null>(null);
   const [historyScreenOpen, setHistoryScreenOpen] = useState(false);
+  const confirm = useTownConfirmation();
   const [response, setResponse] = useState<CraftingResponse | null>(null);
   const [actionResult, setActionResult] = useState<{ key: string; value: TownActionResultResponse } | null>(null);
   const stagedResponse = useRef<CraftingResponse | null>(null);
@@ -50,7 +53,7 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
   }, [api, basePath, featureKey]);
   const activeFeatureKey = useRef(featureKey);
   activeFeatureKey.current = featureKey;
-  const town = useTownFeature<LoadedCrafting, Mutation>({ load, submitAction, resolveCaptcha, featureKey });
+  const town = useTownFeature<LoadedCrafting, Mutation>({ load, submitAction, resolveCaptcha, featureKey, onReloaded: () => { setResponse(null); setActionResult(null); } });
   const loadedData = town.data?.key === featureKey ? town.data.value : null;
   const scopeKey = `${apiKey}-${mode}`;
   const lastData = useRef<{ scope: string; value: CraftingResponse } | null>(null);
@@ -60,7 +63,7 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
 
   useEffect(() => {
     stagedResponse.current = null;
-    setResponse(null); setActionResult(null); setSelectedIds([]); setAdditionalIds([]); setQuantityText('1'); setSearchQuery(''); setMaterialPickerOpen(false); setRefineCount(null); setRequestedCategoryId(null); setHistoryScreenOpen(false);
+    setResponse(null); setActionResult(null); setSelectedIds([]); setAdditionalIds([]); setQuantityText('1'); search.changeQuery(''); setMaterialPickerOpen(false); setRefineCount(null); setRequestedCategoryId(null); setHistoryScreenOpen(false);
   }, [apiKey, mode]);
   useEffect(() => {
     if (!data) return;
@@ -85,7 +88,7 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
   }, [historyScreenOpen]);
 
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} reload={town.reload} />;
-  const normalizedQuery = cleanDisplayText(searchQuery).toLocaleLowerCase();
+  const normalizedQuery = cleanDisplayText(search.filter).toLocaleLowerCase();
   const visibleItems = town.status === 'loading' ? [] : normalizedQuery
     ? data.rows.filter((item) => `${item.label} ${item.detail ?? ''}`.toLocaleLowerCase().includes(normalizedQuery))
     : data.rows;
@@ -97,8 +100,7 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
   const quantity = Number(quantityText);
   const needsQuantity = mode === 'workbase' || mode === 'claris' || mode === 'create';
   const quantityValid = !needsQuantity || /^\d+$/.test(quantityText) && Number.isSafeInteger(quantity) && quantity >= data.minQuantity && quantity <= data.maxQuantity;
-  const canSubmit = Boolean(selected && categoryId && quantityValid && town.status !== 'loading' && (mode !== 'refine' && mode !== 'veteran' || refineCount != null));
-  const title = titleFor(mode);
+  const canSubmit = Boolean(selected?.selectable && categoryId && quantityValid && town.status !== 'loading' && (mode !== 'refine' && mode !== 'veteran' || refineCount != null));
   const request = buildRequest(mode, selected?.id, categoryId, quantity, refineCount, material?.id);
   const displayedResult = data.result ?? (actionResult?.key === featureKey ? actionResult.value : null);
   const completionLabel = remaining === 0 ? '제작 결과 확인' : '제작 상태 확인';
@@ -127,10 +129,9 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
     {displayedResult ? <TownActionResult result={displayedResult} successNoticeTitle={mode === 'workbase' ? '제작 진행 상태' : undefined} onRefresh={() => { setResponse(null); setActionResult(null); void town.reload().catch(() => undefined); }} /> : null}
     {town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
   </View>;
-  const footer = <View style={styles.section}>
-    {needsQuantity ? <QuantityInput value={quantityText} onChange={setQuantityText} min={data.minQuantity} max={data.maxQuantity} valid={quantityValid} /> : null}
-    <ActionButton label={mode === 'workbase' ? '작업 시작' : mode === 'claris' ? '교환' : '제작'} disabled={!canSubmit || !town.canSubmit} onPress={() => request && submit({ kind: 'item', request })} />
-    {resultFooter}
+  const workControls = <View style={styles.section}>
+    <QuantityInput value={quantityText} onChange={setQuantityText} min={data.minQuantity} max={data.maxQuantity} valid={quantityValid} compact />
+    <ActionButton label={mode === 'workbase' ? '작업 시작' : '교환'} disabled={!canSubmit || !town.canSubmit} onPress={() => request && submit({ kind: 'item', request })} />
   </View>;
   const createControls = mode === 'create' ? <View accessibilityLabel="제작 설정 고정 영역" style={styles.fixedControls}>
     <MaterialDropdown
@@ -147,7 +148,14 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
     {mode === 'refine'
       ? <RefineCountDropdown counts={data.allowedRefineCounts} disabled={town.status === 'submitting'} selected={refineCount} onSelect={setRefineCount} />
       : <View style={styles.fixedValue}><Text style={styles.label}>제련 횟수</Text><Text style={styles.fixedValueText}>1회 고정</Text></View>}
-    <ActionButton label="제련" disabled={!canSubmit || !town.canSubmit} onPress={() => request && submit({ kind: 'item', request })} />
+    <ActionButton label="제련" disabled={!canSubmit || !town.canSubmit} onPress={() => {
+      if (!request || !selected) return;
+      confirm?.({
+        label: '제련',
+        detail: selected.label + ' · ' + refineCount + '회 제련합니다.',
+        execute: () => submit({ kind: 'item', request }),
+      });
+    }} />
   </View> : null;
 
   if (historyScreenOpen) return <CraftingHistoryScreen rows={historyRows} onBack={() => setHistoryScreenOpen(false)} />;
@@ -155,7 +163,6 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
   if (mode === 'workbase' && data.activeJob) {
     return <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.activeJobScreen}>
-        <Text style={styles.title}>{title}</Text>
         <View accessibilityLabel="현재 작업장 작업" accessibilityLiveRegion="polite" style={styles.job}>
           <Text style={styles.jobTitle}>현재 작업</Text>
           <Text style={styles.label}>{activeJobLabel}</Text>
@@ -178,14 +185,15 @@ export function CraftingPanel({ api, mode, resolveCaptcha }: Props) {
       labelTextStyle={(row) => row.id.startsWith('recipe:') ? styles.itemHeadline : undefined}
       renderSelectedFooter={(row) => mode === 'create' && row.id.startsWith('recipe:')
         ? <QuantityInput value={quantityText} onChange={setQuantityText} min={data.minQuantity} max={data.maxQuantity} valid={quantityValid} compact />
-        : null}
+        : mode === 'workbase' || mode === 'claris' ? workControls : null}
       onSelectionChange={(ids) => {
         setSelectedIds(ids.filter((id) => id.startsWith('recipe:')).map((id) => id.slice('recipe:'.length)).slice(0, 1));
       }}
-      header={<View style={styles.section}><Text style={styles.title}>{title}</Text>
+      header={<View style={styles.section}>
         {mode === 'workbase' && data.completionAvailable ? <ActionButton label="제작 완료" disabled={!town.canSubmit} onPress={() => submit({ kind: 'complete' })} /> : null}
-        <CategoryDropdown triggerLabel="제작 종류 선택" data={data} disabled={town.status === 'submitting'} onSelect={selectCategory} />{mode === 'create' || mode === 'refine' || mode === 'veteran' ? <CraftingSearch value={searchQuery} onChange={setSearchQuery} resultCount={visibleItems.length} subject={mode === 'create' ? '제작물품' : '제련 아이템'} /> : null}{town.status === 'loading' ? <Text accessibilityLiveRegion="polite" style={styles.hint}>선택한 종류의 제작품을 불러오는 중...</Text> : null}{data.activeJob ? <View accessibilityLiveRegion="polite" style={styles.job}><Text style={styles.label}>{activeJobLabel}</Text><Text style={styles.warning}>{remainingTimeLabel(remaining)}</Text>{data.activeJob.completionAvailable ? <ActionButton label={completionLabel} disabled={!town.canSubmit} onPress={() => submit({ kind: 'complete' })} /> : remaining == null || remaining === 0 ? <ActionButton label="제작 상태 확인" disabled={town.status === 'loading' || town.status === 'submitting'} onPress={() => { setResponse(null); void town.reload().catch(() => undefined); }} /> : null}</View> : null}</View>}
-      footer={mode === 'create' || mode === 'refine' || mode === 'veteran' ? resultFooter : footer} emptyMessage={town.status === 'loading' ? null : normalizedQuery ? '검색 결과가 없습니다.' : '현재 분류에 표시할 품목이 없습니다.'} /></View>
+        <CategoryDropdown triggerLabel="제작 종류 선택" data={data} disabled={town.status === 'submitting'} onSelect={selectCategory} />{mode === 'create' || mode === 'refine' || mode === 'veteran' ? <CraftingSearch value={search.query} onChange={search.changeQuery} resultCount={visibleItems.length} subject={mode === 'create' ? '제작물품' : '제련 아이템'} /> : null}{town.status === 'loading' ? <Text accessibilityLiveRegion="polite" style={styles.hint}>선택한 종류의 제작품을 불러오는 중...</Text> : null}{data.activeJob ? <View accessibilityLiveRegion="polite" style={styles.job}><Text style={styles.label}>{activeJobLabel}</Text><Text style={styles.warning}>{remainingTimeLabel(remaining)}</Text>{data.activeJob.completionAvailable ? <ActionButton label={completionLabel} disabled={!town.canSubmit} onPress={() => submit({ kind: 'complete' })} /> : remaining == null || remaining === 0 ? <ActionButton label="제작 상태 확인" disabled={town.status === 'loading' || town.status === 'submitting'} onPress={() => { setResponse(null); void town.reload().catch(() => undefined); }} /> : null}</View> : null}</View>}
+      emptyMessage={town.status === 'loading' ? null : normalizedQuery ? '검색 결과가 없습니다.' : '현재 분류에 표시할 품목이 없습니다.'} /></View>
+    {resultFooter}
     {createControls}
     {refineControls}
   </View>;
@@ -207,7 +215,7 @@ function toRow(item: CraftingResponse['rows'][number], group: 'recipe'): TownRow
     detail: [presentation.detail, item.workSeconds != null ? `개당 제작 시간 ${item.workSeconds.toLocaleString()}초` : null].filter(Boolean).join(' · ') || null,
     imageUrl: null,
     price: item.cost,
-    quantity: null,
+    quantity: item.owned,
   };
 }
 
@@ -255,11 +263,7 @@ function CategoryOption({ checked, label, accessibilityLabel = `${label} 분류`
 }
 function CraftingSearch({ value, onChange, resultCount, subject }: { value: string; onChange: (value: string) => void; resultCount: number; subject: string }) {
   return <View>
-    <View style={styles.searchField}>
-      <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.searchIcon}>⌕</Text>
-      <TextInput accessibilityLabel={`${subject} 검색`} autoCapitalize="none" autoCorrect={false} onChangeText={onChange} placeholder={`${subject} 검색`} placeholderTextColor={theme.colors.textMuted} returnKeyType="search" style={styles.searchInput} value={value} />
-      {value ? <Pressable accessibilityLabel={`${subject} 검색어 지우기`} accessibilityRole="button" onPress={() => onChange('')} style={styles.clearButton}><Text style={styles.clearText}>×</Text></Pressable> : null}
-    </View>
+    <SearchInput accessibilityLabel={subject + ' 검색'} onChangeText={onChange} placeholder={subject + ' 검색'} value={value} />
     {value ? <Text accessibilityLiveRegion="polite" style={styles.searchResult}>{resultCount.toLocaleString()}개 검색됨</Text> : null}
   </View>;
 }
@@ -343,7 +347,6 @@ function CraftingHistoryScreen({ rows, onBack }: { rows: TownRowResponse[]; onBa
 function History({ count, onOpen }: { count: number; onOpen: () => void }) { return <Pressable accessibilityLabel="Hall of Pain 기록 보기" accessibilityRole="button" onPress={onOpen}><Text style={styles.history}>Hall of Pain {count.toLocaleString()}건 보기</Text></Pressable>; }
 function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, reload }: { loading: boolean; error: string | null; reload: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.hint}>{loading ? '제작 시설 정보를 불러오는 중...' : error ?? '제작 시설 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void reload().catch(() => undefined)} /> : null}</View>; }
-function titleFor(mode: CraftingMode) { return ({ workbase: '작업장-재봉틀', claris: '클라리스의 재봉실', refine: '제련공방', create: '제작공방', veteran: '장로대장간' } as const)[mode]; }
 function information(message: string): TownActionResultResponse { return { status: 'INFORMATIONAL', messages: [message], items: [], refreshRequired: true }; }
 function identifyApi(api: TownApi): number { const object = api as object; const known = apiKeys.get(object); if (known != null) return known; const next = nextApiKey++; apiKeys.set(object, next); return next; }
 
@@ -352,7 +355,6 @@ const styles = StyleSheet.create({
   listArea: { flex: 1, minHeight: 0 },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
   compactSection: { gap: theme.spacing.xs },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   itemHeadline: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   label: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, color: theme.colors.textMuted, fontWeight: theme.fontWeight.medium },
   hint: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
@@ -369,11 +371,6 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: theme.colors.surfacePressed },
   history: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.info, fontWeight: theme.fontWeight.medium, paddingVertical: theme.spacing.sm },
   fixedControls: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.sm, padding: theme.layout.cardPadding },
-  searchField: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.input, paddingHorizontal: theme.spacing.md },
-  searchIcon: { color: theme.colors.textMuted, fontSize: theme.fontSize.section },
-  searchInput: { color: theme.colors.text, flex: 1, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, paddingHorizontal: theme.spacing.sm, paddingVertical: theme.spacing.sm, minHeight: theme.control.input, minWidth: theme.control.touch },
-  clearButton: { alignItems: 'center', height: theme.control.touch, justifyContent: 'center', width: theme.control.touch, minHeight: theme.control.touch, minWidth: theme.control.touch },
-  clearText: { color: theme.colors.textMuted, fontSize: theme.fontSize.title },
   searchResult: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontVariant: ['tabular-nums'], paddingTop: theme.spacing.xs, textAlign: 'right' },
   materialField: { gap: theme.spacing.xs },
   dropdown: { alignItems: 'center', backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.denseRow, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },

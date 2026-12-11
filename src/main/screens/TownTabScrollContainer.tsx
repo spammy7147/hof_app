@@ -11,8 +11,9 @@ import type { FishingBattleTarget, HofCharacter } from '../types/api';
 import { TownTabScreen } from './TownTabScreen';
 
 /** 마을 목록의 외부 ScrollView 위치를 상세 전환 동안 보존한다. */
-export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, onDetailOpenChange }: {
+export function TownTabScrollContainer({ townApi, funds, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, onDetailOpenChange }: {
   townApi?: TownApi;
+  funds?: number | null;
   resolveCaptcha?: () => Promise<void>;
   onOpenFishingBattle?: (target: FishingBattleTarget) => void;
   characters?: HofCharacter[];
@@ -35,6 +36,7 @@ export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingB
     <View accessibilityLabel="마을 탭 컨테이너" style={styles.scroller}>
       <TownTabScreen
         townApi={townApi}
+        funds={funds}
         resolveCaptcha={resolveCaptcha}
         onOpenFishingBattle={onOpenFishingBattle}
         characters={characters}

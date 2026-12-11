@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -58,7 +59,7 @@ function ColosseumBattlePanel({ api, characters = [], partyPresetCatalog, resolv
     if (activeApi.current === api) staged.current = current;
     return next.result ?? info(mutation.kind === 'team' ? '팀을 저장했습니다.' : '전투가 끝났습니다.');
   }, [api, load]);
-  const town = useTownFeature<ColosseumBattleResponse, BattleMutation>({ load, submitAction, resolveCaptcha, featureKey: `colosseum-battle-${apiKey}`, describeError: toUserFacingErrorMessage });
+  const town = useTownFeature<ColosseumBattleResponse, BattleMutation>({ load, submitAction, resolveCaptcha, featureKey: `colosseum-battle-${apiKey}`, onReloaded: () => setResponse(null), describeError: toUserFacingErrorMessage });
   const data = response ?? town.data;
   latestData.current = data;
   useEffect(() => { if (!data) return; setSelectedTeam((current) => current.some((id) => id != null) ? current.map((id) => id != null && data.fighters.some((f) => f.id === id) ? id : null) : toTeamSlots(data.selectedTeam)); }, [data]);
@@ -95,12 +96,10 @@ function ColosseumBattlePanel({ api, characters = [], partyPresetCatalog, resolv
   </View>;
   return <View style={styles.container}><TownItemList rows={rows} selectionMode="none" fixedAction={fixedAction}
     header={<View style={styles.section}>
-      <Text style={styles.title}>콜로세움 전투</Text>
       <Text style={styles.hint}>출전할 5명을 저장한 뒤 랭킹에 도전하세요. 상대는 HOF에서 결정합니다.</Text>
       <Text style={styles.hint}>저장 시점의 캐릭터 정보로 전투합니다. 캐릭터 정보를 변경했다면 팀을 다시 저장하세요.</Text>
       {data.challengeNotice ? <Text style={styles.hint}>{data.challengeNotice}</Text> : null}
       {!data.challengeAvailable && !data.challengeNotice ? <Text style={styles.hint}>현재 도전할 수 없습니다. 새로고침하여 다시 확인하세요.</Text> : null}
-      <ActionButton label="새로고침" disabled={busy} onPress={refresh} />
       {battle ? <View accessibilityLabel="콜로세움 전투 결과" accessibilityLiveRegion="polite" style={styles.resultBox}>
         <Text style={styles.resultTitle}>{battle.summary}</Text>
         <Text style={styles.hint}>{battle.turns == null ? '턴 확인 불가' : `${battle.turns}턴`}</Text>
@@ -129,7 +128,7 @@ function ColosseumBattlePanel({ api, characters = [], partyPresetCatalog, resolv
         {teamDirty ? <Text style={styles.hint}>변경한 팀을 저장한 뒤 도전할 수 있습니다.</Text> : null}
         <ColosseumTeamSlots busy={busy} fighters={data.fighters} openSlot={openTeamSlot} selectedTeam={selectedTeam} onOpenSlot={setOpenTeamSlot} onTeamChange={setSelectedTeam} />
       </View>
-      {data.result ? <TownActionResult result={data.result} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
+      {data.result ? <TownActionResult result={data.result} onRefresh={refresh} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
     </View>}
     emptyMessage="현재 랭킹 정보를 표시할 수 없습니다." />
   </View>;
@@ -165,6 +164,7 @@ function ColosseumTeamSlots({ busy, fighters, openSlot, selectedTeam, onOpenSlot
   return <View style={styles.teamSlots}>{Array.from({ length: 5 }, (_, slot) => {
     const fighter = fighters.find((candidate) => candidate.id === selectedTeam[slot]);
     return <Pressable key={slot} accessibilityRole="button" accessibilityLabel={`${slot + 1}번 팀원 선택`} accessibilityState={{ disabled: busy, expanded: openSlot === slot }} disabled={busy} onPress={() => { setQuery(''); onOpenSlot(slot); }} style={({ pressed }) => [styles.teamSlot, pressed && styles.pressed]}>
+      {fighter?.imageUrl ? <Image accessible={false} source={{ uri: fighter.imageUrl }} style={styles.fighterImage} /> : null}
       <View style={styles.teamSlotText}><Text style={styles.teamSlotName} numberOfLines={1}>{fighter?.label ?? '캐릭터 선택'}</Text><Text style={styles.teamSlotDetail} numberOfLines={1}>{fighter?.detail ?? '비어 있음'}</Text></View><Text style={styles.dropdownMark}>⌄</Text>
     </Pressable>;
   })}
@@ -193,6 +193,7 @@ function ColosseumTeamSlots({ busy, fighters, openSlot, selectedTeam, onOpenSlot
               onPress={() => select(item.id)}
               style={[styles.pickerOption, item.id === selectedFighter?.id && styles.pickerOptionSelected]}
             >
+              {item.imageUrl ? <Image accessible={false} source={{ uri: item.imageUrl }} style={styles.fighterImage} /> : null}
               <View style={styles.teamSlotText}>
                 <Text style={styles.teamSlotName}>{item.label}</Text>
                 {item.detail ? <Text style={styles.teamSlotDetail}>{item.detail}</Text> : null}
@@ -212,16 +213,26 @@ function ColosseumShopPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   const path = categoryId ? `/api/town/pvp/colosseum-shop?categoryCandidateId=${encodeURIComponent(categoryId)}` as const : '/api/town/pvp/colosseum-shop' as const;
   const load = useCallback(() => api.load<ColosseumShopResponse>(path), [api, path]);
   const submitAction = useCallback(async ({ request }: ShopMutation) => { const next = await api.submit<ColosseumTradeRequest, ColosseumShopResponse>('/api/town/pvp/colosseum-shop/trade', request); if (activeApi.current === api) staged.current = next; return next.result ?? info('교환 정보를 갱신했습니다.'); }, [api]);
-  const town = useTownFeature<ColosseumShopResponse, ShopMutation>({ load, submitAction, resolveCaptcha, featureKey: `colosseum-shop-${apiKey}-${categoryId ?? 'default'}`, describeError: toUserFacingErrorMessage }); const data = response ?? town.data;
+  const town = useTownFeature<ColosseumShopResponse, ShopMutation>({ load, submitAction, resolveCaptcha, featureKey: `colosseum-shop-${apiKey}-${categoryId ?? 'default'}`, onReloaded: () => setResponse(null), describeError: toUserFacingErrorMessage }); const data = response ?? town.data;
   useEffect(() => { staged.current = null; setSelected([]); setResponse(null); }, [api, categoryId]);
   if (!data) return <LoadState label="콜로세움 교환소" loading={town.status === 'loading'} error={town.error} reload={town.reload} />;
-  const busy = town.status === 'loading' || town.status === 'submitting'; const item = data.items.find((row) => row.id === selected[0]); const quantity = Number(quantityText); const valid = /^\d+$/.test(quantityText) && Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 2_147_483_647;
-  const rows = data.items.map((row): TownRowResponse => ({ id: row.id, label: row.label, detail: row.detail, imageUrl: null, price: row.cost, quantity: row.owned, selectable: row.selectable }));
+  const busy = town.status === 'loading' || town.status === 'submitting' || town.status === 'awaiting-captcha';
+  const item = data.items.find((row) => row.id === selected[0] && row.selectable);
+  const quantity = Number(quantityText);
+  const min = item?.minQuantity ?? 1;
+  const max = Math.min(item?.maxQuantity ?? 999, 2_147_483_647);
+  const valid = /^\d+$/.test(quantityText) && Number.isSafeInteger(quantity) && quantity >= min && quantity <= max;
+  const rows = data.items.map((row): TownRowResponse => ({ id: row.id, label: row.label, detail: row.detail, imageUrl: row.imageUrl ?? null, price: row.cost, quantity: row.owned, selectable: row.selectable }));
   return <View style={styles.container}><TownItemList rows={rows} selectionMode="single" selectedIds={selected} onSelectionChange={setSelected}
     selectionDisabled={busy} showSelectionAvailability
-    fixedAction={<ActionButton label="교환" disabled={!town.canSubmit || busy || !item || !valid} onPress={() => { if (!item || !valid) return; const request = { candidateId: item.id, categoryCandidateId: data.currentCategoryId, quantity }; const submissionApi = api; staged.current = null; setResponse({ ...data, result: null }); void town.submit({ request }).then(() => { if (activeApi.current !== submissionApi) return; if (staged.current) setResponse(staged.current); staged.current = null; }).catch(() => undefined); }} />}
-    header={<View style={styles.section}><Text style={styles.title}>콜로세움 교환소</Text><View accessibilityRole="radiogroup" style={styles.chips}>{data.categories.map((category) => <Pressable key={category.id} accessibilityRole="radio" accessibilityState={{ checked: category.current, disabled: busy }} accessibilityLabel={`${category.label} 분류`} disabled={busy} onPress={() => !category.current && setCategoryId(category.id)} style={[styles.chip, category.current && styles.chipSelected]}><Text style={styles.chipText}>{category.label}</Text></Pressable>)}</View>{data.currencies.map((currency) => <Text key={currency.label} style={styles.hint}>{currency.label}: {currency.quantity?.toLocaleString() ?? '수량 확인 불가'}</Text>)}</View>}
-    footer={<View style={styles.section}><TextInput accessibilityLabel="교환 수량" keyboardType="number-pad" editable={!busy} value={quantityText} onChangeText={setQuantityText} style={styles.input} />{!valid ? <Text accessibilityRole="alert" style={styles.error}>1~2,147,483,647 사이의 정수를 입력하세요.</Text> : null}{data.result ? <TownActionResult result={data.result} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>} emptyMessage="현재 표시할 교환 품목이 없습니다." />
+    fixedAction={item ? <View style={styles.section}>
+      <TextInput accessibilityLabel="교환 수량" keyboardType="number-pad" editable={!busy} value={quantityText} onChangeText={setQuantityText} style={styles.input} />
+      <Text accessibilityRole={valid ? undefined : 'alert'} style={valid ? styles.hint : styles.error}>{min.toLocaleString()}~{max.toLocaleString()}개</Text>
+      <ActionButton label="교환" disabled={!town.canSubmit || busy || !item || !valid} onPress={() => { if (!item || !valid) return; const request = { candidateId: item.id, categoryCandidateId: data.currentCategoryId, quantity }; const submissionApi = api; staged.current = null; setResponse({ ...data, result: null }); void town.submit({ request }).then(() => { if (activeApi.current !== submissionApi) return; if (staged.current) setResponse(staged.current); staged.current = null; }).catch(() => undefined); }} /></View> : null}
+    header={<View style={styles.section}><View accessibilityRole="radiogroup" style={styles.chips}>{data.categories.map((category) => <Pressable key={category.id} accessibilityRole="radio" accessibilityState={{ checked: category.current, disabled: busy }} accessibilityLabel={`${category.label} 분류`} disabled={busy} onPress={() => !category.current && setCategoryId(category.id)} style={[styles.chip, category.current && styles.chipSelected]}><Text style={styles.chipText}>{category.label}</Text></Pressable>)}</View>{data.currencies.map((currency) => <Text key={currency.label} style={styles.hint}>{currency.label}: {currency.quantity?.toLocaleString() ?? '수량 확인 불가'}</Text>)}</View>}
+    emptyMessage="현재 표시할 교환 품목이 없습니다." />
+    {town.result ? <TownActionResult result={town.result} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}
+    {town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}
   </View>;
 }
 
@@ -247,7 +258,6 @@ const styles = StyleSheet.create({
   container: { flex: 1, gap: theme.spacing.md },
   section: { gap: theme.spacing.sm, paddingVertical: theme.spacing.sm },
   fixedActions: { gap: theme.spacing.sm },
-  title: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   stepLabel: { color: theme.colors.primary, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.semibold },
   hint: { fontSize: theme.fontSize.body, color: theme.colors.textMuted, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.regular },
   error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
@@ -265,6 +275,7 @@ const styles = StyleSheet.create({
   teamTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   teamSlots: { gap: theme.spacing.xs },
   teamSlot: { alignItems: 'center', backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, flexDirection: 'row', minHeight: theme.control.touch, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.xs },
+  fighterImage: { width: 32, height: 32, borderRadius: theme.radius.sm },
   teamSlotText: { flex: 1, gap: theme.spacing.hairline, minWidth: 0 },
   teamSlotName: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
   teamSlotDetail: { color: theme.colors.textMuted, fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, fontWeight: theme.fontWeight.regular },

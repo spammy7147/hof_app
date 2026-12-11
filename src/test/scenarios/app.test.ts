@@ -1276,6 +1276,128 @@ it('맵 묶음 미저장 중 맵 이동 보호, 낚시 맵 제거·재시도·�
   assert.ok(await ui.screen.findByRole('button', { name: /고대 드래곤 레이드 선택/ }));
 });
 
+it('상점에서 수량과 잔액을 확인하고 판매로 전환한 뒤 확인한 거래만 제출한다', async (t) => {
+  const item = { id: 'ore', label: '철광석', selectable: true, detail: null, imageUrl: null, price: 200, quantity: 1, type: 'Material' };
+  let shopReads = 0;
+  let sellReads = 0;
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path }) => {
+      if (path === '/api/town/shops/general' && method === 'GET') {
+        shopReads += 1;
+        return Response.json({ shopId: 'general', items: [item], stale: false, lastVerifiedAt: null, result: null });
+      }
+      if (path === '/api/town/sell' && method === 'GET') {
+        sellReads += 1;
+        return Response.json({ items: sellReads === 1 ? [item] : [], result: null });
+      }
+      if (path === '/api/town/sell' && method === 'POST') {
+        return Response.json({ items: [], result: { status: 'SUCCESS', messages: ['철광석 판매 완료'], items: [], refreshRequired: true } });
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+  await user.press(await ui.screen.findByRole('checkbox', { name: '철광석 선택' }));
+  assert.ok(ui.screen.getByText(/마지막 확인 .*한국 시각/));
+  await user.press(ui.screen.getByRole('button', { name: '+10' }));
+  assert.ok(ui.screen.getByText(/Funds가 .* 부족합니다/));
+  assert.equal(ui.screen.getByRole('button', { name: '장바구니 구매' }).props.accessibilityState.disabled, true);
+  await user.press(ui.screen.getByRole('button', { name: '최대' }));
+  assert.ok(ui.screen.getByText(/예상 잔액 0$/));
+  await user.press(ui.screen.getByRole('button', { name: '새로고침' }));
+  await ui.waitFor(() => assert.equal(shopReads, 2));
+
+  await user.press(ui.screen.getByRole('tab', { name: '판매' }));
+  await user.press(await ui.screen.findByRole('checkbox', { name: '철광석 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '선택 품목 판매' }));
+  await user.press(ui.screen.getByRole('button', { name: '취소' }));
+  assert.equal(writes.filter((write) => write.path === '/api/town/sell').length, 0);
+  await user.press(ui.screen.getByRole('button', { name: '선택 품목 판매' }));
+  await user.press(ui.screen.getByRole('button', { name: '판매' }));
+  assert.ok(await ui.screen.findByText('철광석 판매 완료'));
+  assert.equal(ui.screen.queryByRole('checkbox', { name: '철광석 선택' }), null);
+  await user.press(ui.screen.getByRole('button', { name: '마을 정보 새로고침' }));
+  await ui.waitFor(() => assert.equal(sellReads, 2));
+  assert.deepEqual(writes.filter((write) => write.path === '/api/town/sell'), [
+    { method: 'POST', path: '/api/town/sell', body: { items: [{ candidateId: 'ore', quantity: 1 }] } },
+  ]);
+});
+
+it('일일 낚시를 완료하면 시작 대신 초기화 안내를 표시하고 낚시 교환 수량 상한을 적용한다', async (t) => {
+  const { writes } = serveScenarioBackend(t, {
+    reads: {
+      '/api/town/fishing': {
+        notice: null, remainingCasts: 0, waterStatus: null, baitCount: null, shiningBaitCount: null,
+        escapeSeconds: null, combo: null, locationName: '시나리오 부두', primaryAction: 'START',
+        availableActions: ['START'], lastOutcome: null, blockedByBattle: false, battleTarget: null, catches: [], result: null,
+      },
+      '/api/town/fishing-exchange': {
+        categories: [{ id: 'fish', label: '어류', current: true }], currentCategoryId: 'fish', result: null,
+        items: [{ id: 'salmon', label: '연어', selectable: true, detail: null, imageUrl: null, price: null, quantity: null, materials: [] }],
+      },
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '낚시터 열기' }));
+  assert.ok(await ui.screen.findByText(/오늘 낚시를 완료했습니다/));
+  assert.ok(ui.screen.getByText('시나리오 부두'));
+  assert.equal(ui.screen.queryByRole('button', { name: '낚시를 시작한다' }), null);
+  await user.press(ui.screen.getByRole('tab', { name: '낚시 교환소' }));
+  await user.press(await ui.screen.findByRole('radio', { name: '연어 선택' }));
+  const input = ui.screen.getByLabelText('교환 수량');
+  await ui.act(() => ui.fireEvent.changeText(input, '2147483648'));
+  assert.equal(ui.screen.getByRole('button', { name: '선택한 낚시 품목 교환' }).props.disabled, true);
+  await ui.act(() => ui.fireEvent.changeText(input, '2147483647'));
+  assert.equal(ui.screen.getByRole('button', { name: '선택한 낚시 품목 교환' }).props.disabled, false);
+  assert.equal(writes.filter((write) => write.path.startsWith('/api/town/')).length, 0);
+});
+
+it('옥션 검색은 목록을 다시 읽지 않고 낙찰 시세는 완성된 검색어를 조회한다', async (t) => {
+  const auctionQueries: Array<string | null> = [];
+  const marketQueries: Array<string | null> = [];
+  serveScenarioBackend(t, {
+    respond: ({ method, path, url }) => {
+      if (method !== 'GET') return;
+      if (path === '/api/town/auction') {
+        auctionQueries.push(url.searchParams.get('query'));
+        return Response.json({
+          listings: [
+            { rowKey: 'ore', actionId: 'bid', listingId: '1', name: '철광석', type: 'Material', quantity: 2, totalPrice: 100, unitPrice: 50 },
+            { rowKey: 'wood', actionId: 'bid', listingId: '2', name: '참나무', type: 'Material', quantity: 1, totalPrice: 100, unitPrice: 100 },
+          ],
+          actions: ['BID'], capabilities: {}, result: null,
+        });
+      }
+      if (path === '/api/town/auction-market') {
+        marketQueries.push(url.searchParams.get('query'));
+        return Response.json({ items: [], generatedAt: '2026-12-12T00:00:00Z' });
+      }
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '옥션 열기' }));
+  await user.type(await ui.screen.findByLabelText('옥션 검색어'), '철광석');
+  await ui.waitFor(() => assert.ok(!ui.screen.queryByRole('radio', { name: /참나무 입찰/ })));
+  assert.ok(ui.screen.getByRole('radio', { name: /철광석 입찰/ }));
+  assert.deepEqual(auctionQueries, [null]);
+
+  await user.press(ui.screen.getByRole('tab', { name: '낙찰 시세' }));
+  assert.ok(await ui.screen.findByText('낙찰 시세가 0건입니다.'));
+  await user.type(ui.screen.getByLabelText('낙찰 시세 검색어'), '철광석');
+  await ui.waitFor(() => assert.deepEqual(marketQueries, [null, '철광석']));
+});
+
 function serveRequiredUpdate(t: TestContext, options: ScenarioBackendOptions = {}) {
   const previousEnv = process.env.NODE_ENV;
   t.after(() => {

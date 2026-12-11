@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   BackHandler,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -21,6 +22,7 @@ import {
   groupTownMenusByCategory,
   recordRecentTownMenuId,
   resolveRecentTownMenus,
+  resolveFrequentTownMenus,
   searchTownMenus,
   type TownCategoryFilterId,
   type TownMenuId,
@@ -54,6 +56,7 @@ export type TownTabScreenProps = {
   onCaptureListScroll?: () => void;
   onRestoreListScroll?: () => void;
   townApi?: TownApi;
+  funds?: number | null;
   resolveCaptcha?: () => Promise<void>;
   onOpenFishingBattle?: (target: FishingBattleTarget) => void;
   characters?: HofCharacter[];
@@ -97,10 +100,11 @@ function assertNever(value: never): never {
 }
 
 /** 승인된 모든 마을 기능을 한 화면에서 검색하고 상세로 여는 단일 shell이다. */
-export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
+export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townApi: sessionTownApi, funds, resolveCaptcha, onOpenFishingBattle, characters, partyPresetCatalog, battle, controlledMenuId, controlledDetailOpen, onDetailStateChange, renderContent }: TownTabScreenProps) {
   const [categoryId, setCategoryId] = useState<TownCategoryFilterId>(DEFAULT_TOWN_CATEGORY_ID);
   const { query, filter, changeQuery } = useDebouncedSearch();
   const [recentMenuIds, setRecentMenuIds] = useState<TownMenuId[]>([]);
+  const [visits, setVisits] = useState<Partial<Record<TownMenuId, number>>>({});
   const [listWidth, setListWidth] = useState(0);
   const [internalMenuId, setInternalMenuId] = useState<TownMenuId | null>(null);
   const [internalDetailOpen, setInternalDetailOpen] = useState(false);
@@ -108,12 +112,15 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   const detailOpen = controlledDetailOpen === undefined ? internalDetailOpen : controlledDetailOpen;
   const menuTriggerRefs = useRef(new Map<TownMenuId, NativeView>());
   const recentTriggerRefs = useRef(new Map<TownMenuId, NativeView>());
+  const listOriginRef = useRef<TownMenuId | null>(null);
   const lastOpenedSourceRef = useRef<'grid' | 'recent'>('grid');
   const pendingFocusRestore = useRef<TownMenuId | null>(null);
 
   const visibleMenus = useMemo(() => searchTownMenus(filter, categoryId), [categoryId, filter]);
   const groupedMenus = useMemo(() => groupTownMenusByCategory(visibleMenus), [visibleMenus]);
   const recentMenus = useMemo(() => resolveRecentTownMenus(recentMenuIds), [recentMenuIds]);
+  const frequentMenus = resolveFrequentTownMenus(visits, recentMenuIds);
+  const quickMenus = [...recentMenus, ...frequentMenus];
   const isAllUnfiltered = categoryId === 'all' && filter.trim().length === 0;
   const selectedCategoryLabel = useMemo(
     () => TOWN_CATEGORIES.find((category) => category.id === categoryId)?.label ?? null,
@@ -145,7 +152,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   );
 
   const closeDetail = useCallback(() => {
-    pendingFocusRestore.current = menuId;
+    pendingFocusRestore.current = listOriginRef.current ?? menuId;
     if (onDetailStateChange) {
       onDetailStateChange(menuId, false);
     } else {
@@ -156,6 +163,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   const changeDetail = useCallback((nextMenuId: TownMenuId | null, open: boolean) => {
     if (open && nextMenuId != null) {
       setRecentMenuIds((prev) => recordRecentTownMenuId(prev, nextMenuId));
+      setVisits((prev) => ({ ...prev, [nextMenuId]: (prev[nextMenuId] ?? 0) + 1 }));
     }
     if (onDetailStateChange) onDetailStateChange(nextMenuId, open);
     else { setInternalMenuId(nextMenuId); setInternalDetailOpen(open); }
@@ -163,6 +171,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
 
   const handleOpenMenu = useCallback((nextMenuId: TownMenuId, source: 'grid' | 'recent') => {
     lastOpenedSourceRef.current = source;
+    listOriginRef.current = nextMenuId;
     onCaptureListScroll?.();
     changeDetail(nextMenuId, true);
   }, [changeDetail, onCaptureListScroll]);
@@ -214,11 +223,10 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         characters={characters}
         partyPresetCatalog={partyPresetCatalog}
         battle={battle}
-        onNavigateMode={(nextMode) => changeDetail(nextMode === 'fishing' ? 'fishing' : 'fishingExchange', true)}
         resolveCaptcha={resolveCaptcha}
       />
     ) : route.panel === 'shop' ? (
-      <ShopPanel api={townApi} mode={route.mode} resolveCaptcha={resolveCaptcha} />
+      <ShopPanel api={townApi} funds={funds} mode={route.mode} resolveCaptcha={resolveCaptcha} />
     ) : route.panel === 'auction' ? (
       <AuctionPanel api={townApi} mode={route.mode} resolveCaptcha={resolveCaptcha} />
     ) : route.panel === 'card' ? (
@@ -252,6 +260,13 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
     const panelKey = `${selectedMenu.id}:${townApiIdentity}`;
     const previewPath = route.panel === 'pantheon' ? '/api/town/pantheon?view=catalog' : route.apiPath;
     const isPurchaseShop = route.panel === 'shop' && ['general', 'sundries', 'dark'].includes(route.mode);
+    const refreshRecovery = async () => {
+      if (!townApi) return;
+      const path = townApi.getRecoveryObservePath(selectedMenu.id)
+        ?? resolveRecoveryObservePath(route.apiPath, undefined, townApi.getLastFacilityPath(selectedMenu.id));
+      const observe = () => path === '/api/quests' ? townApi.loadQuests() : townApi.load(path);
+      await townApi.confirmFacilityState(selectedMenu.id, () => executeWithCaptchaRetry(observe, resolveCaptcha));
+    };
     const content = recovery && townApi != null ? (
       <View style={styles.recovery}>
         <Text accessibilityRole="alert" style={styles.recoveryTitle}>결과 미확인. 최신 상태를 확인한 뒤 새로 선택해 주세요.</Text>
@@ -261,19 +276,20 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
           variant="secondary"
           size="compact"
           loading={recovery === 'checking'}
-          onPress={() => {
-            const observePath = townApi.getRecoveryObservePath(selectedMenu.id)
-              ?? resolveRecoveryObservePath(route.apiPath, undefined, townApi.getLastFacilityPath(selectedMenu.id));
-            const observe = () => observePath === '/api/quests' ? townApi.loadQuests() : townApi.load(observePath);
-            void townApi.confirmFacilityState(selectedMenu.id, () => executeWithCaptchaRetry(observe, resolveCaptcha));
-          }}
+          onPress={() => void refreshRecovery()}
         />
       </View>
     ) : townApi != null && !isPurchaseShop
       ? <TownReadPreview api={townApi} path={previewPath} virtualized={route.virtualized}>{panel}</TownReadPreview>
       : panel;
     return (
-      <TownDetailShell key={panelKey} menu={selectedMenu} onBack={closeDetail}>
+      <TownDetailShell
+        key={panelKey}
+        menu={selectedMenu}
+        onBack={closeDetail}
+        onSwitch={(id) => changeDetail(id, true)}
+        recoveryRefresh={recovery ? { reload: refreshRecovery, locked: false, loading: recovery === 'checking' } : undefined}
+      >
         {renderContent?.(content, route.virtualized) ?? content}
       </TownDetailShell>
     );
@@ -301,18 +317,18 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         selectedCategoryId={categoryId}
       />
 
-      {isAllUnfiltered && recentMenus.length > 0 ? (
+      {isAllUnfiltered && quickMenus.length > 0 ? (
         <View style={styles.recentSection}>
           <View style={styles.resultHeader}>
-            <Text accessibilityRole="header" style={styles.resultTitle}>최근 방문</Text>
-            <Text style={styles.resultCount}>{recentMenus.length}개</Text>
+            <Text accessibilityRole="header" style={styles.resultTitle}>{frequentMenus.length ? '최근 방문 · 자주 쓰는 시설' : '최근 방문'}</Text>
+            <Text style={styles.resultCount}>{quickMenus.length}개</Text>
           </View>
-          <View style={styles.recentStrip}>
-            {recentMenus.map((item) => {
+          <ScrollView horizontal accessibilityLabel="최근 방문과 자주 쓰는 시설" contentContainerStyle={styles.recentStrip}>
+            {quickMenus.map((item) => {
               const selected = item.id === menuId;
               return (
                 <Pressable
-                  accessibilityLabel={`최근 방문 ${item.label} 열기`}
+                  accessibilityLabel={(recentMenuIds.includes(item.id) ? '최근 방문 ' : '자주 쓰는 시설 ') + item.label + ' 열기'}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   key={item.id}
@@ -339,7 +355,7 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
       ) : null}
 
@@ -451,8 +467,6 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   recentStrip: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: theme.control.touchGap,
   },
   recentChip: {

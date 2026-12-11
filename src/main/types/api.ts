@@ -574,7 +574,7 @@ export type ColosseumShopResponse = {
   categories: Array<{ id: string; label: string; current: boolean }>; currentCategoryId: string | null;
   items: Array<{
     id: string; label: string; selectable: boolean; detail: string | null; cost: number | null; owned: number | null;
-    minQuantity?: number; maxQuantity?: number | null;
+    imageUrl?: string | null; minQuantity?: number; maxQuantity?: number | null;
   }>;
   currencies: Array<{ label: string; quantity: number | null }>; result: TownActionResultResponse | null;
 };
