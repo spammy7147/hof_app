@@ -11,7 +11,7 @@ import type {
 } from '../../../types/api';
 
 type TownBackendTransport = Pick<BackendApiClient, 'fetchTownResource' | 'submitTownAction'> &
-  Partial<Pick<BackendApiClient, 'fetchQuests' | 'acceptQuest' | 'claimQuest'>>;
+  Partial<Pick<BackendApiClient, 'queryTownResource' | 'fetchQuests' | 'acceptQuest' | 'claimQuest'>>;
 
 export type TownApi = ReturnType<typeof createTownApi>;
 
@@ -41,8 +41,14 @@ export function createTownApi(backend: TownBackendTransport) {
   let active = true;
   const mutationListeners = new Set<() => void>();
   const unconfirmedActions = new Map<TownMenuId, 'unconfirmed' | 'checking' | 'error'>();
+  const facilityPaths = new Map<TownMenuId, TownApiPath | '/api/quests'>();
+  const unconfirmedObservePaths = new Map<TownMenuId, TownApiPath | '/api/quests'>();
   const recoveryListeners = new Set<() => void>();
-  const notifyRecovery = () => { for (const listener of recoveryListeners) listener(); };
+  const notifyRecovery = () => {
+    for (const listener of recoveryListeners) {
+      try { listener(); } catch { /* 복구 구독자의 실패가 다른 구독자나 시설 복구 상태를 깨뜨리지 않는다. */ }
+    }
+  };
   const invalidate = () => {
     for (const [path, flight] of flights) {
       flight.controller.abort();
@@ -137,16 +143,28 @@ export function createTownApi(backend: TownBackendTransport) {
     rememberShop,
     activate() { active = true; },
     subscribeMutations(listener: () => void) { mutationListeners.add(listener); return () => { mutationListeners.delete(listener); }; },
-    dispose() { active = false; invalidate(); shops.clear(); previews.clear(); readStates.clear(); retryAt.clear(); mutationListeners.clear(); readListeners.clear(); unconfirmedActions.clear(); recoveryListeners.clear(); },
+    dispose() { active = false; invalidate(); shops.clear(); previews.clear(); readStates.clear(); retryAt.clear(); mutationListeners.clear(); readListeners.clear(); unconfirmedActions.clear(); facilityPaths.clear(); unconfirmedObservePaths.clear(); recoveryListeners.clear(); },
+    rememberFacilityPath(facility: TownMenuId, path: TownApiPath | '/api/quests') {
+      if (!active) return;
+      if (path === '/api/town/pantheon?view=catalog' && facilityPaths.get(facility)?.startsWith('/api/town/pantheon/')) return;
+      facilityPaths.set(facility, path);
+    },
+    getLastFacilityPath(facility: TownMenuId): TownApiPath | '/api/quests' | null {
+      return facilityPaths.get(facility) ?? null;
+    },
+    getRecoveryObservePath(facility: TownMenuId): TownApiPath | '/api/quests' | null {
+      return unconfirmedObservePaths.get(facility) ?? null;
+    },
     getUnconfirmedAction(facility: TownMenuId) { return unconfirmedActions.get(facility) ?? null; },
     subscribeRecovery(listener: () => void) { recoveryListeners.add(listener); return () => { recoveryListeners.delete(listener); }; },
-    async runFacilityAction<T>(facility: TownMenuId, operation: () => Promise<T>): Promise<T> {
+    async runFacilityAction<T>(facility: TownMenuId, operation: () => Promise<T>, observePath?: TownApiPath | '/api/quests'): Promise<T> {
       if (unconfirmedActions.has(facility)) throw new Error('최신 시설 상태를 확인한 뒤 실행해 주세요.');
       try {
         return await operation();
       } catch (error) {
         if (active && error instanceof ManualResultUnconfirmedError) {
           unconfirmedActions.set(facility, 'unconfirmed');
+          if (observePath) unconfirmedObservePaths.set(facility, observePath);
           notifyRecovery();
         }
         throw error;
@@ -161,12 +179,18 @@ export function createTownApi(backend: TownBackendTransport) {
         const current = await observe();
         if (current == null) throw new Error('최신 시설 응답을 확인할 수 없습니다.');
         unconfirmedActions.delete(facility);
+        unconfirmedObservePaths.delete(facility);
       } catch {
         if (active) unconfirmedActions.set(facility, 'error');
       }
       notifyRecovery();
     },
     load<TResponse>(path: TownApiPath): Promise<TResponse> { return read<TResponse>(path); },
+    loadPost<TRequest, TResponse>(path: TownApiPath, request: TRequest): Promise<TResponse> {
+      if (!active) return Promise.reject(new Error('로그인 계정이 변경되었습니다.'));
+      if (!backend.queryTownResource) return Promise.reject(new Error('마을 조회 POST API가 연결되지 않았습니다.'));
+      return backend.queryTownResource<TRequest, TResponse>(path, request);
+    },
     submit<TRequest, TResponse>(path: TownApiPath, request: TRequest): Promise<TResponse> {
       return mutate(async () => {
         const response = await backend.submitTownAction<TRequest, TResponse>(path, request);

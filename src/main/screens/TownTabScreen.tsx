@@ -39,7 +39,7 @@ import type { TownApi } from '../features/town/api/townApi';
 import { executeWithCaptchaRetry } from '../features/town/hooks/useTownFeature';
 import { TOWN_PANEL_REGISTRY } from '../features/town/townPanelRegistry';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
-import type { FishingBattleTarget, HofCharacter } from '../types/api';
+import type { FishingBattleTarget, HofCharacter, TownApiPath } from '../types/api';
 import type { ManualBattleResource } from '../features/battle/useBattleResource';
 import { theme } from '../styles/theme';
 
@@ -71,6 +71,20 @@ function getTownApiIdentity(api: TownApi | undefined): string {
   return String(identity);
 }
 
+function resolveRecoveryObservePath(
+  defaultPath: TownApiPath | '/api/quests',
+  actionPath?: TownApiPath,
+  lastLoadedPath?: TownApiPath | '/api/quests' | null,
+): TownApiPath | '/api/quests' {
+  const pantheonMatch = actionPath?.match(/^(\/api\/town\/pantheon\/[^/?#]+)\/actions$/);
+  if (pantheonMatch) return pantheonMatch[1] as TownApiPath;
+  if (lastLoadedPath && lastLoadedPath !== '/api/town/pantheon?view=catalog') {
+    if (lastLoadedPath.startsWith('/api/town/pantheon/')) return lastLoadedPath;
+    if (lastLoadedPath.includes('categoryCandidateId=')) return lastLoadedPath;
+  }
+  return defaultPath;
+}
+
 function assertNever(value: never): never {
   throw new Error(`지원하지 않는 마을 panel입니다: ${JSON.stringify(value)}`);
 }
@@ -91,11 +105,20 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
   const townApiIdentity = getTownApiIdentity(sessionTownApi);
   const townApi = useMemo<TownApi | undefined>(() => {
     if (!sessionTownApi || menuId == null) return sessionTownApi;
+    const defaultPath = TOWN_PANEL_REGISTRY[menuId].apiPath;
     return {
       ...sessionTownApi,
-      submit: (path, request) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.submit(path, request)),
-      acceptQuest: (actionNo) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.acceptQuest(actionNo)),
-      claimQuest: (actionNo) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.claimQuest(actionNo)),
+      load: (path) => {
+        sessionTownApi.rememberFacilityPath(menuId, path);
+        return sessionTownApi.load(path);
+      },
+      submit: (path, request) => sessionTownApi.runFacilityAction(
+        menuId,
+        () => sessionTownApi.submit(path, request),
+        resolveRecoveryObservePath(defaultPath, path, sessionTownApi.getLastFacilityPath(menuId)),
+      ),
+      acceptQuest: (actionNo) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.acceptQuest(actionNo), '/api/quests'),
+      claimQuest: (actionNo) => sessionTownApi.runFacilityAction(menuId, () => sessionTownApi.claimQuest(actionNo), '/api/quests'),
     };
   }, [menuId, sessionTownApi]);
   const recovery = useSyncExternalStore(
@@ -193,8 +216,10 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         {recovery === 'error' ? <Text accessibilityRole="alert" style={styles.hint}>최신 시설 상태를 확인하지 못했습니다.</Text> : null}
         <PrimaryButton label="시설 상태 다시 확인" variant="secondary" loading={recovery === 'checking'}
           onPress={() => {
-            const observe = () => previewPath === '/api/quests' ? townApi.loadQuests() : townApi.load(previewPath);
-            void townApi.confirmFacilityState(selectedMenu.id, () => executeWithCaptchaRetry(observe, isPurchaseShop ? undefined : resolveCaptcha));
+            const observePath = townApi.getRecoveryObservePath(selectedMenu.id)
+              ?? resolveRecoveryObservePath(route.apiPath, undefined, townApi.getLastFacilityPath(selectedMenu.id));
+            const observe = () => observePath === '/api/quests' ? townApi.loadQuests() : townApi.load(observePath);
+            void townApi.confirmFacilityState(selectedMenu.id, () => executeWithCaptchaRetry(observe, resolveCaptcha));
           }} />
       </View>
     ) : townApi != null && !isPurchaseShop

@@ -62,7 +62,7 @@ function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'c
       setOptionsLoading(false);
       return;
     }
-    void executeWithCaptchaRetry(() => api.submit<CardPairOptionsRequest, CardPairResponse>(`${path}/options`, { baseCandidateId: candidateId }), resolveCaptcha, { isCancelled: () => !mounted.current || sequence !== optionsSequence.current })
+    void executeWithCaptchaRetry(() => api.loadPost<CardPairOptionsRequest, CardPairResponse>(`${path}/options`, { baseCandidateId: candidateId }), resolveCaptcha, { isCancelled: () => !mounted.current || sequence !== optionsSequence.current })
       .then((next) => {
         if (!mounted.current || sequence !== optionsSequence.current) return;
         if (next.selectedBaseCandidateId !== candidateId) { setOptionsError(`선택한 베이스 카드의 ${materialLabel} 후보를 확인하지 못했습니다. 다시 시도해 주세요.`); return; }

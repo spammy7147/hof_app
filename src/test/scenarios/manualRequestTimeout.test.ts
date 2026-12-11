@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
-import type { BattleMapResponse, BattleResultResponse, FishingResponse, HofCharacter, PartyPresetCatalogResponse, ShopResponse } from '../../main/types/api';
-import { App, api, refreshTokenStorage, ui } from './nativeApp';
+import type {
+  AuctionExhibitResponse,
+  AuctionResponse,
+  BattleMapResponse,
+  BattleResultResponse,
+  CardPairResponse,
+  ColosseumBattleResponse,
+  FishingResponse,
+  HofCharacter,
+  PantheonDetailResponse,
+  PantheonStreetResponse,
+  PartyPresetCatalogResponse,
+  ShopResponse,
+} from '../../main/types/api';
+import { App, TownTabScreen, api, createTownApi, refreshTokenStorage, ui } from './nativeApp';
 
 afterEach(async () => {
   await ui.cleanup();
@@ -458,6 +471,249 @@ it('낚시 행동이 출현시킨 전투는 시설 조회 실패 후에도 같�
   assert.equal(availabilityReads, 1);
   assert.equal(fishingActions, 1);
   assert.equal(battleRequests, 1);
+});
+
+it('낚시 옥션 출품 준비 콜로세움 정상 응답은 UNKNOWN 잠금을 일으키지 않고 결과를 표시한다', async (t) => {
+  const { fishing } = battleFixtures();
+  const idleFishing: FishingResponse = {
+    ...fishing,
+    blockedByBattle: false,
+    battleTarget: null,
+    primaryAction: 'START',
+    availableActions: ['START'],
+    waterStatus: '수면이 잔잔하다.',
+    battleObservationComplete: true,
+  };
+  const startedFishing: FishingResponse = {
+    ...idleFishing,
+    remainingCasts: 1,
+    primaryAction: 'CATCH',
+    availableActions: ['CATCH', 'STATUS', 'FILTER'],
+    lastOutcome: 'STARTED',
+    waterStatus: '물고기 그림자가 움직인다.',
+    result: { status: 'SUCCESS', messages: ['물고기 그림자가 움직인다.'], items: [], refreshRequired: false },
+  };
+  const auction: AuctionResponse = {
+    listings: [],
+    actions: ['EXHIBIT'],
+    capabilities: { bidActionId: null, exhibitEntryActionId: 'open-exhibit', claimItemActionId: null, claimFundsActionId: null },
+    result: null,
+  };
+  const exhibit: AuctionExhibitResponse = {
+    items: [{
+      rowKey: 'item:1', candidateId: 'item-1', actionId: 'put-1', listingId: null, name: '강철 방패',
+      type: 'armor', quantity: 2, totalPrice: 0, unitPrice: 0, action: 'EXHIBIT', kind: 'CURRENT',
+    }],
+    durations: [{ value: '24', label: '24시간' }],
+    entryActionId: 'open-exhibit',
+    actionId: 'put-1',
+    result: null,
+  };
+  const fighters = Array.from({ length: 5 }, (_, i) => ({
+    id: `fighter-${i + 1}`, characterId: String(i + 1), label: `기사${i + 1}`, detail: null, imageUrl: null, selected: true,
+  }));
+  const colosseum: ColosseumBattleResponse = {
+    fighters,
+    selectedTeam: fighters.map((f) => f.id),
+    minTeamSize: 5,
+    maxTeamSize: 5,
+    topRankings: [],
+    nearRankings: [],
+    teamSaveAvailable: true,
+    challengeAvailable: true,
+    challengeNotice: null,
+    battleResult: null,
+    result: null,
+  };
+  const challenged: ColosseumBattleResponse = {
+    ...colosseum,
+    battleResult: {
+      turns: 3, winner: '아군', summary: '아군 팀은 승리했다!', teams: [], reward: 'Order of Gladiator 5개', detailUrl: null,
+    },
+    result: { status: 'SUCCESS', messages: ['아군 팀은 승리했다!'], items: [], refreshRequired: false },
+  };
+  serveBackend(t, (path) => {
+    if (path === '/api/town/fishing') return Response.json(idleFishing);
+    if (path === '/api/town/fishing/actions/START') return Response.json(startedFishing);
+    if (path === '/api/town/auction') return Response.json(auction);
+    if (path === '/api/town/auction/exhibit/open') return Response.json(exhibit);
+    if (path === '/api/town/pvp/colosseum') return Response.json(colosseum);
+    if (path === '/api/town/pvp/colosseum/challenge') return Response.json(challenged);
+  });
+
+  await api.login({ loginId: 'town-ok', password: 'scenario-password' });
+  const townApi = createTownApi(api);
+  t.after(() => townApi.dispose());
+  const user = ui.userEvent.setup();
+  await ui.render(React.createElement(TownTabScreen, { townApi }));
+
+  await user.press(ui.screen.getByRole('button', { name: '낚시터 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: '낚시를 시작한다' }));
+  assert.ok(await ui.screen.findByRole('button', { name: '낚는다' }));
+  assert.equal(ui.screen.queryByText(/결과 미확인/), null);
+
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+  await user.press(ui.screen.getByRole('button', { name: '옥션 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: '출품 준비' }));
+  assert.ok(await ui.screen.findByText('강철 방패'));
+  assert.equal(ui.screen.queryByText(/결과 미확인/), null);
+
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+  await user.press(ui.screen.getByRole('button', { name: '콜로세움 전투 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: 'Challenge' }));
+  assert.ok((await ui.screen.findAllByText('아군 팀은 승리했다!')).length >= 1);
+  assert.ok(ui.screen.getByText('Order of Gladiator 5개'));
+  assert.equal(ui.screen.queryByText(/결과 미확인/), null);
+});
+
+it('일반상점은 조회 구매 복구 경로에서 CAPTCHA_REQUIRED를 받으면 resolveCaptcha를 호출하고 재시도한다', async (t) => {
+  const shop: ShopResponse = {
+    shopId: 'general', stale: false, lastVerifiedAt: null, result: null,
+    items: [{ id: 'potion', label: '회복 포션', selectable: true, price: 50, quantity: 2, type: null, detail: null, imageUrl: null }],
+  };
+  let loadCalls = 0;
+  let purchaseCalls = 0;
+  let captchaCalls = 0;
+  const purchaseCaptchaGate = Promise.withResolvers<void>();
+  t.after(() => purchaseCaptchaGate.resolve());
+  const resolveCaptcha = async () => {
+    captchaCalls += 1;
+    if (captchaCalls === 2) await purchaseCaptchaGate.promise;
+  };
+
+  serveBackend(t, (path) => {
+    if (path === '/api/town/shops/general') {
+      loadCalls += 1;
+      if (loadCalls === 1 || loadCalls === 3) {
+        return Response.json({ code: 'CAPTCHA_REQUIRED', message: '캡차 확인이 필요합니다.' }, { status: 409 });
+      }
+      return Response.json(shop);
+    }
+    if (path === '/api/town/shops/general/purchase') {
+      purchaseCalls += 1;
+      if (purchaseCalls === 1) {
+        return Response.json({ code: 'CAPTCHA_REQUIRED', message: '캡차 확인이 필요합니다.' }, { status: 409 });
+      }
+      if (purchaseCalls === 2) {
+        return Response.json({ ...shop, result: { status: 'SUCCESS', messages: ['회복 포션 구입 완료'], items: [], refreshRequired: false } });
+      }
+      return Response.json({ ...shop, result: { status: 'UNKNOWN', messages: [], items: [], refreshRequired: true } });
+    }
+  });
+
+  await api.login({ loginId: 'shop-captcha', password: 'scenario-password' });
+  const townApi = createTownApi(api);
+  t.after(() => townApi.dispose());
+  const user = ui.userEvent.setup();
+  await ui.render(React.createElement(TownTabScreen, { townApi, resolveCaptcha }));
+
+  await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+  await user.press(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
+  assert.equal(captchaCalls, 1);
+
+  await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
+  assert.ok(await ui.screen.findByText('HOF 인증을 기다리는 중...'));
+  assert.equal(captchaCalls, 2);
+  await ui.act(() => purchaseCaptchaGate.resolve());
+  assert.ok(await ui.screen.findByText('회복 포션 구입 완료'));
+
+  await user.press(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
+  assert.ok(await ui.screen.findByText(/결과 미확인/));
+
+  await user.press(ui.screen.getByRole('button', { name: '시설 상태 다시 확인' }));
+  assert.ok(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
+  assert.equal(captchaCalls, 3);
+});
+
+it('신전 미확인 복구는 카탈로그가 아니라 실제 신전 상세를 재조회하고 notifyRecovery 구독 오류를 격리한다', async (t) => {
+  const street: PantheonStreetResponse = {
+    shrines: [{ id: 'marduk', name: '마르둑 신전', alias: null, color: null, imageUrl: null, actions: [] }],
+  };
+  const detail: PantheonDetailResponse = {
+    complete: true, shrineId: 'marduk', name: '마르둑 신전', alias: null, description: '질서의 신전',
+    imageUrl: null, deity: '마르둑', alignment: 'Law', domains: ['질서'], relation: '우호', currentJob: null,
+    actions: [{ id: 'a'.repeat(32), type: 'DONATE_FIXED', label: '기부한다 (100 Funds)', costFunds: 100, fundsPercent: null, itemName: null, itemQuantity: null }],
+    result: null,
+  };
+  const requestedPaths: string[] = [];
+  serveBackend(t, (path) => {
+    requestedPaths.push(path);
+    if (path === '/api/town/pantheon') return Response.json(street);
+    if (path === '/api/town/pantheon/marduk') return Response.json(detail);
+    if (path === '/api/town/pantheon/marduk/actions') {
+      return Response.json({ ...detail, result: { status: 'UNKNOWN', messages: [], items: [], refreshRequired: true } });
+    }
+  });
+
+  await api.login({ loginId: 'pantheon-recovery', password: 'scenario-password' });
+  const townApi = createTownApi(api);
+  t.after(() => townApi.dispose());
+  let secondListenerCalls = 0;
+  townApi.subscribeRecovery(() => { throw new Error('broken recovery listener'); });
+  townApi.subscribeRecovery(() => { secondListenerCalls += 1; });
+
+  const user = ui.userEvent.setup();
+  await ui.render(React.createElement(TownTabScreen, { townApi }));
+  await user.press(ui.screen.getByRole('button', { name: '신전 거리 열기' }));
+  await user.press(await ui.screen.findByRole('button', { name: '마르둑 신전 상세' }));
+  await user.press(await ui.screen.findByRole('button', { name: /마르둑 신전 정액 기부/ }));
+
+  assert.ok(await ui.screen.findByText(/결과 미확인/));
+  assert.ok(secondListenerCalls >= 1);
+
+  requestedPaths.length = 0;
+  await user.press(ui.screen.getByRole('button', { name: '시설 상태 다시 확인' }));
+  assert.ok(await ui.screen.findByRole('button', { name: '마르둑 신전 상세' }));
+  assert.ok(requestedPaths.includes('/api/town/pantheon/marduk'), `expected detail path in ${JSON.stringify(requestedPaths)}`);
+});
+
+it('카드 강화 옵션 조회는 읽기 전용 POST를 사용해 진행 중인 조회를 취소하거나 시설 잠금을 유발하지 않는다', async (t) => {
+  const initial: CardPairResponse = {
+    optionsRequired: true,
+    selectionSlots: [{ id: 'base', label: '베이스 카드' }, { id: 'material', label: '추가 카드' }],
+    baseCards: [{ id: 'base-1', label: '불꽃 카드', selectable: true, owned: 2, rarity: '★', restrictions: [], detail: null, cost: 100 }],
+    materialCards: [],
+    minQuantity: 1,
+    maxQuantity: 1,
+    selectedBaseCandidateId: null,
+    history: [],
+    result: null,
+  };
+  const unrelatedRead = Promise.withResolvers<Response>();
+  t.after(() => unrelatedRead.resolve(Response.json({ items: [], generatedAt: '2026-12-11T00:00:00Z' })));
+  let unrelatedSignal: AbortSignal | null | undefined;
+  let optionCalls = 0;
+
+  serveBackend(t, (path, init) => {
+    if (path === '/api/town/cards/upgrade') return Response.json(initial);
+    if (path === '/api/town/cards/upgrade/options') {
+      optionCalls += 1;
+      return new Response(null, { status: 503 });
+    }
+    if (path === '/api/town/auction-market') {
+      unrelatedSignal = init?.signal;
+      return unrelatedRead.promise;
+    }
+  });
+
+  await api.login({ loginId: 'card-options', password: 'scenario-password' });
+  const townApi = createTownApi(api);
+  t.after(() => townApi.dispose());
+  const user = ui.userEvent.setup();
+  await ui.render(React.createElement(TownTabScreen, { townApi }));
+
+  await user.press(ui.screen.getByRole('button', { name: '카드 강화 열기' }));
+  const baseRadio = await ui.screen.findByRole('radio', { name: '베이스 카드 불꽃 카드 선택' });
+
+  const inFlightRead = townApi.load('/api/town/auction-market');
+  await user.press(baseRadio);
+  assert.ok(await ui.screen.findByRole('button', { name: '추가 카드 다시 불러오기' }));
+  assert.equal(optionCalls, 1);
+  assert.equal(unrelatedSignal?.aborted, false);
+  assert.equal(ui.screen.queryByText(/결과 미확인/), null);
+  unrelatedRead.resolve(Response.json({ items: [], generatedAt: '2026-12-11T00:00:00Z' }));
+  await inFlightRead;
 });
 
 function battleFixtures() {
