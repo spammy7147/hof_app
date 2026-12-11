@@ -70,24 +70,18 @@ const styles = StyleSheet.create({
   header: {
     marginHorizontal: theme.spacing.sm,
     marginTop: theme.spacing.sm,
-    minHeight: theme.control.touch,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
-    paddingBottom: theme.spacing.sm,
-    position: 'relative',
+    // 뒤로 가기 버튼과 같은 너비를 반대쪽에도 확보해 제목을 가운데에 맞춘다.
+    paddingEnd: theme.control.touch,
   },
   backButton: {
-    position: 'absolute',
-    left: 0,
-    top: 4,
-    width: 44,
+    width: theme.control.touch,
     minHeight: theme.control.touch,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: theme.control.touch,
   },
   backIcon: {
     color: theme.colors.text,
@@ -97,9 +91,8 @@ const styles = StyleSheet.create({
   },
   heading: {
     flex: 1,
-    alignItems: 'center',
+    minWidth: 0,
     gap: theme.spacing.hairline,
-    marginHorizontal: theme.spacing.xxl,
   },
   title: {
     color: theme.colors.text,
