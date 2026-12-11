@@ -20,6 +20,7 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  const submitPending = useRef(false);
   const scrollRef = useRef<ScrollView>(null);
   const passwordInputRef = useRef<TextInput>(null);
 
@@ -27,6 +28,7 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
    * 입력값을 검증한 뒤 부모 App의 로그인 흐름으로 넘긴다.
    */
   async function handleSubmit() {
+    if (isSubmitting || submitPending.current) return;
     const trimmedLoginId = loginId.trim();
     if (!trimmedLoginId || !password) {
       setLocalError('아이디와 비밀번호를 입력하세요.');
@@ -34,9 +36,14 @@ export function LoginScreen({ errorMessage, isSubmitting, onSubmit }: LoginScree
     }
 
     setLocalError(null);
-    await onSubmit(trimmedLoginId, password).catch(() => {
+    submitPending.current = true;
+    try {
+      await onSubmit(trimmedLoginId, password);
+    } catch {
       // The parent owns the visible backend error message.
-    });
+    } finally {
+      submitPending.current = false;
+    }
   }
 
   const visibleError = localError ?? errorMessage;

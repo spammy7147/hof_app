@@ -7,6 +7,7 @@ import {
   formatBattleLogMap,
   formatBattleLogParty,
   formatBattleLogTime,
+  safeBattleLogUrl,
 } from '../../main/domain/battleLogs';
 
 describe('battle log utilities', () => {
@@ -22,8 +23,16 @@ describe('battle log utilities', () => {
   });
 
   it('formats battle log funds', () => {
-    assert.equal(formatBattleLogFunds({ funds: 3660 }), 'Funds 3,660');
+    assert.equal(formatBattleLogFunds({ funds: 3660 }), 'Funds $3,660');
     assert.equal(formatBattleLogFunds({ funds: null }), 'Funds 없음');
+  });
+
+  it('accepts original HOF log URLs and discards malformed or out-of-scope addresses', () => {
+    const liveUrl = 'https://hof.zerosic.com/log/42';
+    assert.equal(safeBattleLogUrl(' ' + liveUrl + ' '), liveUrl);
+    assert.equal(safeBattleLogUrl('https://example.com/log/42'), null);
+    assert.equal(safeBattleLogUrl('https://hof.zerosic.com.example.com/log/42'), null);
+    assert.equal(safeBattleLogUrl('invalid'), null);
   });
 
   it('formats acquired battle log items', () => {

@@ -1,6 +1,5 @@
-import * as Clipboard from 'expo-clipboard';
-import { Calendar, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react-native';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -9,10 +8,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 
 import { AppModal } from '../components/AppModal';
+import { BattleLogCopyButton } from '../components/BattleLogCopyButton';
 import { FormField, ThemedTextInput } from '../components/FormField';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -23,7 +24,9 @@ import {
   formatBattleLogMap,
   formatBattleLogParty,
   formatBattleLogTime,
+  safeBattleLogUrl,
 } from '../domain/battleLogs';
+import { formatFunds } from '../domain/hofStatus';
 import { formatBattleOutcome } from '../domain/battleResults';
 import type { BattleResource } from '../features/battle/useBattleResource';
 import { theme } from '../styles/theme';
@@ -85,6 +88,7 @@ export function DataTabScreen({
 
   const [stats, setStats] = useState<BattleStatsResponse | null>(() => (authenticated ? battle.peekStats?.() ?? null : null));
   const [isStatsLoading, setIsStatsLoading] = useState(false);
+  const statsPending = useRef(false);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [adventureStatsOpen, setAdventureStatsOpen] = useState(false);
   const closeLogs = useCallback(() => onBattleLogsOpenChange(false), [onBattleLogsOpenChange]);
@@ -95,6 +99,8 @@ export function DataTabScreen({
       setStatsError('로그인 계정이 없습니다.');
       return;
     }
+    if (statsPending.current) return;
+    statsPending.current = true;
     setIsStatsLoading(true);
     setStatsError(null);
     try {
@@ -102,6 +108,7 @@ export function DataTabScreen({
     } catch (error) {
       setStatsError(error instanceof Error ? error.message : '통계를 불러오지 못했습니다.');
     } finally {
+      statsPending.current = false;
       setIsStatsLoading(false);
     }
   }, [authenticated, onLoadBattleStats]);
@@ -167,9 +174,8 @@ export function DataTabScreen({
         )}
       />
 
-      {(isStatsLoading || statsError) && stats ? (
-        <Text style={styles.description}>{statsError ? '이전 통계 · 갱신 실패' : '이전 통계 · 최신 확인 중...'}</Text>
-      ) : null}
+      {stats && isStatsLoading ? <Text style={styles.description}>이전 통계 · 최신 확인 중...</Text> : null}
+      {stats && statsError ? <Text style={styles.description}>이전 통계 · 갱신 실패</Text> : null}
       {isStatsLoading && !stats ? <LoadingPanel label="통계 확인 중" /> : null}
       {statsError ? <StatePanel message={statsError} error /> : null}
       {stats ? <FundsStatsPanel stats={stats} /> : null}
@@ -195,8 +201,10 @@ export function DataTabScreen({
 
 /** 데이터 첫 화면에 같은 기간의 Funds와 총 전투 수를 3열 컴팩트 스트립으로 표시한다. */
 function FundsStatsPanel({ stats }: { stats: BattleStatsResponse }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale <= 320;
   return (
-    <View style={styles.fundsGrid}>
+    <View style={[styles.fundsGrid, stacked && styles.fundsStack]}>
       <StatCard label="일일 펀드" value={formatFunds(stats.dailyFunds)} battles={stats.dailyBattles} />
       <StatCard label="주간 펀드" hint="월~일" value={formatFunds(stats.weeklyFunds)} battles={stats.weeklyBattles} />
       <StatCard label="월간 펀드" value={formatFunds(stats.monthlyFunds)} battles={stats.monthlyBattles} />
@@ -208,12 +216,12 @@ function StatCard({ label, value, hint, battles }: { label: string; value: strin
   return (
     <SectionCard style={styles.statCard}>
       <View style={styles.statLabelRow}>
-        <Text numberOfLines={1} style={styles.statLabel}>{label}</Text>
-        {hint ? <Text numberOfLines={1} style={styles.statHint}>{hint}</Text> : null}
+        <Text style={styles.statLabel}>{label}</Text>
+        {hint ? <Text style={styles.statHint}>{hint}</Text> : null}
       </View>
       <Text style={styles.statValue}>{value}</Text>
       {battles !== undefined ? (
-        <Text numberOfLines={1} style={styles.statBattles}>총 {battles.toLocaleString('en-US')}전</Text>
+        <Text style={styles.statBattles}>총 {battles.toLocaleString('en-US')}전</Text>
       ) : null}
     </SectionCard>
   );
@@ -242,6 +250,8 @@ function AdventureMapStatsScreen({
   onLoad: (period?: AdventureMapStatsPeriod, date?: string) => Promise<BattleStatsResponse>;
   peek?: (period?: AdventureMapStatsPeriod, date?: string) => BattleStatsResponse | null;
 }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale <= 320;
   const [period, setPeriod] = useState<AdventureMapStatsPeriod>('DAY');
   const [date, setDate] = useState(koreanToday);
   const [dateEditorOpen, setDateEditorOpen] = useState(false);
@@ -250,12 +260,13 @@ function AdventureMapStatsScreen({
   const [maps, setMaps] = useState<AdventureMapOutcomeStatsResponse[]>(() =>
     authenticated ? peek?.(period, date)?.adventureMapOutcomes ?? [] : [],
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(authenticated);
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
 
   const load = useCallback(async () => {
     if (!authenticated) {
+      setLoading(false);
       setError('로그인 계정이 없습니다.');
       return;
     }
@@ -391,7 +402,7 @@ function AdventureMapStatsScreen({
             style={({ pressed }) => [styles.datePill, pressed && styles.pressedControl]}
           >
             <Calendar color={theme.colors.textMuted} size={14} strokeWidth={1.75} />
-            <Text numberOfLines={1} style={styles.datePillText}>{date}</Text>
+            <Text style={styles.datePillText}>{date}</Text>
             {isToday ? (
               <View style={styles.todayBadge}>
                 <Text style={styles.todayBadgeText}>오늘</Text>
@@ -427,15 +438,18 @@ function AdventureMapStatsScreen({
         {' · 총 횟수는 승리를 포함한 저장된 전투 기준입니다. 패배·무승부가 있는 맵만 표시합니다.'}
       </Text>
       {error ? <StatePanel message={error} error /> : null}
-      {(loading || error) && maps.length > 0 ? (
-        <Text style={styles.description}>{error ? '이전 통계 · 갱신 실패' : '이전 통계 · 최신 확인 중...'}</Text>
+      {maps.length > 0 && loading ? <Text style={styles.description}>이전 통계 · 최신 확인 중...</Text> : null}
+      {maps.length > 0 && error ? <Text style={styles.description}>이전 통계 · 갱신 실패</Text> : null}
+      {maps.length > 0 && !stacked ? (
+        <View style={styles.mapTableHeader}>
+          <Text style={styles.mapNameHeader}>맵</Text>
+          <View style={styles.mapMetrics}>
+            <Text style={[styles.mapMetricHeader, styles.metricColumn]}>총 횟수</Text>
+            <Text style={[styles.mapMetricHeader, styles.metricColumn]}>패배</Text>
+            <Text style={[styles.mapMetricHeader, styles.metricColumn]}>무승부</Text>
+          </View>
+        </View>
       ) : null}
-      <View style={styles.mapTableHeader}>
-        <Text style={styles.mapNameHeader}>맵</Text>
-        <Text style={styles.mapMetricHeader}>총 횟수</Text>
-        <Text style={styles.mapMetricHeader}>패배</Text>
-        <Text style={styles.mapMetricHeader}>무승부</Text>
-      </View>
     </View>
   );
 
@@ -454,11 +468,13 @@ function AdventureMapStatsScreen({
         }
         keyExtractor={(map) => `${map.categoryId ?? 'adventure_map'}:${map.mapCode}`}
         renderItem={({ item }) => (
-          <View style={styles.mapRow}>
-            <Text style={styles.mapName}>{item.mapName.trim() || item.mapCode}</Text>
-            <Text style={[styles.mapCount, styles.mapTotal]}>{item.totalBattles?.toLocaleString('en-US') ?? '—'}회</Text>
-            <Text style={[styles.mapCount, styles.defeatText]}>{item.defeats}회</Text>
-            <Text style={[styles.mapCount, styles.drawText]}>{item.draws}회</Text>
+          <View style={[styles.mapRow, stacked && styles.mapRowStacked]}>
+            <Text style={[styles.mapName, stacked && styles.mapNameStacked]}>{item.mapName.trim() || item.mapCode}</Text>
+            <View style={[styles.mapMetrics, stacked && styles.mapMetricsStacked]}>
+              <MapMetric label="총 횟수" count={item.totalBattles} stacked={stacked} tone="mapTotal" />
+              <MapMetric label="패배" count={item.defeats} stacked={stacked} tone="defeatText" />
+              <MapMetric label="무승부" count={item.draws} stacked={stacked} tone="drawText" />
+            </View>
           </View>
         )}
         style={styles.list}
@@ -543,6 +559,7 @@ function BattleLogScreen({
   const [detailLog, setDetailLog] = useState<BattleLogResponse | null>(null);
   const [detailNotice, setDetailNotice] = useState<string | undefined>();
   const [detailHtml, setDetailHtml] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [loadingLogId, setLoadingLogId] = useState<number | null>(null);
   const detailRequestIdRef = useRef(0);
   const [page, setPage] = useState<BattleLogPageResponse>(() => ({
@@ -586,6 +603,7 @@ function BattleLogScreen({
 
   const loadFirstPage = useCallback(async (selectedFilter: LogFilter) => {
     invalidateDetail();
+    setDetailError(null);
     const current: LogPagination = { filter: selectedFilter, nextCursor: null, pending: true };
     request.current = current;
     setFilter(selectedFilter);
@@ -627,17 +645,14 @@ function BattleLogScreen({
   }, [loadFirstPage]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || detailLog) return;
     const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
-      if (detailLog) closeDetail();
-      else {
-        invalidateDetail();
-        onBack();
-      }
+      invalidateDetail();
+      onBack();
       return true;
     });
     return () => subscription?.remove();
-  }, [active, closeDetail, detailLog, invalidateDetail, onBack]);
+  }, [active, detailLog, invalidateDetail, onBack]);
 
   const loadMore = useCallback(async () => {
     const current = request.current;
@@ -662,7 +677,8 @@ function BattleLogScreen({
     }
   }, [onLoadBattleLogs]);
 
-  const openDetail = async (log: BattleLogResponse) => {
+  const openDetail = useCallback(async (log: BattleLogResponse) => {
+    setDetailError(null);
     const detailRequestId = ++detailRequestIdRef.current;
     const isCurrent = () => detailRequestIdRef.current === detailRequestId;
     if ((!log.hasArchivedHtml && (!log.detailArchiveStatus || log.detailArchiveStatus === 'NONE')) || !onLoadBattleLogHtml) {
@@ -692,11 +708,15 @@ function BattleLogScreen({
       setDetailHtml(html);
       setDetailLog(log);
     } catch (error) {
-      if (isCurrent()) setErrorMessage(error instanceof Error ? error.message : '보관된 HTML을 불러오지 못했습니다.');
+      if (isCurrent()) setDetailError(error instanceof Error ? error.message : '보관된 HTML을 불러오지 못했습니다.');
     } finally {
       if (isCurrent()) setLoadingLogId(null);
     }
-  };
+  }, [onLoadBattleLogHtml]);
+
+  const renderLogItem = useCallback(({ item }: { item: BattleLogResponse }) => (
+    <BattleLogCard log={item} loading={loadingLogId === item.id} onOpenDetail={openDetail} />
+  ), [loadingLogId, openDetail]);
 
   const header = (
     <View style={styles.logScreenHeaderStack}>
@@ -724,13 +744,15 @@ function BattleLogScreen({
         }}
       />
       {errorMessage ? <StatePanel message={errorMessage} error /> : null}
+      {detailError ? <StatePanel message={detailError} error /> : null}
     </View>
   );
 
-  const detailUrl = safeHttpUrl(detailLog?.rawLogUrl ?? null);
+  const detailUrl = safeBattleLogUrl(detailLog?.rawLogUrl);
   if (detailLog) {
     return (
       <BattleLogDetailScreen
+        active={active}
         title={formatBattleLogMap(detailLog)}
         url={detailUrl ?? ''}
         html={detailHtml ?? undefined}
@@ -755,7 +777,7 @@ function BattleLogScreen({
         ItemSeparatorComponent={LogSeparator}
         keyExtractor={(log) => String(log.id)}
         ListEmptyComponent={
-          !isLoading && !errorMessage ? (
+          isLoading ? <LoadingPanel label="전투 로그 확인 중" /> : !errorMessage ? (
             filter === 'ALL' ? <StatePanel message="저장된 전투 기록이 없습니다." /> : (
               <View style={styles.filteredEmpty}>
                 <StatePanel message={`${formatBattleOutcome(filter)} 전투 기록이 없습니다.`} />
@@ -784,15 +806,27 @@ function BattleLogScreen({
         ) : null}
         onEndReached={loadMoreError ? undefined : loadMore}
         onEndReachedThreshold={0.35}
-        renderItem={({ item }) => (
-          <BattleLogCard
-            log={item}
-            loading={loadingLogId === item.id}
-            onOpenDetail={() => { void openDetail(item); }}
-          />
-        )}
+        renderItem={renderLogItem}
         style={styles.list}
       />
+    </View>
+  );
+}
+
+function MapMetric({ label, count, stacked, tone }: {
+  label: string;
+  count: number | null | undefined;
+  stacked: boolean;
+  tone: 'mapTotal' | 'defeatText' | 'drawText';
+}) {
+  const value = count == null ? '—' : count.toLocaleString('en-US') + '회';
+  if (!stacked) {
+    return <Text accessibilityLabel={label + ' ' + value} style={[styles.mapCount, styles.metricColumn, styles[tone]]}>{value}</Text>;
+  }
+  return (
+    <View style={styles.mapMetricRow}>
+      <Text style={styles.mapMetricHeader}>{label}</Text>
+      <Text style={[styles.mapCount, styles[tone]]}>{value}</Text>
     </View>
   );
 }
@@ -802,9 +836,12 @@ function logPageQuery(filter: LogFilter, cursor?: string): BattleLogQuery {
 }
 
 /** 전투 결과, 맵, 파티, Funds를 간결한 카드로 표시하고 카드 탭으로 상세를, 우측 아이콘으로 링크를 복사한다. */
-function BattleLogCard({ log, loading, onOpenDetail }: { log: BattleLogResponse; loading: boolean; onOpenDetail: () => void }) {
-  const [copied, setCopied] = useState<symbol | null>(null);
-  const detailUrl = safeHttpUrl(log.rawLogUrl);
+const BattleLogCard = memo(function BattleLogCard({ log, loading, onOpenDetail }: {
+  log: BattleLogResponse;
+  loading: boolean;
+  onOpenDetail: (log: BattleLogResponse) => Promise<void>;
+}) {
+  const detailUrl = safeBattleLogUrl(log.rawLogUrl);
   const canOpenDetail = Boolean(detailUrl || log.hasArchivedHtml || log.outcome === 'DEFEAT');
   const mapLabel = formatBattleLogMap(log);
   const outcomeLabel = formatBattleOutcome(log.outcome);
@@ -815,16 +852,6 @@ function BattleLogCard({ log, loading, onOpenDetail }: { log: BattleLogResponse;
       : log.detailArchiveStatus === 'SUMMARY' || (!log.detailArchiveStatus && log.hasArchivedHtml)
         ? '전투 응답 요약 보관'
         : null;
-
-  const copyLink = useCallback(async () => {
-    if (log.rawLogUrl && await Clipboard.setStringAsync(log.rawLogUrl)) setCopied(Symbol());
-  }, [log.rawLogUrl]);
-
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(null), 2_000);
-    return () => clearTimeout(timer);
-  }, [copied]);
 
   const cardBody = (
     <>
@@ -853,7 +880,7 @@ function BattleLogCard({ log, loading, onOpenDetail }: { log: BattleLogResponse;
           accessibilityRole="button"
           accessibilityState={{ busy: loading, disabled: loading }}
           disabled={loading}
-          onPress={onOpenDetail}
+          onPress={() => { void onOpenDetail(log); }}
           style={({ pressed }) => [styles.logCardBody, pressed && styles.logCardBodyPressed]}
         >
           {cardBody}
@@ -862,27 +889,10 @@ function BattleLogCard({ log, loading, onOpenDetail }: { log: BattleLogResponse;
       ) : (
         <View style={styles.logCardBody}>{cardBody}</View>
       )}
-      {detailUrl ? (
-        <Pressable
-          accessibilityLabel={copied ? '복사됨' : '링크 복사'}
-          accessibilityRole="button"
-          onPress={() => { void copyLink(); }}
-          style={({ pressed }) => [
-            styles.copyIconButton,
-            copied && styles.copyIconButtonCopied,
-            pressed && styles.pressedControl,
-          ]}
-        >
-          {copied ? (
-            <Check color={theme.colors.success} size={16} strokeWidth={2} />
-          ) : (
-            <Copy color={theme.colors.textSecondary} size={16} strokeWidth={1.75} />
-          )}
-        </Pressable>
-      ) : null}
+      {detailUrl ? <BattleLogCopyButton iconOnly url={detailUrl} /> : null}
     </View>
   );
-}
+});
 
 function outcomeBadgeStyle(outcome: string) {
   if (outcome === 'DEFEAT') return styles.defeatBadge;
@@ -894,17 +904,6 @@ function outcomeTextStyle(outcome: string) {
   if (outcome === 'DEFEAT') return styles.defeatText;
   if (outcome === 'DRAW') return styles.drawText;
   return styles.victoryText;
-}
-
-function formatFunds(value: number): string {
-  return `$ ${value.toLocaleString('en-US')}`;
-}
-
-/** WebView에는 네트워크 URL만 전달하고 다른 scheme은 복사 전용으로 남긴다. */
-function safeHttpUrl(value: string | null): string | null {
-  const trimmed = value?.trim();
-  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return null;
-  return trimmed;
 }
 
 function LoadingPanel({ label }: { label: string }) {
@@ -981,6 +980,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: theme.spacing.sm,
   },
+  fundsStack: { flexDirection: 'column', flexWrap: 'nowrap' },
   statCard: {
     flex: 1,
     minWidth: 92,
@@ -989,6 +989,7 @@ const styles = StyleSheet.create({
   },
   statLabelRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: theme.spacing.xs,
@@ -1045,6 +1046,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surfaceAlt,
   },
   datePill: {
+    flexWrap: 'wrap',
     flex: 1,
     minWidth: 0,
     minHeight: theme.control.touch,
@@ -1122,7 +1124,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.medium,
   },
   mapCount: {
-    width: 48,
+    minWidth: 0,
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
@@ -1137,8 +1139,19 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.borderDefault,
     paddingBottom: theme.spacing.sm,
   },
+  mapRowStacked: { flexDirection: 'column', alignItems: 'stretch' },
+  mapNameStacked: { flex: 0 },
+  mapMetrics: { flexBasis: '62%', minWidth: 0, flexDirection: 'row', gap: theme.spacing.sm },
+  mapMetricsStacked: { flexBasis: 'auto', flexDirection: 'column' },
+  metricColumn: { flex: 1, minWidth: 0 },
+  mapMetricRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
+    flexWrap: 'wrap',
+  },
   mapMetricHeader: {
-    width: 48,
+    flexShrink: 1,
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
@@ -1271,19 +1284,5 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.medium,
-  },
-  copyIconButton: {
-    minWidth: theme.control.touch,
-    minHeight: theme.control.touch,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: theme.radius.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.borderDefault,
-    backgroundColor: theme.colors.surfaceAlt,
-  },
-  copyIconButtonCopied: {
-    backgroundColor: theme.colors.successSoft,
-    borderColor: theme.colors.borderSubtle,
   },
 });

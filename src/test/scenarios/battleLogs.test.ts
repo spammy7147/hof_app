@@ -3,7 +3,7 @@ import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { BattleLogResponse, BattleSideResponse } from '../../main/types/api';
 import { serveScenarioBackend } from './backendStub';
-import { App, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
+import { App, backHandler, clipboard, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 afterEach(async () => {
   await resetNativeAppState();
@@ -159,6 +159,47 @@ it('상세 조회 중인 카드만 진행을 표시하고 필터 변경이나 �
   await ui.act(async () => { afterBack.resolve(html()); });
   assert.ok(ui.screen.getByRole('button', { name: '로그 보기' }));
   assert.equal(ui.screen.queryByText('상세 조회 전투'), null);
+});
+
+it('첫 로그 조회의 진행·실패·빈 상태를 구분하고 상세 링크 복사를 다시 시도할 수 있다', async (t) => {
+  const initial = Promise.withResolvers<Response>();
+  const liveUrl = 'https://hof.zerosic.com/log/1';
+  let pageReads = 0;
+  serveBattleLogs(t, () => {
+    switch (++pageReads) {
+      case 1: return initial.promise;
+      case 2: return page([], null);
+      default: return page([{ ...log(1, '복사 가능한 전투'), rawLogUrl: liveUrl }], null);
+    }
+  });
+  let copies = 0;
+  const write = t.mock.method(clipboard, 'setStringAsync', async () => {
+    if (++copies === 1) throw new Error('clipboard unavailable');
+    return copies > 2;
+  });
+  const back = t.mock.method(backHandler, 'addEventListener', (_event: string, _listener: () => boolean) => ({ remove() {} }));
+  const user = await openBattleLogs();
+  const empty = '저장된 전투 기록이 없습니다.';
+  assert.ok(await ui.screen.findByText('전투 로그 확인 중'));
+  assert.equal(ui.screen.queryByText(empty), null);
+  initial.resolve(Response.json({ message: '로그 조회 실패' }, { status: 503 }));
+  assert.ok(await ui.screen.findByText('로그 조회 실패'));
+  assert.equal(ui.screen.queryByText(empty), null);
+
+  await user.press(ui.screen.getByRole('button', { name: '새로고침' }));
+  assert.ok(await ui.screen.findByText(empty));
+  await user.press(ui.screen.getByRole('button', { name: '새로고침' }));
+  await user.press(await ui.screen.findByRole('button', { name: '링크 복사' }));
+  assert.ok(await ui.screen.findByRole('button', { name: /복사 실패/ }));
+  await user.press(ui.screen.getByRole('button', { name: '복사 가능한 전투 승리 상세 보기' }));
+  await user.press(ui.screen.getByRole('button', { name: '링크 복사' }));
+  await user.press(await ui.screen.findByRole('button', { name: /복사 실패/ }));
+  assert.ok(await ui.screen.findByRole('button', { name: '복사됨' }));
+  assert.deepEqual(write.mock.calls.map(({ arguments: args }) => args), [[liveUrl], [liveUrl], [liveUrl]]);
+  const closeDetail = back.mock.calls.at(-1)?.arguments[1];
+  assert.ok(closeDetail);
+  await ui.act(() => { assert.equal(closeDetail(), true); });
+  assert.ok(ui.screen.getByText('전투 로그'));
 });
 
 it('이전 통계를 보존한 갱신 실패와 날짜 빠른 조회를 구분한다', async (t) => {

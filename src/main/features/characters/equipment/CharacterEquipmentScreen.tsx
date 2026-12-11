@@ -1,3 +1,4 @@
+import { Check } from "lucide-react-native";
 import { useMemo, useRef, useState } from "react";
 import {
   FlatList,
@@ -11,6 +12,7 @@ import {
 import { AppModal } from "../../../components/AppModal";
 import { ThemedTextInput } from "../../../components/FormField";
 import { PrimaryButton } from "../../../components/PrimaryButton";
+import { useConfirmedAction } from "../../../components/useConfirmedAction";
 import { ScreenHeader } from "../../../components/ScreenHeader";
 import type { HofCharacterEquipmentCandidate } from "../../../types/api";
 import { theme } from "../../../styles/theme";
@@ -23,6 +25,17 @@ export function CharacterEquipmentScreen({
 }) {
   const detail = characterHub.detail!;
   const actions = characterHub.actions;
+  const { confirm, pending: removingEquipment } = useConfirmedAction();
+  const confirmRemoveEquipment = () => {
+    const removeAllEquipment = actions.removeAllEquipment;
+    if (!removeAllEquipment) return;
+    confirm({
+      title: "전체 장비 해제",
+      message: "현재 착용 중인 모든 장비를 해제할까요?",
+      label: "전체 해제",
+      destructive: true,
+    }, removeAllEquipment);
+  };
   const [part, setPart] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<HofCharacterEquipmentCandidate | null>(
@@ -69,12 +82,14 @@ export function CharacterEquipmentScreen({
           <PresetCard slotNumber={1} actions={actions} />
           <PresetCard slotNumber={2} actions={actions} />
         </View>
-        <Action
+        <PrimaryButton
           label="전체 해제"
           accessibilityLabel="전체 장비 해제"
-          danger
-          wide
-          onPress={() => void actions.removeAllEquipment?.()}
+          disabled={!actions.removeAllEquipment}
+          loading={removingEquipment}
+          onPress={confirmRemoveEquipment}
+          size="compact"
+          variant="danger"
         />
       </View>
       <View style={styles.sectionHead}>
@@ -294,6 +309,7 @@ function Candidate({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ selected }}
       onPress={onSelect}
       style={({ pressed }) => [
         styles.candidate,
@@ -314,6 +330,7 @@ function Candidate({
         <Text style={[styles.name, selected && styles.selectedName]}>{item.name}</Text>
         <Text style={styles.description}>{item.description}</Text>
       </View>
+      {selected ? <Check aria-hidden color={theme.colors.primary} size={16} /> : null}
     </Pressable>
   );
 }

@@ -27,19 +27,13 @@ export function estimateActionTime(
   };
 }
 
-/**
- * 일반 화면에서 쓰는 Funds 표기다. `$ 1,000`처럼 기호 뒤에 공백을 둔다.
- */
+const FUNDS_NUMBER_FORMAT = new Intl.NumberFormat('en-US');
+
 export function formatFunds(funds: number): string {
-  return `$ ${new Intl.NumberFormat('en-US').format(funds)}`;
+  return '$' + FUNDS_NUMBER_FORMAT.format(funds);
 }
 
-/**
- * 상단 상태바에서 공간을 줄이기 위한 Funds 표기다. `$1,000`처럼 공백을 제거한다.
- */
-export function formatStatusBarFunds(funds: number): string {
-  return `$${new Intl.NumberFormat('en-US').format(funds)}`;
-}
+export const formatStatusBarFunds = formatFunds;
 
 /**
  * Work/Auction처럼 빈 값일 수 있는 상태값을 안전한 표시 문자열로 바꾼다.

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { AppModal } from "../../../components/AppModal";
+import { useConfirmedAction } from "../../../components/useConfirmedAction";
 import { PrimaryButton } from "../../../components/PrimaryButton";
 import { SectionCard } from "../../../components/SectionCard";
 import type { CharacterStat, HofCharacterStatusEffect } from "../../../types/api";
@@ -34,6 +35,7 @@ export function CharacterStatusScreen({
   const [targetPatterns, setTargetPatterns] = useState<number | null>(null);
   const [effectDetail, setEffectDetail] = useState<HofCharacterStatusEffect | null>(null);
   const [amounts, setAmounts] = useState<Partial<Record<CharacterStat, string>>>({});
+  const { confirm, pending: allocating } = useConfirmedAction();
   const stats = detail.stats;
   const statRows: Array<[CharacterStat, number | null | undefined, number | null | undefined]> = [
     ["STR", stats.strReal, stats.strBonus],
@@ -46,6 +48,25 @@ export function CharacterStatusScreen({
     () => Object.values(amounts).reduce((sum, value) => sum + (Number(value) || 0), 0),
     [amounts],
   );
+  const canAllocate = allocateStats != null && used > 0 && used <= (stats.statusPoints ?? 0);
+  const confirmAllocation = () => {
+    if (!allocateStats || !canAllocate) return;
+    const allocation: Partial<Record<CharacterStat, number>> = {};
+    const summary = statRows.flatMap(([stat]) => {
+      const points = Number(amounts[stat]) || 0;
+      if (points === 0) return [];
+      allocation[stat] = points;
+      return [`${stat} +${points}`];
+    });
+    confirm({
+      title: "스탯 배분",
+      message: `${summary.join(", ")} (총 ${used}pt)를 배분할까요?`,
+      label: "배분",
+    }, async () => {
+      await allocateStats(allocation);
+      setAmounts({});
+    });
+  };
   const plans = CHARACTER_PATTERN_THRESHOLDS.map((_, index) =>
     recommendPatternStats(stats.intReal ?? 0, stats.spdReal ?? 0, stats.statusPoints ?? 0, index + 1),
   );
@@ -161,13 +182,11 @@ export function CharacterStatusScreen({
               <View key={name} style={styles.allocateRow}>
                 <Text style={styles.allocateName}>{name}</Text>
                 <Text style={styles.allocateValue}>{real ?? "-"}{added > 0 ? ` → ${(real ?? 0) + added}` : ""}</Text>
-                {/* Android 단일 행 입력창이 부모의 세로 제스처를 막지 않도록 시각적으로만 한 줄을 유지한다. */}
                 <TextInput
                   accessibilityRole="spinbutton"
                   accessibilityLabel={`${name} 추가 포인트`}
                   keyboardType="number-pad"
-                  multiline
-                  numberOfLines={1}
+                  editable={!allocating}
                   value={amounts[name] ?? ""}
                   onChangeText={(value) => setAmounts((current) => ({ ...current, [name]: value.replace(/\D/g, "") }))}
                   placeholder="0"
@@ -179,15 +198,10 @@ export function CharacterStatusScreen({
           })}
         </View>
         <PrimaryButton
-          disabled={used <= 0 || used > (stats.statusPoints ?? 0)}
+          disabled={!canAllocate}
           label={`스탯 올리기${used > 0 ? ` · ${used}pt` : ""}`}
-          onPress={() => {
-            void allocateStats?.(
-              Object.fromEntries(
-                Object.entries(amounts).map(([key, value]) => [key, Number(value) || 0]),
-              ),
-            );
-          }}
+          loading={allocating}
+          onPress={confirmAllocation}
         />
       </SectionCard>
 
@@ -256,6 +270,7 @@ export function CharacterStatusScreen({
               <PrimaryButton
                 label="배분에 반영"
                 onPress={() => {
+                  if (allocating) return;
                   setAmounts((current) => ({ ...current, INT: String(recommendation.addInt), SPD: String(recommendation.addSpd) }));
                   onCloseHelp?.();
                 }}
@@ -551,6 +566,7 @@ const styles = StyleSheet.create({
   },
   allocateValue: {
     flex: 1,
+    minWidth: 0,
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
@@ -558,7 +574,9 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   pointInput: {
-    width: 92,
+    flexBasis: 92,
+    flexShrink: 1,
+    minWidth: theme.control.touchTarget,
     minHeight: theme.control.input,
     borderWidth: 1,
     borderColor: theme.colors.borderDefault,
@@ -572,7 +590,6 @@ const styles = StyleSheet.create({
     textAlignVertical: "center",
     fontWeight: theme.fontWeight.semibold,
     fontVariant: ["tabular-nums"],
-    minWidth: theme.control.touch,
   },
   disabled: { opacity: 0.4 },
   sheetCard: { maxHeight: "86%" },

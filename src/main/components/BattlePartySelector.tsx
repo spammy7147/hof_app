@@ -51,11 +51,16 @@ export function BattlePartySelector({
           const patternOptions = buildBattlePartyPatternOptions(character, member.patternSlot);
           const selectedPatternLabel = patternOptions.find((option) => option.selected)?.label ?? '패턴 -';
           const hasPatterns = patternOptions.length > 0;
+          const patternLabel = character == null ? '패턴 선택' : hasPatterns ? selectedPatternLabel : '패턴 없음';
+          const PatternChevron = patternDropdownOpen ? ChevronUp : ChevronDown;
 
           return (
             <View key={member.slotIndex} style={styles.slotRow}>
               <View style={[styles.slotBox, active && styles.activeSlotBox]}>
                 <Pressable
+                  accessibilityLabel={character == null
+                    ? '캐릭터 선택'
+                    : [displayCharacterName(character), formatCharacterLevel(character), displayCharacterJob(character)].join(', ')}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active, expanded: characterDropdownOpen }}
                   onPress={() => {
@@ -85,6 +90,7 @@ export function BattlePartySelector({
                   )}
                 </Pressable>
                 <Pressable
+                  accessibilityLabel={(index + 1) + '번 슬롯 ' + patternLabel}
                   accessibilityRole="button"
                   accessibilityState={{ expanded: patternDropdownOpen, disabled: !hasPatterns }}
                   disabled={!hasPatterns}
@@ -105,21 +111,16 @@ export function BattlePartySelector({
                       styles.patternDropdownText,
                       !hasPatterns && styles.disabledPatternDropdownText,
                     ]}
-                    numberOfLines={1}
                   >
-                    {character == null ? '패턴 선택' : hasPatterns ? selectedPatternLabel : '패턴 없음'}
+                    {patternLabel}
                   </Text>
-                  {patternDropdownOpen ? (
-                    <ChevronUp
+                  <View style={styles.patternDropdownIcon}>
+                    <PatternChevron
+                      aria-hidden
                       color={hasPatterns ? theme.colors.textMuted : theme.colors.textDisabled}
                       size={14}
                     />
-                  ) : (
-                    <ChevronDown
-                      color={hasPatterns ? theme.colors.textMuted : theme.colors.textDisabled}
-                      size={14}
-                    />
-                  )}
+                  </View>
                 </Pressable>
               </View>
             </View>
@@ -397,7 +398,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
     gap: theme.spacing.xs,
   },
   slotName: {
@@ -409,7 +411,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.semibold,
   },
   slotMeta: {
-    flexShrink: 0,
+    minWidth: 0,
+    flexShrink: 1,
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,
     lineHeight: theme.lineHeight.caption,
@@ -417,7 +420,8 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   patternDropdownButton: {
-    width: 90,
+    maxWidth: '46%',
+    flexShrink: 1,
     minHeight: theme.control.touch,
     minWidth: theme.control.touch,
     flexDirection: 'row',
@@ -428,7 +432,8 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.borderDefault,
     borderRadius: theme.radius.sm,
     backgroundColor: theme.colors.surfaceAlt,
-    paddingHorizontal: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs,
   },
   activePatternDropdownButton: {
     borderColor: theme.colors.primaryBorder,
@@ -437,6 +442,7 @@ const styles = StyleSheet.create({
   disabledPatternDropdownButton: {
     opacity: 0.48,
   },
+  patternDropdownIcon: { flexShrink: 0 },
   patternDropdownText: {
     minWidth: 0,
     flexShrink: 1,

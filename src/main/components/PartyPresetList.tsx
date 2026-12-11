@@ -29,6 +29,7 @@ import { theme } from '../styles/theme';
 import { FixedBottomAction } from './FixedBottomAction';
 import { PrimaryButton } from './PrimaryButton';
 import { ScreenHeader } from './ScreenHeader';
+import { useConfirmedAction } from './useConfirmedAction';
 import type {
   CreatePartyPresetFolderRequest,
   HofCharacter,
@@ -61,7 +62,7 @@ export function PartyPresetList({
   const [newDraft, setNewDraft] = useState<NewPresetDraft | null>(null);
   const [activeSlotIndex, setActiveSlotIndex] = useState(0);
   const [draftName, setDraftName] = useState('');
-  const [draftParty, setDraftParty] = useState<BattlePartyMember[]>(emptyPartyMembers());
+  const [draftParty, setDraftParty] = useState<BattlePartyMember[]>(emptyPartyMembers);
   const previousCharactersRef = useRef(characters);
   useEffect(() => {
     const previousCharacters = previousCharactersRef.current;
@@ -76,14 +77,6 @@ export function PartyPresetList({
   const [catalogQuery, setCatalogQuery] = useState('');
   const [expandedFolderIds, setExpandedFolderIds] = useState<PartyPresetExpandedFolderIds>(() => new Set());
   const [folderEditMode, setFolderEditMode] = useState(false);
-  useEffect(() => {
-    if (!active || !folderEditMode) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setFolderEditMode(false);
-      return true;
-    });
-    return () => subscription.remove();
-  }, [active, folderEditMode]);
   const [isDragging, setIsDragging] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loadingPatterns, setLoadingPatterns] = useState(false);
@@ -106,6 +99,15 @@ export function PartyPresetList({
   const presets = canonicalPresets;
   const folders = canonicalFolders;
   const mutationPendingRef = useRef(false);
+  const { confirm: confirmPresetAction } = useConfirmedAction();
+  useEffect(() => {
+    if (!active || !folderEditMode) return;
+    const subscription = BackHandler?.addEventListener('hardwareBackPress', () => {
+      if (!mutationPendingRef.current) setFolderEditMode(false);
+      return true;
+    });
+    return () => subscription?.remove();
+  }, [active, folderEditMode]);
   const authenticatedRef = useRef(authenticated);
   const previousAuthenticatedRef = useRef(authenticated);
   const accountGenerationRef = useRef(0);
@@ -229,14 +231,15 @@ export function PartyPresetList({
   function openPreset(preset: PartyPresetResponse) {
     if (patternLoadPendingRef.current) return;
     setPatternLoadResult(null);
-    setExpandedPresetId((current) => {
-      if (current === preset.id) return null;
-      setDraftName(preset.name);
-      setDraftParty(createPartyFromPreset(preset));
-      setDraftFolderId(preset.folderId);
-      setActiveSlotIndex(0);
-      return preset.id;
-    });
+    if (expandedPresetId === preset.id) {
+      setExpandedPresetId(null);
+      return;
+    }
+    setDraftName(preset.name);
+    setDraftParty(createPartyFromPreset(preset));
+    setDraftFolderId(preset.folderId);
+    setActiveSlotIndex(0);
+    setExpandedPresetId(preset.id);
   }
 
   function openNewPreset() {
@@ -421,8 +424,22 @@ export function PartyPresetList({
     void reorderPresets(ordered, previous);
   }
 
+  function confirmDeletePreset(presetId: number) {
+    const target = catalogIndex.presetsById.get(presetId);
+    if (!target || isSaving || mutationPendingRef.current) return;
+    const generation = accountGenerationRef.current;
+    confirmPresetAction({
+      title: '프리셋 삭제',
+      message: '“' + target.name + '” 프리셋을 삭제할까요?',
+      label: '삭제',
+      destructive: true,
+    }, async () => {
+      if (isCurrentAccountGeneration(generation)) await deletePresetById(presetId);
+    });
+  }
+
   const presetRowActionsRef = useRef({
-    deletePreset: deletePresetById,
+    deletePreset: confirmDeletePreset,
     makePrimary,
     movePreset,
     openPreset: (presetId: number) => {
@@ -431,7 +448,7 @@ export function PartyPresetList({
     },
   });
   presetRowActionsRef.current = {
-    deletePreset: deletePresetById,
+    deletePreset: confirmDeletePreset,
     makePrimary,
     movePreset,
     openPreset: (presetId) => {
@@ -487,7 +504,8 @@ export function PartyPresetList({
     const index = getIndex() ?? visiblePresetsRef.current.findIndex(({ id }) => id === preset.id);
     const expanded = expandedPresetId === preset.id;
     const interactionDisabled = isSaving || isDragging || isActive;
-    const patternLoadDisabled = isSaving || hasPresetChanges(preset)
+    const changed = expanded && hasPresetChanges(preset);
+    const patternLoadDisabled = isSaving || changed
       || !preset.members.some((member) => member.characterId != null && member.patternSlot != null);
     return (
       <PartyPresetManagedRow
@@ -523,7 +541,7 @@ export function PartyPresetList({
                   {loadingPatterns ? <ActivityIndicator color={theme.colors.primary} size="small" /> : <Download color={theme.colors.primary} size={16} />}
                   <Text style={styles.patternLoadText}>{loadingPatterns ? '패턴 불러오는 중' : '패턴불러오기'}</Text>
                 </Pressable>
-                <Text style={styles.patternLoadHint}>{hasPresetChanges(preset)
+                <Text style={styles.patternLoadHint}>{changed
                   ? '변경 내용을 저장한 뒤 패턴을 불러오세요.'
                   : '지정된 저장 패턴과 위치·호위를 적용합니다.'}</Text>
                 {patternLoadResult?.presetId === preset.id ? <Text accessibilityLiveRegion="polite" style={styles.patternLoadHint}>{patternLoadResult.message}</Text> : null}
@@ -964,7 +982,7 @@ function renderEditor({
         <Text style={styles.folderLocationText}>{folderPath}</Text>
         <ChevronDown color={theme.colors.textMuted} size={18} />
       </Pressable>
-      <View pointerEvents={isSaving ? 'none' : 'auto'}>
+      <View style={isSaving && styles.editorReadOnly}>
         <BattlePartySelector
           activeSlotIndex={activeSlotIndex}
           characters={characters}
@@ -1245,6 +1263,7 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.regular,
   },
+  editorReadOnly: { pointerEvents: 'none' },
   disabledButton: { opacity: 0.48 },
   pressed: { opacity: 0.82 },
 });

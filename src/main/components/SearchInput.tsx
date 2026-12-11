@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react-native';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type ViewStyle,
 } from 'react-native';
@@ -18,10 +18,10 @@ export function useDebouncedSearch() {
     return () => clearTimeout(timer);
   }, [query]);
 
-  function changeQuery(value: string) {
+  const changeQuery = useCallback((value: string) => {
     setQuery(value);
     if (!value.trim()) setFilter('');
-  }
+  }, []);
 
   return { query, filter, changeQuery };
 }
@@ -41,7 +41,7 @@ export function SearchInput({ accessibilityLabel, onChangeText, placeholder, ref
   const inputRef = ref ?? localRef;
   return (
     <View style={[styles.field, focused && styles.focused, style]}>
-      <Search accessible={false} color={theme.colors.textMuted} size={16} strokeWidth={1.75} />
+      <Search aria-hidden color={theme.colors.textMuted} size={16} strokeWidth={1.75} />
       <TextInput
         accessibilityLabel={accessibilityLabel}
         autoCapitalize="none"

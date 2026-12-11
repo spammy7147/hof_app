@@ -35,7 +35,7 @@ describe('hof status utilities', () => {
   });
 
   it('formats funds and action time for compact status cards', () => {
-    assert.equal(formatFunds(309385362), '$ 309,385,362');
+    assert.equal(formatFunds(309385362), '$309,385,362');
     assert.equal(formatActionTime({ current: 6000, max: 6000 }), '6000/6000');
   });
 

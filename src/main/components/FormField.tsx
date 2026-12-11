@@ -10,6 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { shouldIgnoreImeSubmit } from '../platform/imeSubmit';
 import { theme } from '../styles/theme';
 
 export type FormFieldProps = {
@@ -65,6 +66,7 @@ export function ThemedTextInput({
   editable = true,
   onFocus,
   onBlur,
+  onSubmitEditing,
   placeholderTextColor,
   accessibilityLabel,
   'aria-describedby': inputDescription,
@@ -97,6 +99,9 @@ export function ThemedTextInput({
         setFocused(true);
         onFocus?.(event);
       }}
+      onSubmitEditing={onSubmitEditing && ((event) => {
+        if (!shouldIgnoreImeSubmit(event)) onSubmitEditing(event);
+      })}
       placeholderTextColor={placeholderTextColor ?? theme.colors.textMuted}
       ref={ref}
       style={[

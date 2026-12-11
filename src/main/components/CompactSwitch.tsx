@@ -27,7 +27,7 @@ export function CompactSwitch({
       onPress={() => onValueChange?.(!value)}
       style={[styles.target, style]}
     >
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none">
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.switchVisual}>
         <Switch
           accessible={false}
           disabled={disabled}
@@ -42,6 +42,7 @@ export function CompactSwitch({
 
 
 const styles = StyleSheet.create({
+  switchVisual: { pointerEvents: 'none' },
   target: {
     alignItems: 'center',
     justifyContent: 'center',

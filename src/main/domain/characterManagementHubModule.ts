@@ -711,7 +711,7 @@ export class CharacterManagementHubModule {
         generation,
         selectionGeneration,
       );
-      actions.removeAllEquipment = () => this.executeCommandIntent(
+      actions.removeAllEquipment = () => this.executeCheckedCommandIntent(
         { type: 'REMOVE_ALL_EQUIPMENT' },
         generation,
         selectionGeneration,
@@ -721,7 +721,7 @@ export class CharacterManagementHubModule {
         generation,
         selectionGeneration,
       );
-      actions.learnSkill = (skillValue) => this.executeCommandIntent(
+      actions.learnSkill = (skillValue) => this.executeCheckedCommandIntent(
         { type: 'LEARN_SKILL', skillValue },
         generation,
         selectionGeneration,
@@ -731,7 +731,7 @@ export class CharacterManagementHubModule {
         generation,
         selectionGeneration,
       );
-      actions.allocateStats = (amounts) => this.executeCommandIntent(
+      actions.allocateStats = (amounts) => this.executeCheckedCommandIntent(
         { type: 'ALLOCATE_STATS', amounts },
         generation,
         selectionGeneration,
@@ -913,18 +913,37 @@ export class CharacterManagementHubModule {
     return result;
   }
 
+  private async executeCheckedCommandIntent(
+    intent: CharacterManagementCommandIntent,
+    expectedGeneration: number,
+    expectedSelectionGeneration: number,
+  ): Promise<void> {
+    const result = await this.runCommandIntent(intent, expectedGeneration, expectedSelectionGeneration);
+    if (!result || !result.type || result.type === 'Completed') return;
+    if (result.type === 'Conflict') throw new Error('캐릭터 정보가 변경되었습니다. 최신 정보를 확인한 뒤 다시 시도하세요.');
+    if ('message' in result) throw new Error(result.message);
+  }
+
   private async executeCommandIntent(
     intent: CharacterManagementCommandIntent,
     expectedGeneration: number,
     expectedSelectionGeneration: number,
   ): Promise<void> {
+    await this.runCommandIntent(intent, expectedGeneration, expectedSelectionGeneration);
+  }
+
+  private async runCommandIntent(
+    intent: CharacterManagementCommandIntent,
+    expectedGeneration: number,
+    expectedSelectionGeneration: number,
+  ): Promise<CharacterCommandResult | void> {
     const target = this.currentTarget(
       expectedGeneration,
       expectedSelectionGeneration,
     );
     const detail = this.resource.detail;
     if (!target || !detail || detail.id !== target.id) return;
-    await this.executeCommand(
+    return this.executeCommand(
       toCharacterCommand(intent, target.id, detail.revision),
       expectedGeneration,
       expectedSelectionGeneration,

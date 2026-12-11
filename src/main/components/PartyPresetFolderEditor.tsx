@@ -34,6 +34,8 @@ import {
   type PartyPresetFolderEditorRow,
 } from '../domain/partyPresetFolderEditor';
 import type { PartyPresetCatalogIndex } from '../domain/partyPresetCatalog';
+import { shouldIgnoreImeSubmit } from '../platform/imeSubmit';
+import { useConfirmedAction } from './useConfirmedAction';
 import { theme } from '../styles/theme';
 import type {
   CreatePartyPresetFolderRequest,
@@ -117,6 +119,7 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
   const renameSessionRef = useRef<RenameSession | null>(null);
   const nextRenameSessionTokenRef = useRef(0);
   const deletePendingRef = useRef(false);
+  const { confirm } = useConfirmedAction();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const swipeableNodesRef = useRef(new Map<number, SwipeableMethods>());
   const dragBaseContentYRef = useRef<number | null>(null);
@@ -298,6 +301,18 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
       deletePendingRef.current = false;
     }
   }, [closeOpenSwipeable, isMutationBlocked]);
+
+  const confirmDeleteFolder = useCallback((folderId: number, token: symbol) => {
+    const interaction = committedInteractionRef.current;
+    const folder = interaction?.index.foldersById.get(folderId);
+    if (!folder || interaction?.token !== token || isMutationBlocked()) return;
+    confirm({
+      title: '폴더 삭제',
+      message: '“' + folder.name + '” 폴더를 삭제할까요?',
+      label: '삭제',
+      destructive: true,
+    }, () => deleteFolder(folderId, token));
+  }, [confirm, deleteFolder, isMutationBlocked]);
 
   const finishRename = useCallback(async (
     row: PartyPresetFolderEditorRow,
@@ -553,7 +568,7 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
         onAccessibilityAction={(actionName) => {
           if (disabled) return;
           if (actionName === 'delete') {
-            void deleteFolder(row.folderId, interactionToken);
+            confirmDeleteFolder(row.folderId, interactionToken);
             return;
           }
           void moveFolder(row.folderId, planForAccessibilityAction(row, actionName), false)
@@ -567,7 +582,7 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
         onFinalizeDrag={cancelDrag}
         onOpenChild={() => openChildEditor(row.folderId)}
         onOpenRename={() => openRename(row)}
-        onDelete={() => { void deleteFolder(row.folderId, interactionToken); }}
+        onDelete={() => confirmDeleteFolder(row.folderId, interactionToken)}
         onRegisterSwipeable={registerSwipeable}
         onRowLayout={(event) => {
           const { height } = event.nativeEvent.layout;
@@ -593,7 +608,7 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
     childEditorFolderId,
     childName,
     disabled,
-    deleteFolder,
+    confirmDeleteFolder,
     dropFeedback,
     index,
     interactionToken,
@@ -635,7 +650,9 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
         accessibilityLabel="새 최상위 폴더 이름"
         editable={!disabled}
         onChangeText={setTopLevelName}
-        onSubmitEditing={() => { void submitTopLevel().catch(() => undefined); }}
+        onSubmitEditing={(event) => {
+          if (!shouldIgnoreImeSubmit(event)) void submitTopLevel().catch(() => undefined);
+        }}
         placeholder="새 폴더"
         placeholderTextColor={theme.colors.textMuted}
         style={styles.createInput}
@@ -681,7 +698,6 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
       />
       {dragPreview != null ? (
         <View
-          pointerEvents="none"
           style={[
             styles.dragPreview,
             { top: dragPreview.contentY - scrollOffsetRef.current - 22 },
@@ -804,11 +820,10 @@ const FolderEditorRow = memo(function FolderEditorRow({
         {Array.from({ length: connectorCount }, (_, connectorIndex) => (
           <View
             key={connectorIndex}
-            pointerEvents="none"
             style={[styles.treeConnector, { left: 8 + connectorIndex * 16 }]}
           />
         ))}
-        <View pointerEvents="none" style={styles.dropFeedbackLayer}>
+        <View style={styles.dropFeedbackLayer}>
           {dropZone === 'before' ? (
             <View style={[styles.insertionLine, styles.insertionLineBefore]} />
           ) : null}
@@ -839,7 +854,9 @@ const FolderEditorRow = memo(function FolderEditorRow({
             editable={!disabled}
             onBlur={onFinishRename}
             onChangeText={onRenameValueChange}
-            onSubmitEditing={onFinishRename}
+            onSubmitEditing={(event) => {
+              if (!shouldIgnoreImeSubmit(event)) onFinishRename();
+            }}
             selectTextOnFocus
             style={styles.renameInput}
             value={renameValue}
@@ -886,7 +903,9 @@ const FolderEditorRow = memo(function FolderEditorRow({
             autoFocus
             editable={!disabled}
             onChangeText={onChildNameChange}
-            onSubmitEditing={onSubmitChild}
+            onSubmitEditing={(event) => {
+              if (!shouldIgnoreImeSubmit(event)) onSubmitChild();
+            }}
             placeholder="새 하위 폴더"
             placeholderTextColor={theme.colors.textMuted}
             style={styles.inlineInput}
@@ -966,6 +985,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   treeConnector: {
+    pointerEvents: 'none',
     backgroundColor: theme.colors.borderDefault,
     bottom: 0,
     position: 'absolute',
@@ -1067,6 +1087,7 @@ const styles = StyleSheet.create({
     minWidth: theme.control.touch,
   },
   dropFeedbackLayer: {
+    pointerEvents: 'none',
     ...StyleSheet.absoluteFill,
   },
   insertionLine: {
@@ -1092,6 +1113,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   dragPreview: {
+    pointerEvents: 'none',
     alignItems: 'center',
     backgroundColor: theme.colors.surfaceAlt,
     borderColor: theme.colors.primaryBorder,

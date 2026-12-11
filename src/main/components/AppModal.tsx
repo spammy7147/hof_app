@@ -79,7 +79,7 @@ export function AppModal({
       visible={visible}
     >
       {isFullscreen ? (
-        <SafeAreaView edges={['top', 'bottom']} style={styles.fullscreenSafeArea}>
+        <SafeAreaView style={styles.fullscreenSafeArea}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={styles.keyboardAvoiding}
@@ -114,10 +114,9 @@ export function AppModal({
           {isSheet ? (
             <KeyboardAvoidingView
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              pointerEvents="box-none"
               style={[styles.keyboardContainer, styles.keyboardSheet]}
             >
-              <SafeAreaView edges={['bottom']} style={[styles.sheetCard, cardStyle]}>
+              <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.sheetCard, cardStyle]}>
                 <View
                   accessibilityLabel={accessibilityLabel ?? title}
                   accessibilityViewIsModal
@@ -128,10 +127,9 @@ export function AppModal({
               </SafeAreaView>
             </KeyboardAvoidingView>
           ) : (
-            <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.dialogSafeArea}>
+            <SafeAreaView style={styles.dialogSafeArea}>
               <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                pointerEvents="box-none"
                 style={[styles.keyboardContainer, styles.keyboardDialog]}
               >
                 <View
@@ -184,12 +182,14 @@ const styles = StyleSheet.create({
     left: 0,
   },
   dialogSafeArea: {
+    pointerEvents: 'box-none',
     flex: 1,
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
   keyboardContainer: {
+    pointerEvents: 'box-none',
     flex: 1,
     width: '100%',
     maxHeight: '100%',

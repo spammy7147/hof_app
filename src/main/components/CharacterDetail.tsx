@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { RefreshCw } from "lucide-react-native";
 
+import { displayCharacterName, formatCharacterLevel } from "../domain/characters";
 import { ScreenHeader } from "./ScreenHeader";
 import { CharacterSettingsNavigator } from "../features/characters/CharacterSettingsNavigator";
 import type { CharacterManagementHubResource } from "../domain/characterManagementHubModule";
@@ -32,6 +33,11 @@ export function CharacterDetail({ characterHub, active = true }: CharacterDetail
     return () => subscription.remove();
   }, [active, character, close, ready]);
   if (!character) return null;
+  const headerCharacter = {
+    ...character,
+    name: detail?.name?.trim() || character.name,
+    level: detail?.level ?? character.level,
+  };
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -42,6 +48,7 @@ export function CharacterDetail({ characterHub, active = true }: CharacterDetail
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="캐릭터 동기화"
+            accessibilityState={{ busy: isLoading, disabled: isLoading }}
             disabled={isLoading}
             onPress={() => void characterHub.actions.refresh()}
             style={({ pressed }) => [
@@ -53,7 +60,8 @@ export function CharacterDetail({ characterHub, active = true }: CharacterDetail
             <RefreshCw color={theme.colors.text} size={18} />
           </Pressable>
         }
-        title="캐릭터 설정"
+        title={displayCharacterName(headerCharacter)}
+        subtitle={formatCharacterLevel(headerCharacter)}
       />
       {(isLoading || errorMessage) && characterHub.readPreview ? (
         <ScrollView accessibilityLabel="이전 캐릭터 상세" style={styles.preview}>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Platform, type BlurEvent, type NativeSyntheticEvent } from 'react-native';
 
+import { shouldIgnoreImeSubmit } from './imeSubmit';
 import { theme } from '../styles/theme';
 
 export function installWebFocusStyles() {
@@ -34,8 +35,12 @@ export function useRovingWebFocus(selectedIndex: number, onSelect: (index: numbe
       tabIndex,
       onFocus: () => setFocusedIndex(index),
       onKeyDown: (event: NativeSyntheticEvent<KeyboardEvent>) => {
-        const { key, altKey, ctrlKey, metaKey, isComposing, repeat } = event.nativeEvent;
-        if (disabled || altKey || ctrlKey || metaKey || isComposing) return;
+        const { key, altKey, ctrlKey, metaKey, repeat } = event.nativeEvent;
+        if (shouldIgnoreImeSubmit(event)) {
+          if (key === 'Enter' || key === ' ') event.preventDefault();
+          return;
+        }
+        if (disabled || altKey || ctrlKey || metaKey) return;
         if (role === 'tab' && key === ' ') {
           event.preventDefault();
           if (!repeat) onSelect(index);

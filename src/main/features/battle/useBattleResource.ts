@@ -222,10 +222,17 @@ export function useBattleResource({
     [peekDisplay],
   );
 
+  const loadBattleLogHtml = useCallback((logId: number) => api.fetchBattleLogHtml(logId), [api]);
+
   const loadBattleStats = useCallback(
     (period?: AdventureMapStatsPeriod, date?: string): Promise<BattleStatsResponse> =>
       readDisplay(statsDisplayKey(period, date), () => api.fetchBattleStats(period, date)),
     [api, readDisplay],
+  );
+
+  const peekBattleStats = useCallback(
+    (period?: AdventureMapStatsPeriod, date?: string) => peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date)),
+    [peekDisplay],
   );
 
   return {
@@ -243,9 +250,9 @@ export function useBattleResource({
     confirmBattleAvailability,
     run: runBattle,
     peekLogs: peekBattleLogs,
-    peekStats: (period?: AdventureMapStatsPeriod, date?: string) => peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date)),
+    peekStats: peekBattleStats,
     loadLogs: loadBattleLogs,
-    loadLogHtml: (logId: number) => api.fetchBattleLogHtml(logId),
+    loadLogHtml: loadBattleLogHtml,
     loadStats: loadBattleStats,
   };
 }
