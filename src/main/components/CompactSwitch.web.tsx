@@ -14,7 +14,6 @@ export function CompactSwitch({ value = false, disabled, onValueChange, style, .
         aria-label={props.accessibilityLabel}
         aria-description={props.accessibilityHint}
         aria-checked={value}
-        data-testid={props.testID}
         disabled={disabled}
         onClick={() => onValueChange?.(!value)}
         style={{

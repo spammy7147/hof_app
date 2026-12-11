@@ -624,7 +624,6 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
         });
       }}
       style={style}
-      testID="party-preset-folder-drop-target"
     >
       {children}
     </View>
@@ -687,7 +686,6 @@ export const PartyPresetFolderEditor = memo(function PartyPresetFolderEditor({
             styles.dragPreview,
             { top: dragPreview.contentY - scrollOffsetRef.current - 22 },
           ]}
-          testID="party-preset-folder-drag-preview"
         >
           <Text numberOfLines={1} style={styles.dragPreviewText}>
             {index.foldersById.get(dragPreview.folderId)?.name ?? ''}
@@ -794,7 +792,6 @@ const FolderEditorRow = memo(function FolderEditorRow({
         ref={registerSwipeableNode}
         renderRightActions={renderRightActions}
         rightThreshold={40}
-        testID={`party-preset-folder-swipeable-${row.folderId}`}
       >
         <View
           onLayout={onRowLayout}
@@ -803,25 +800,23 @@ const FolderEditorRow = memo(function FolderEditorRow({
             { paddingLeft: indentation },
             dropZone === 'inside' && styles.insideDropTarget,
           ]}
-          testID={`party-preset-folder-row-${row.folderId}`}
         >
         {Array.from({ length: connectorCount }, (_, connectorIndex) => (
           <View
             key={connectorIndex}
             pointerEvents="none"
             style={[styles.treeConnector, { left: 8 + connectorIndex * 16 }]}
-            testID={`party-preset-folder-connector-${row.folderId}`}
           />
         ))}
         <View pointerEvents="none" style={styles.dropFeedbackLayer}>
           {dropZone === 'before' ? (
-            <View style={[styles.insertionLine, styles.insertionLineBefore]} testID={`party-preset-folder-drop-line-before-${row.folderId}`} />
+            <View style={[styles.insertionLine, styles.insertionLineBefore]} />
           ) : null}
           {dropZone === 'inside' ? (
-            <View style={styles.insideOutline} testID={`party-preset-folder-drop-inside-${row.folderId}`} />
+            <View style={styles.insideOutline} />
           ) : null}
           {dropZone === 'after' ? (
-            <View style={[styles.insertionLine, styles.insertionLineAfter]} testID={`party-preset-folder-drop-line-after-${row.folderId}`} />
+            <View style={[styles.insertionLine, styles.insertionLineAfter]} />
           ) : null}
         </View>
         {row.hasChildren ? (

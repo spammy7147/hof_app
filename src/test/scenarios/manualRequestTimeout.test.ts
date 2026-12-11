@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { BattleMapResponse, BattleResultResponse, FishingResponse, HofCharacter, PartyPresetCatalogResponse, ShopResponse } from '../../main/types/api';
-import { App, api, refreshTokenStorage, ui } from './nativeApp';
+import { serveScenarioBackend } from './backendStub';
+import { App, api, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 afterEach(async () => {
-  await ui.cleanup();
-  await api.clearLocalSession();
+  await resetNativeAppState();
 });
 
 it('전송이 취소에 응답하지 않아도 수동 전투 대기와 전역 잠금이 끝난다', async (t) => {
@@ -497,23 +497,16 @@ async function openAuthenticatedApp() {
 }
 
 function serveBackend(t: TestContext, respond: (path: string, init?: RequestInit) => Response | Promise<Response | undefined> | undefined) {
-  const reads: Record<string, unknown> = {
-    '/api/status': { accountId: 1, playerName: '수동 요청 계정', funds: 500, timeCurrent: 80, timeMax: 100 },
-    '/api/automation/unified': { entries: [], runtime: { lifecycle: 'STOPPED', warnings: [], dailyRefresh: { status: 'PENDING' } } },
-    '/api/characters': [], '/api/characters/sync-jobs/current': null, '/api/characters/operation-jobs/current': { job: null },
-    '/api/party-presets/catalog': { folders: [], presets: [] },
-    '/api/captcha/pass-maintenance': { enabled: false, lifecycleState: 'DISABLED', passState: 'UNKNOWN', userActionRequired: false },
-  };
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const path = new URL(String(input)).pathname;
-    const response = await respond(path, init);
-    if (response) return response;
-    if (path === '/api/auth/refresh' || path === '/api/auth/login') return Response.json({
-      accessToken: 'manual-access', tokenType: 'Bearer', refreshToken: 'manual-refresh',
-      accessTokenExpiresAt: '2060-01-01T00:00:00Z', refreshTokenExpiresAt: '2060-02-01T00:00:00Z',
-    });
-    return Object.hasOwn(reads, path)
-      ? Response.json(reads[path])
-      : new Response(null, { status: 404 });
+  return serveScenarioBackend(t, {
+    accessToken: 'manual-access',
+    refreshToken: 'manual-refresh',
+    requireAuth: false,
+    reads: {
+      '/api/status': {
+        accountId: 1, playerName: '수동 요청 계정', funds: 500, timeCurrent: 80, timeMax: 100, work: '', auction: '',
+        totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt: '2026-09-04T00:00:00Z',
+      },
+    },
+    respond: ({ path, init }) => respond(path, init),
   });
 }

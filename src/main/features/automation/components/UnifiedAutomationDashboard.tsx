@@ -172,7 +172,7 @@ export function UnifiedAutomationDashboard({
         {running && current != null ? <Text style={styles.reevaluate}>현재 행동이 끝나면 전체 우선순위를 다시 확인합니다.</Text> : null}
       </View>
 
-      <View testID="automation-action-row" style={styles.actionRow}>
+      <View style={styles.actionRow}>
         {runtime.lifecycle === 'STOPPED' ? (
           <ActionButton disabled={busy} icon={Play} label="실행" onPress={() => onChangeState('start')} />
         ) : null}
@@ -260,7 +260,7 @@ function CurrentAction({ current }: { current: TypedAutomationCurrentActionRespo
       : current.actionLabel.trim() || nextWorkFallback;
 
   return (
-    <View testID="current-automation-action" style={styles.currentAction}>
+    <View style={styles.currentAction}>
       {current.entryDisplayName ? <Text style={styles.currentGroup}>{current.entryDisplayName}</Text> : null}
       <Text style={styles.actionLabel}>{actionLabel}</Text>
       {current.questName ? <Text style={styles.currentTitle}>{current.questName}</Text> : null}

@@ -35,7 +35,7 @@ export function TownDetailShell({ menu, onBack, children }: TownDetailShellProps
           <Text style={styles.backIcon}>‹</Text>
         </Pressable>
         <View style={styles.heading}>
-          <Text accessibilityRole="header" accessible ref={titleRef} style={styles.title} testID="town-detail-title">
+          <Text accessibilityRole="header" accessible ref={titleRef} style={styles.title}>
             {menu.label}
           </Text>
           <Text style={styles.subtitle}>마을 · {categoryLabel(menu.categoryId)}</Text>

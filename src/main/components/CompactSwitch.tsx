@@ -4,15 +4,14 @@ import { theme } from '../styles/theme';
 
 export type CompactSwitchProps = Pick<SwitchProps,
   'value' | 'disabled' | 'onValueChange' | 'style' | 'accessibilityLabel' |
-  'accessibilityHint' | 'testID' | 'trackColor' | 'thumbColor'>;
+  'accessibilityHint' | 'trackColor' | 'thumbColor'>;
 
 /** 시각 크기는 유지하고 스위치 하나의 조작 영역을 44 이상 확보한다. */
-export function CompactSwitch({ value = false, disabled, onValueChange, style, accessibilityLabel, accessibilityHint, testID, ...props }: CompactSwitchProps) {
+export function CompactSwitch({ value = false, disabled, onValueChange, style, accessibilityLabel, accessibilityHint, ...props }: CompactSwitchProps) {
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      testID={testID}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled: disabled ?? false }}
       disabled={disabled}

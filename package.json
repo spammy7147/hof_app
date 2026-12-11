@@ -46,7 +46,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "build:extension": "expo export --platform web && node scripts/prepare-chrome-extension.mjs",
-    "test": "tsx --test \"src/test/scenarios/*.test.ts\"",
+    "test": "tsx --test \"src/test/**/*.test.ts\"",
     "check:design": "node scripts/check-ui-design.mjs",
     "typecheck": "npm run check:design && tsc --noEmit"
   },

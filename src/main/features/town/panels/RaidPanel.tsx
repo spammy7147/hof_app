@@ -116,11 +116,11 @@ export function RaidPanel({ api, resolveCaptcha, onOpenBattle }: Props) {
       header={<View style={styles.section}><Text style={styles.title}>전투 정보실</Text><Text style={styles.hint}>레이드 모집 상태를 확인하고 기존 RAID 전투 화면으로 연결합니다.</Text>
         {data.myStatus ? <Text accessibilityLiveRegion="polite" style={styles.status}>{data.myStatus}</Text> : null}
         {applyWaitMessage ? <Text accessibilityLiveRegion="polite" style={styles.wait}>{applyWaitMessage}</Text> : null}
-        <View testID="raid-global-actions" style={styles.actions}>{GLOBAL_ACTIONS.map((action) => <ActionButton key={action} label={ACTION_LABEL[action]} grouped
+        <View style={styles.actions}>{GLOBAL_ACTIONS.map((action) => <ActionButton key={action} label={ACTION_LABEL[action]} grouped
           disabled={busy || (action !== 'REFRESH' && !town.canSubmit) || !canUseGlobalAction(data, action)} onPress={action === 'REFRESH' ? refresh : () => perform(action, null)} />)}</View>
       </View>}
       footer={<View style={styles.section}>
-        {selected ? <><Text style={styles.selectedTitle}>{selected.name}</Text><View testID="raid-selected-actions" style={styles.actions}>
+        {selected ? <><Text style={styles.selectedTitle}>{selected.name}</Text><View style={styles.actions}>
           {RAID_ACTIONS.map((action) => <ActionButton key={action} label={ACTION_LABEL[action]} grouped
             disabled={!town.canSubmit || busy || !canUseRaidAction(selected, action, registerBlocked, data.applyWait)}
             onPress={() => perform(action, selected.id)} />)}

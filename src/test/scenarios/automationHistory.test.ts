@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
 import type { AutomationConvergenceStatus, AutomationHistoryPage } from '../../main/types/api';
-import { App, api, deviceAlert, refreshTokenStorage, ui } from './nativeApp';
+import { serveScenarioBackend } from './backendStub';
+import { App, deviceAlert, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
 const historyPath = '/api/automation/unified/history';
 const convergencePath = '/api/automation/unified/convergence';
 const observedAt = '2026-12-11T00:00:00Z';
 
 afterEach(async () => {
-  await ui.cleanup();
-  await api.clearLocalSession();
+  await resetNativeAppState();
 });
 
 it('자동화 기록을 한 번 새로고침하면 최근 판단, 판단 이력, 결과 확인 상태가 갱신된다', async (t) => {
@@ -41,7 +41,7 @@ it('자동화 기록을 한 번 새로고침하면 최근 판단, 판단 이력,
   assert.equal(ui.screen.queryByText('기존 다음 페이지 · 판단'), null);
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 더 보기' }));
   assert.ok(await ui.screen.findByText('갱신된 다음 페이지 · 판단'));
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh']);
 });
 
 for (const failedArea of ['판단 이력', '결과 확인 상태']) {
@@ -95,7 +95,7 @@ for (const failedArea of ['판단 이력', '결과 확인 상태']) {
     assert.ok(await ui.screen.findByText('재조회한 판단'));
     assert.ok(await ui.screen.findByText('재조회한 상태'));
     assert.equal(ui.screen.queryByText(failure), null);
-    assert.deepEqual(writes, []);
+    assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh']);
   });
 }
 
@@ -173,7 +173,7 @@ it('보류 해제 전에 시작한 상태 조회가 늦게 끝나도 해제 상�
   await user.press(ui.screen.getByRole('button', { name: '자동화 기록 새로고침' }));
   assert.ok(await ui.screen.findByText('보류 해제 후 새 판단'));
   assert.ok(ui.screen.getByText('보류 해제 후 새 판단 · 판단'));
-  assert.deepEqual(writes, [releasePath]);
+  assert.deepEqual(writes.map(({ path }) => path), ['/api/auth/refresh', releasePath]);
 });
 
 it('화면을 나갔다 다시 열면 이전 화면에서 시작한 응답을 표시하지 않는다', async (t) => {
@@ -234,35 +234,14 @@ function convergenceStatus(reason: string): AutomationConvergenceStatus {
 }
 
 function serveBackend(t: TestContext, respond: (method: string, url: URL) => Response | Promise<Response> | undefined) {
-  const writes: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
-    const method = init?.method ?? 'GET';
-    assert.equal(url.origin, 'https://backend.test');
-    if (method === 'POST' && url.pathname === '/api/auth/refresh') return Response.json({
-      accessToken: 'scenario-access', tokenType: 'Bearer', refreshToken: 'stored-session',
-      accessTokenExpiresAt: '2060-01-01T00:00:00Z', refreshTokenExpiresAt: '2060-02-01T00:00:00Z',
-    });
-    if (method === 'GET' && url.pathname === '/api/app-releases/android/latest') return Response.json({ updateAvailable: false });
-    if (method !== 'GET') writes.push(url.pathname);
-    const response = respond(method, url);
-    if (response) return response;
-    switch (url.pathname) {
-      case '/api/status': return Response.json({
+  return serveScenarioBackend(t, {
+    refreshToken: 'stored-session',
+    reads: {
+      '/api/status': {
         accountId: 1, playerName: '시나리오 계정', funds: 1000, timeCurrent: 80, timeMax: 100, work: '', auction: '',
         totalCharacterCount: 0, synchronizedCharacterCount: 0, characterSyncRequired: false, observedAt,
-      });
-      case '/api/automation/unified': return Response.json({ entries: [], runtime: {
-        lifecycle: 'STOPPED', stopReason: null, nextAttemptAt: null, warnings: [], lastError: null,
-        currentAction: null, dailyRefresh: { status: 'PENDING', refreshDate: null, refreshedAt: null },
-      } });
-      case '/api/characters': return Response.json([]);
-      case '/api/characters/sync-jobs/current': return Response.json(null);
-      case '/api/characters/operation-jobs/current': return Response.json({ job: null });
-      case '/api/party-presets/catalog': return Response.json({ folders: [], presets: [] });
-      case '/api/captcha/pass-maintenance': return Response.json({ enabled: false, lifecycleState: 'DISABLED', passState: 'UNKNOWN', userActionRequired: false });
-      default: return new Response(null, { status: 404 });
-    }
-  });
-  return writes;
+      },
+    },
+    respond: ({ method, url }) => respond(method, url),
+  }).writes;
 }

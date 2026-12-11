@@ -137,7 +137,7 @@ export function CharacterItemsScreen({
         style={styles.list}
       />
       {chosen && (
-        <View testID="item-use-footer" style={styles.bottom}>
+        <View style={styles.bottom}>
           <View style={styles.body}>
             <Text style={styles.name}>{chosen.name}</Text>
             <Text style={styles.description}>

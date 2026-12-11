@@ -328,6 +328,27 @@ export class BackendApiClient {
     await this.clearTokenState(epoch);
   }
 
+  /** 테스트 하네스에서 단일 client 인스턴스의 메모리·저장소 상태를 초기값으로 되돌린다. */
+  async resetForTest(): Promise<void> {
+    this.tokenBroadcastListeners.clear();
+    this.manualActionListeners.clear();
+    this.hofStatusListeners.clear();
+    this.sessionRefreshListeners.clear();
+    const epoch = this.beginAuthMutation();
+    this.disposed = false;
+    this.acceptsSessionTokenBroadcasts = true;
+    this.acceptsPushRegistrations = true;
+    this.sessionMutationsBlocked = false;
+    this.androidPushTargetId = null;
+    this.inFlightPushRegistrations.clear();
+    this.refreshFlight = null;
+    this.pendingLogoutToken = null;
+    this.cancelManualMutation = undefined;
+    this.manualActionEpoch = null;
+    await this.tokenStorage.removePendingLogout?.().catch(() => undefined);
+    await this.clearTokenState(epoch);
+  }
+
   /** SSE 연결에서도 같은 Bearer 값을 사용할 수 있도록 현재 메모리 Access Token을 읽는다. */
   getAccessToken(): string | null {
     return this.accessToken;
@@ -1194,8 +1215,10 @@ export class BackendApiClient {
     try {
       return await operation();
     } finally {
-      this.manualActionEpoch = null;
-      if (epoch === this.authEpoch) this.notifyManualActionState();
+      if (this.manualActionEpoch === epoch) {
+        this.manualActionEpoch = null;
+        if (epoch === this.authEpoch) this.notifyManualActionState();
+      }
     }
   }
 
