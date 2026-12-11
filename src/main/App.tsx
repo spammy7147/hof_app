@@ -368,6 +368,7 @@ function AuthenticatedApp({
     <MainScreen
         session={session}
         status={status}
+        manualActionPending={manualActionPending}
         battle={battle}
         characterHub={characterHub}
         characterSyncLabel={characterSyncLabel}
@@ -405,19 +406,6 @@ function AuthenticatedApp({
           onRetryStatus={bootstrap.retryStatus}
           status={bootstrap.status}
         />
-      ) : null}
-      {manualActionPending && !characterSyncLabel && characterHub.deepSync.status !== 'running' && !characterHub.deepSync.recoveryBusy ? (
-        <View
-          accessibilityLabel="요청 처리 중"
-          accessibilityLiveRegion="polite"
-          accessibilityRole="progressbar"
-          style={styles.manualActionOverlay}
-        >
-          <View style={styles.manualActionCard}>
-            <ActivityIndicator color={theme.colors.accentGreen} />
-            <Text style={styles.manualActionText}>요청 처리 중</Text>
-          </View>
-        </View>
       ) : null}
       <CaptchaChallengeModal
         visible={captchaModalVisible}
@@ -492,28 +480,6 @@ const styles = StyleSheet.create({
   bootText: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.body,
-  },
-  manualActionOverlay: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    backgroundColor: theme.colors.overlay,
-    justifyContent: "center",
-  },
-  manualActionCard: {
-    alignItems: "center",
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderStrong,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.xl,
-    paddingVertical: theme.spacing.lg,
-  },
-  manualActionText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.body,
-    fontWeight: "700",
   },
   bootstrapRecovery: {
     backgroundColor: theme.colors.surface,

@@ -174,7 +174,8 @@ export class BackendApiClient {
   private readonly manualActionListeners = new Set<(pending: boolean) => void>();
   private readonly hofStatusListeners = new Set<(status: HofObservedStatusResponse) => void>();
   private readonly sessionRefreshListeners = new Set<(event: SessionRefreshEvent) => void>();
-  private manualActionPending = false;
+  /** 인증 세대가 바뀌어도 이미 시작한 작업이 끝날 때까지 제출을 막는다. */
+  private manualActionEpoch: number | null = null;
   private sessionMutationsBlocked = false;
   private androidPushTargetId: number | null = null;
   private acceptsPushRegistrations = true;
@@ -346,10 +347,10 @@ export class BackendApiClient {
     };
   }
 
-  /** HOF에 보내는 수동 action의 단일 실행 상태를 앱 전역 로딩 UI에 전달한다. */
+  /** 현재 인증 세대의 수동 요청 진행 상태를 알린다. */
   subscribeManualActionState(listener: (pending: boolean) => void): () => void {
     this.manualActionListeners.add(listener);
-    listener(this.manualActionPending);
+    listener(this.isCurrentManualActionPending);
     return () => this.manualActionListeners.delete(listener);
   }
 
@@ -1186,19 +1187,25 @@ export class BackendApiClient {
 
   /** 수동 HOF action은 연타로 중복 전송되지 않게 앱 전체에서 한 번에 하나만 허용한다. */
   private async runManualAction<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.manualActionPending) throw new ManualActionBusyError();
-    this.manualActionPending = true;
+    if (this.manualActionEpoch != null) throw new ManualActionBusyError();
+    const epoch = this.authEpoch;
+    this.manualActionEpoch = epoch;
     this.notifyManualActionState();
     try {
       return await operation();
     } finally {
-      this.manualActionPending = false;
-      this.notifyManualActionState();
+      this.manualActionEpoch = null;
+      if (epoch === this.authEpoch) this.notifyManualActionState();
     }
   }
 
+  private get isCurrentManualActionPending(): boolean {
+    return this.manualActionEpoch === this.authEpoch;
+  }
+
   private notifyManualActionState(): void {
-    for (const listener of this.manualActionListeners) listener(this.manualActionPending);
+    const pending = this.isCurrentManualActionPending;
+    for (const listener of this.manualActionListeners) listener(pending);
   }
 
   /** 로그인·갱신·로그아웃처럼 401 자동 갱신 대상이 아닌 공개 인증 요청을 실행한다. */
@@ -1353,8 +1360,10 @@ export class BackendApiClient {
   }
 
   private beginAuthMutation(): number {
+    const wasManualActionPending = this.isCurrentManualActionPending;
     this.authEpoch += 1;
     this.cancelManualMutation?.();
+    if (wasManualActionPending) this.notifyManualActionState();
     return this.authEpoch;
   }
 
