@@ -63,6 +63,60 @@ it('새 로그인 세대로 전환하면 끝나지 않은 요청을 취소하고
   assert.deepEqual(paths, ['/api/battles/run', '/api/auth/login', '/api/town/fishing/actions/START']);
 });
 
+it('이전 로그인에서 끝나지 않은 작업은 다시 로그인한 화면에 표시되지 않지만 중복 제출을 막는다', async (t) => {
+  const oldResponse = Promise.withResolvers<Response>();
+  const oldOutcome = Promise.withResolvers<unknown>();
+  const writes: string[] = [];
+  const fishingAction = '/api/town/fishing/actions/START';
+  let accountSwitched = false;
+  serveBackend(t, (path) => {
+    if (path === '/api/auth/logout') return new Response(null, { status: 204 });
+    if (path === '/api/auth/login') accountSwitched = true;
+    if (path === '/api/status' && accountSwitched) {
+      return Response.json({ accountId: 2, playerName: '새 수동 요청 계정', funds: 350, timeCurrent: 60, timeMax: 100 });
+    }
+    if (path === '/api/characters/patterns/load') {
+      writes.push(path);
+      return oldResponse.promise;
+    }
+    if (path === fishingAction) {
+      writes.push(path);
+      return Response.json({ primaryAction: 'CATCH' });
+    }
+  });
+
+  const user = ui.userEvent.setup();
+  await openAuthenticatedApp();
+  await ui.act(() => {
+    void api.runManualSequence(async (requests) => {
+      await requests.loadSavedPattern(1, '1');
+      return requests.loadSavedPattern(1, '2');
+    }).then(oldOutcome.resolve, oldOutcome.resolve);
+  });
+  t.after(async () => {
+    oldResponse.resolve(Response.json({}));
+    await oldOutcome.promise;
+  });
+  assert.ok(ui.screen.getByRole('progressbar', { name: '요청 처리 중' }));
+
+  await user.press(ui.screen.getByRole('button', { name: '앱 설정 열기' }));
+  await user.press(ui.screen.getByRole('button', { name: '로그아웃' }));
+  await user.type(await ui.screen.findByPlaceholderText('HOF ID'), 'another-account');
+  await user.type(ui.screen.getByPlaceholderText('비밀번호'), 'scenario-password');
+  await user.press(ui.screen.getByRole('button', { name: '로그인' }));
+  assert.ok(await ui.screen.findByText('새 수동 요청 계정'));
+  assert.ok(ui.screen.queryByRole('progressbar', { name: '요청 처리 중' }) == null);
+  await assert.rejects(api.submitTownAction(fishingAction, undefined), { name: 'ManualActionBusyError' });
+  assert.deepEqual(writes, ['/api/characters/patterns/load']);
+
+  await ui.act(async () => {
+    oldResponse.resolve(Response.json({}));
+    assert.match(String(await oldOutcome.promise), /로그인 세션이 변경/);
+    await api.submitTownAction(fishingAction, undefined);
+  });
+  assert.deepEqual(writes, ['/api/characters/patterns/load', fishingAction]);
+});
+
 it('인증 실패가 확인된 요청은 갱신 후 한 번 재시도하고 확인된 CAPTCHA 오류를 전달한다', async (t) => {
   await refreshTokenStorage.save('stored-manual-session');
   let writes = 0;
@@ -171,15 +225,18 @@ for (const failure of ['응답 유실', 'UNKNOWN 응답']) {
       shopId: 'general', stale: false, lastVerifiedAt: null, result: null,
       items: [{ id: 'potion', label: '회복 포션', selectable: true, price: 50, quantity: 2, type: null, detail: null, imageUrl: null }],
     } satisfies ShopResponse;
+    const finishPurchase = Promise.withResolvers<void>();
+    t.after(() => finishPurchase.resolve());
     let failShopRead = false;
     const writes: unknown[] = [];
-    serveBackend(t, (path, init) => {
+    serveBackend(t, async (path, init) => {
       if (path === '/api/town/shops/general') {
         return failShopRead ? new Response(null, { status: 503 }) : Response.json(shop);
       }
       if (path === '/api/town/shops/general/purchase') {
         writes.push(JSON.parse(String(init?.body)));
         if (writes.length === 1) {
+          await finishPurchase.promise;
           if (failure === '응답 유실') throw new TypeError('Network request failed');
           return Response.json({ ...shop, result: { status: 'UNKNOWN', messages: [], items: [], refreshRequired: true } });
         }
@@ -193,6 +250,19 @@ for (const failure of ['응답 유실', 'UNKNOWN 응답']) {
     await user.press(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
     await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
 
+    assert.ok(ui.screen.getByRole('progressbar', { name: '요청 처리 중' }));
+    await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+    await user.press(ui.screen.getByRole('tab', { name: '홈' }));
+    assert.ok(await ui.screen.findByText('수동 요청 계정'));
+    assert.ok(ui.screen.getByRole('progressbar', { name: '요청 처리 중' }));
+    await user.press(ui.screen.getByRole('tab', { name: '마을' }));
+    await user.press(ui.screen.getByRole('button', { name: '일반상점 열기' }));
+    await user.press(await ui.screen.findByRole('checkbox', { name: '회복 포션 선택' }));
+    await user.press(ui.screen.getByRole('button', { name: '장바구니 구매' }));
+    assert.ok(await ui.screen.findByText(/다른 요청/));
+    assert.equal(writes.length, 1);
+
+    await ui.act(() => finishPurchase.resolve());
     assert.ok(await ui.screen.findByText(/결과 미확인/));
     assert.equal(ui.screen.queryByText('요청 처리 중'), null);
     assert.equal(ui.screen.queryByRole('button', { name: '장바구니 구매', disabled: false }), null);
@@ -426,7 +496,7 @@ async function openAuthenticatedApp() {
   assert.ok(await ui.screen.findByText('수동 요청 계정'));
 }
 
-function serveBackend(t: TestContext, respond: (path: string, init?: RequestInit) => Response | Promise<Response> | undefined) {
+function serveBackend(t: TestContext, respond: (path: string, init?: RequestInit) => Response | Promise<Response | undefined> | undefined) {
   const reads: Record<string, unknown> = {
     '/api/status': { accountId: 1, playerName: '수동 요청 계정', funds: 500, timeCurrent: 80, timeMax: 100 },
     '/api/automation/unified': { entries: [], runtime: { lifecycle: 'STOPPED', warnings: [], dailyRefresh: { status: 'PENDING' } } },

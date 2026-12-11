@@ -3,7 +3,7 @@ import {
   useCallback,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { BattleResource } from "../features/battle/useBattleResource";
@@ -46,6 +46,7 @@ type CharacterSubTabId = "characters" | "presets";
 type MainScreenProps = CharacterSyncControls & {
   session: MainSession | null;
   status: HofStatusResponse | null;
+  manualActionPending: boolean;
   battle: BattleResource;
   characterHub: CharacterManagementHubResource;
   notice: string | null;
@@ -69,6 +70,7 @@ type MainScreenProps = CharacterSyncControls & {
 export function MainScreen({
   session,
   status,
+  manualActionPending,
   battle,
   characterHub,
   characterSyncLabel,
@@ -199,6 +201,15 @@ export function MainScreen({
             </FixedBottomActionHost>
           </View>}
         </FixedBottomActionHost>
+      </View>
+
+      <View aria-live="polite">
+        {manualActionPending ? (
+          <View accessible role="progressbar" aria-label="요청 처리 중" style={styles.manualActionStatus}>
+            <ActivityIndicator aria-hidden color={theme.colors.accentGreen} size="small" />
+            <Text style={styles.manualActionText}>요청 처리 중</Text>
+          </View>
+        ) : null}
       </View>
 
       {showBottomTabs ? (
@@ -494,6 +505,22 @@ const styles = StyleSheet.create({
   },
   fullScreenContent: {
     backgroundColor: theme.colors.background,
+  },
+  manualActionStatus: {
+    alignItems: "center",
+    backgroundColor: theme.colors.header,
+    borderTopColor: theme.colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: theme.spacing.md,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingVertical: theme.spacing.xs,
+  },
+  manualActionText: {
+    color: theme.colors.text,
+    flexShrink: 1,
+    fontSize: theme.fontSize.caption,
+    lineHeight: theme.lineHeight.caption,
   },
   tabPanel: {
     flex: 1,
