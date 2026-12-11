@@ -220,7 +220,7 @@ function ColosseumShopPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   const item = data.items.find((row) => row.id === selected[0] && row.selectable);
   const quantity = Number(quantityText);
   const min = item?.minQuantity ?? 1;
-  const max = Math.min(item?.maxQuantity ?? 999, 2_147_483_647);
+  const max = Math.min(item?.maxQuantity ?? 2_147_483_647, 2_147_483_647);
   const valid = /^\d+$/.test(quantityText) && Number.isSafeInteger(quantity) && quantity >= min && quantity <= max;
   const rows = data.items.map((row): TownRowResponse => ({ id: row.id, label: row.label, detail: row.detail, imageUrl: row.imageUrl ?? null, price: row.cost, quantity: row.owned, selectable: row.selectable }));
   return <View style={styles.container}><TownItemList rows={rows} selectionMode="single" selectedIds={selected} onSelectionChange={setSelected}

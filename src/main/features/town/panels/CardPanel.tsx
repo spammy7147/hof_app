@@ -11,7 +11,7 @@ import type {
   CardPairResponse, CardSellRequest, CardSellResponse, CardUpgradeRequest, SoulEchoFuseRequest,
   SoulEchoResponse, TownActionResultResponse, TownRowResponse,
 } from '../../../types/api';
-import type { TownApi } from '../api/townApi';
+import { soulEchoPath, type TownApi } from '../api/townApi';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownCategoryDropdown } from '../components/TownCategoryDropdown';
 import { TownItemList } from '../components/TownItemList';
@@ -147,41 +147,87 @@ function cardSellMax(card: Pick<CardItemResponse, 'maxQuantity' | 'owned'>): num
 
 function SoulEchoPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   const [selected, setSelected] = useState<string[]>([]);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [requestedCategoryId, setRequestedCategoryId] = useState<string | null>(null);
+  const [lastCategories, setLastCategories] = useState<SoulEchoResponse['categories']>([]);
   const search = useDebouncedSearch();
   const query = search.filter.trim().toLowerCase();
-  const [response, setResponse] = useState<SoulEchoResponse | null>(null);
-  const load = useCallback(() => api.load<SoulEchoResponse>('/api/town/cards/soul-echo'), [api]);
-  const submitAction = useCallback(async (request: SoulEchoFuseRequest) => { const next = await api.submit<SoulEchoFuseRequest, SoulEchoResponse>('/api/town/cards/soul-echo', request); setResponse(next); return next.result ?? info('소울 에코 융합 결과를 갱신했습니다.'); }, [api]);
-  const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'soul-echo', onReloaded: () => setResponse(null) }); const data = response ?? town.data;
-  const filteredOwned = useMemo(() => data?.ownedEchoes.filter((it) => `${it.region ?? ''} ${it.name}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [], [data, query]);
-  useEffect(() => { if (!data) return; const live = new Set(data.recipes.map((it) => `recipe:${it.id}`)); setSelected((current) => current.filter((id) => live.has(id))); }, [data]);
-  if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} retry={town.reload} />;
-  const categoryId = data.categories.some((category) => category.id === selectedCategoryId) ? selectedCategoryId : data.currentCategoryId;
-  const currentCategory = data.categories.find((category) => category.id === data.currentCategoryId);
-  const recipes = data.recipes.filter((recipe) => recipe.category === categoryId
+  const path = soulEchoPath(requestedCategoryId);
+  const load = useCallback(async () => {
+    const next = await api.load<SoulEchoResponse>(path);
+    if (requestedCategoryId != null && next.currentCategoryId !== requestedCategoryId) {
+      throw new Error('HOF에서 선택한 소울 에코 분류를 확인하지 못했습니다.');
+    }
+    return next;
+  }, [api, path, requestedCategoryId]);
+  const town = useTownFeature<SoulEchoResponse, SoulEchoFuseRequest>({
+    load,
+    submitAction: (request) => api.submit<SoulEchoFuseRequest, SoulEchoResponse>(soulEchoPath(), request),
+    projectAction: (raw) => {
+      const data = raw as SoulEchoResponse;
+      return { data, result: data.result ?? info('소울 에코 융합 결과를 갱신했습니다.') };
+    },
+    resolveCaptcha,
+    featureKey: path,
+    onReloaded: (data) => setLastCategories(data.categories),
+  });
+  const { data, error, status } = town;
+  const categories = data?.categories ?? lastCategories;
+  const categoryId = requestedCategoryId ?? data?.currentCategoryId ?? null;
+  const currentCategory = categories.find((category) => category.id === categoryId);
+  const loading = status === 'idle' || status === 'loading';
+  const waitingForCaptcha = status === 'awaiting-captcha';
+  const reload = () => void town.reload().catch(() => undefined);
+  const recipes = (data?.recipes ?? []).filter((recipe) => recipe.category === categoryId
     && [recipe.label, ...recipe.requiredEchoes].join(' ').toLowerCase().includes(query));
+  const owned = data?.ownedEchoes.filter((echo) => `${echo.region ?? ''} ${echo.name}`.toLowerCase().includes(query)) ?? [];
+  useEffect(() => {
+    if (!data) return;
+    const live = new Set(data.recipes.filter((recipe) => recipe.selectable).map((recipe) => `recipe:${recipe.id}`));
+    setSelected((current) => current.filter((id) => live.has(id)));
+  }, [data]);
+
+  if (!data && !categories.length) {
+    if (waitingForCaptcha) return <Text accessibilityLiveRegion="polite" style={styles.muted}>HOF 인증을 기다리는 중...</Text>;
+    return <LoadState loading={loading} error={error} retry={town.reload} />;
+  }
+
   const rows: TownRowResponse[] = [
-    ...recipes.map((it) => ({ id: `recipe:${it.id}`, label: it.label, selectable: it.selectable && it.category === data.currentCategoryId, detail: [data.categories.find((category) => category.id === it.category)?.label ?? it.category, it.category !== data.currentCategoryId ? '현재 분류와 다름' : null, ...it.requiredEchoes, it.successBonus != null ? `성공 보정 +${it.successBonus}%` : null].filter(Boolean).join(' · '), imageUrl: null, price: it.cost, quantity: null })),
-    ...filteredOwned.map((it, index) => ({ id: `owned:${it.region ?? '기타'}:${it.name}:${index}`, label: it.name, selectable: false, detail: `보유 Echo · ${it.region ?? '기타'}`, imageUrl: null, price: null, quantity: it.quantity })),
+    ...recipes.map((recipe) => ({
+      id: `recipe:${recipe.id}`,
+      label: recipe.label,
+      selectable: recipe.selectable && recipe.category === data?.currentCategoryId,
+      detail: [currentCategory?.label, ...recipe.requiredEchoes, recipe.successBonus != null ? `성공 보정 +${recipe.successBonus}%` : null].filter(Boolean).join(' · '),
+      imageUrl: null,
+      price: recipe.cost,
+      quantity: null,
+    })),
+    ...owned.map((echo, index) => ({ id: `owned:${echo.region ?? '기타'}:${echo.name}:${index}`, label: echo.name, selectable: false, detail: `보유 Echo · ${echo.region ?? '기타'}`, imageUrl: null, price: null, quantity: echo.quantity })),
   ];
-  const recipeId = selected.find((id) => id.startsWith('recipe:'))?.slice('recipe:'.length); const recipe = recipes.find((it) => it.id === recipeId && it.selectable && it.category === data.currentCategoryId);
+  const recipe = recipes.find((recipe) => `recipe:${recipe.id}` === selected[0] && recipe.selectable && recipe.category === data?.currentCategoryId);
+  const result = data?.result ?? town.result;
   return <PanelList rows={rows} selectedIds={selected} selectionMode="single" onSelectionChange={setSelected}
+    selectionDisabled={!town.canSubmit} emptyMessage={null}
     fixedAction={<ActionButton label="소울 에코 융합" disabled={!categoryId || !recipe || !town.canSubmit} onPress={() => categoryId && recipe && void town.submit({ categoryCandidateId: categoryId, recipeCandidateId: recipe.id }).catch(() => undefined)} />}
     displayOnlyRow={(item) => item.id.startsWith('owned:')}
     header={<View style={styles.section}>
       <TownCategoryDropdown
-        data={{ currentCategoryId: categoryId, categories: data.categories.map((category) => ({ ...category, current: category.id === categoryId })) }}
+        data={{ currentCategoryId: categoryId, categories: categories.map((category) => ({ ...category, current: category.id === categoryId })) }}
         triggerLabel="소울 에코 분류 선택"
-        onSelect={(id) => { setSelectedCategoryId(id); setSelected([]); }}
-        disabled={town.status === 'submitting' || town.status === 'awaiting-captcha'}
+        onSelect={(id) => { setRequestedCategoryId(id); setSelected([]); }}
+        disabled={status === 'submitting' || waitingForCaptcha}
       />
       <SearchInput accessibilityLabel="소울 에코 레시피 및 보유 검색" value={search.query} onChangeText={search.changeQuery} placeholder="레시피·재료·지역 검색" />
-      {categoryId !== data.currentCategoryId && !recipes.length ? <Text style={styles.muted}>HOF에서 {currentCategory?.label ?? '현재 분류'}의 레시피를 확인했습니다. 선택한 분류의 레시피는 제공되지 않았습니다.</Text>
-        : !recipes.length ? <Text style={styles.muted}>표시할 레시피가 없습니다.</Text> : null}
-      {data.history.length ? <History lines={data.history.map((item) => (item.success ? '성공' : '실패') + ' · ' + item.text)} /> : null}
+      {loading ? <Text accessibilityLiveRegion="polite" style={styles.muted}>레시피를 불러오는 중...</Text> : null}
+      {waitingForCaptcha ? <Text accessibilityLiveRegion="polite" style={styles.muted}>HOF 인증을 기다리는 중...</Text> : null}
+      {data && !recipes.length && !loading && !waitingForCaptcha && !error ? <Text style={styles.muted}>표시할 레시피가 없습니다.</Text> : null}
+      {data?.history.length ? <History lines={data.history.map((item) => (item.success ? '성공' : '실패') + ' · ' + item.text)} /> : null}
     </View>}
-    footer={<View style={styles.section}>{!categoryId ? <Text accessibilityRole="alert" style={styles.error}>현재 품목 분류를 확인하지 못했습니다.</Text> : null}{data.result ?? town.result ? <TownActionResult result={(data.result ?? town.result)!} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>} />;
+    footer={<View style={styles.section}>
+      {data && !categoryId ? <Text accessibilityRole="alert" style={styles.error}>현재 품목 분류를 확인하지 못했습니다.</Text> : null}
+      {result ? <TownActionResult result={result} onRefresh={reload} /> : null}
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {error && !data ? <ActionButton label="레시피 다시 불러오기" disabled={false} onPress={reload} /> : null}
+    </View>} />;
 }
 
 function filterCards(cards: CardItemResponse[], query: string) {

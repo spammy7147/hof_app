@@ -15,6 +15,11 @@ type TownBackendTransport = Pick<BackendApiClient, 'fetchTownResource' | 'submit
 
 export type TownApi = ReturnType<typeof createTownApi>;
 
+export function soulEchoPath(categoryCandidateId?: string | null): TownApiPath {
+  const path = '/api/town/cards/soul-echo';
+  return categoryCandidateId == null ? path : `${path}?categoryCandidateId=${encodeURIComponent(categoryCandidateId)}`;
+}
+
 export type TownReadPreviewSnapshot = {
   verifiedAt: string;
   rows: TownRowResponse[];

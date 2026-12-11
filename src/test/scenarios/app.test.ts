@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it, type TestContext } from 'node:test';
 import React from 'react';
-import type { AutomationConvergenceStatus, HofCharacter, TypedAutomationAggregateResponse } from '../../main/types/api';
+import type { AutomationConvergenceStatus, ColosseumShopResponse, HofCharacter, SoulEchoResponse, TypedAutomationAggregateResponse } from '../../main/types/api';
 import { serveScenarioBackend, type ScenarioBackendOptions } from './backendStub';
 import { App, api, application, backHandler, deviceAlert, DeviceFile, installer, refreshTokenStorage, resetNativeAppState, ui } from './nativeApp';
 
@@ -1415,6 +1415,135 @@ it('옥션 검색은 목록을 다시 읽지 않고 낙찰 시세는 완성된 �
   assert.ok(await ui.screen.findByText('낙찰 시세가 0건입니다.'));
   await user.type(ui.screen.getByLabelText('낙찰 시세 검색어'), '철광석');
   await ui.waitFor(() => assert.deepEqual(marketQueries, [null, '철광석']));
+});
+
+it('소울 에코는 선택한 원본 분류로 조회하고 실패한 분류를 다시 확인한 뒤 해당 레시피만 융합한다', async (t) => {
+  const path = '/api/town/cards/soul-echo';
+  const categories = [
+    { id: 'type:weapon', label: '무기' },
+    { id: 'type:armor', label: '방어구' },
+    { id: 'type:special:card', label: '특수 카드' },
+  ];
+  function snapshot(category: string, recipes: Array<{ id: string; label: string; material: string }>): SoulEchoResponse {
+    return {
+      categories,
+      currentCategoryId: category,
+      recipes: recipes.map(({ id, label, material }) => ({
+        id, label, category, selectable: true, requiredEchoes: [material], cost: 500, successBonus: null,
+      })),
+      ownedEchoes: [], history: [], result: null,
+    };
+  }
+  const armor = Promise.withResolvers<Response>();
+  t.after(() => { armor.resolve(Response.json(snapshot('type:armor', []))); });
+  const special = snapshot('type:special:card', [
+    { id: 'recipe:rare', label: '특수 희귀 에코', material: '월광 가루' },
+    { id: 'recipe:normal', label: '특수 일반 에코', material: '별빛 가루' },
+  ]);
+  const reads: string[] = [];
+  let attempts = 0;
+  const { writes } = serveScenarioBackend(t, {
+    respond: ({ method, path: requestPath, url }) => {
+      if (requestPath !== path) return;
+      if (method === 'POST') return Response.json({
+        ...special,
+        result: { status: 'SUCCESS', messages: ['특수 희귀 에코 융합 완료'], items: [], refreshRequired: false },
+      });
+      reads.push(url.search);
+      const category = url.searchParams.get('categoryCandidateId');
+      if (category === 'type:armor') return armor.promise;
+      if (category === 'type:special:card') {
+        attempts += 1;
+        if (attempts === 1) return Response.json({ message: '특수 카드 분류를 확인하지 못했습니다.' }, { status: 503 });
+        return Response.json(special);
+      }
+      return Response.json(snapshot('type:weapon', [{ id: 'recipe:weapon', label: '무기 에코', material: '철 조각' }]));
+    },
+  });
+
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '소울 에코 교환 열기' }));
+  assert.ok(await ui.screen.findByRole('radio', { name: '무기 에코 선택' }));
+
+  async function selectCategory(label: string) {
+    await user.press(ui.screen.getByRole('button', { name: '소울 에코 분류 선택' }));
+    await user.press(ui.screen.getByRole('radio', { name: `${label} 분류` }));
+  }
+  await selectCategory('방어구');
+  assert.deepEqual(reads, ['', '?categoryCandidateId=type%3Aarmor']);
+  assert.ok(!ui.screen.queryByText('무기 에코'));
+  await selectCategory('특수 카드');
+  assert.ok(await ui.screen.findByText('특수 카드 분류를 확인하지 못했습니다.'));
+  assert.ok(ui.screen.getByRole('button', { name: '소울 에코 융합', disabled: true }));
+  await user.press(ui.screen.getByRole('button', { name: '레시피 다시 불러오기' }));
+  assert.ok(await ui.screen.findByRole('radio', { name: '특수 일반 에코 선택' }));
+  await ui.act(() => {
+    armor.resolve(Response.json(snapshot('type:armor', [{ id: 'recipe:armor', label: '방어구 에코', material: '갑옷 조각' }])));
+  });
+  assert.ok(!ui.screen.queryByText('방어구 에코'));
+
+  await user.type(ui.screen.getByLabelText('소울 에코 레시피 및 보유 검색'), '월광');
+  await ui.waitFor(() => assert.ok(!ui.screen.queryByText('특수 일반 에코')));
+  await user.press(ui.screen.getByRole('radio', { name: '특수 희귀 에코 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '소울 에코 융합', disabled: false }));
+  assert.ok(await ui.screen.findByText('특수 희귀 에코 융합 완료'));
+  assert.deepEqual(reads, ['', '?categoryCandidateId=type%3Aarmor', '?categoryCandidateId=type%3Aspecial%3Acard', '?categoryCandidateId=type%3Aspecial%3Acard']);
+  assert.deepEqual(writes.filter((write) => write.path === path), [
+    { method: 'POST', path, body: { categoryCandidateId: 'type:special:card', recipeCandidateId: 'recipe:rare' } },
+  ]);
+});
+
+it('콜로세움 교환소는 품목 이미지와 수량 범위를 사용하고 상한이 없는 품목은 정수 범위에서 교환한다', async (t) => {
+  const path = '/api/town/pvp/colosseum-shop';
+  const imageUrl = 'https://hof.zerosic.com/image/icon/potion.png';
+  const shop: ColosseumShopResponse = {
+    categories: [{ id: 'type:armor', label: '방어구', current: true }], currentCategoryId: 'type:armor',
+    items: [
+      { id: '10', label: '교환 물약', selectable: true, detail: null, cost: 10, owned: null, imageUrl, minQuantity: 2, maxQuantity: 4 },
+      { id: '11', label: '교환 재료', selectable: true, detail: null, cost: 1, owned: null, imageUrl: null, minQuantity: 1, maxQuantity: null },
+    ],
+    currencies: [], result: null,
+  };
+  const { writes } = serveScenarioBackend(t, {
+    reads: { [path]: shop },
+    respond: ({ method, path: requestPath }) => {
+      if (method === 'POST' && requestPath === `${path}/trade`) return Response.json({
+        ...shop,
+        result: { status: 'SUCCESS', messages: ['교환 완료'], items: [], refreshRequired: false },
+      });
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '콜로세움 교환소 열기' }));
+  const potion = await ui.screen.findByRole('radio', { name: '교환 물약 선택' });
+  assert.deepEqual(potion.queryAll((node) => node.type === 'Image').map((node) => node.props.source), [{ uri: imageUrl }]);
+  await user.press(potion);
+  assert.ok(ui.screen.getByText('2~4개'));
+
+  function changeQuantity(value: string) {
+    return ui.fireEvent.changeText(ui.screen.getByLabelText('교환 수량'), value);
+  }
+  assert.ok(ui.screen.getByRole('button', { name: '교환', disabled: true }));
+  await changeQuantity('5');
+  assert.ok(ui.screen.getByRole('button', { name: '교환', disabled: true }));
+  await changeQuantity('4');
+  assert.ok(ui.screen.getByRole('button', { name: '교환', disabled: false }));
+
+  await user.press(ui.screen.getByRole('radio', { name: '교환 재료 선택' }));
+  await changeQuantity('2147483648');
+  assert.ok(ui.screen.getByRole('button', { name: '교환', disabled: true }));
+  await changeQuantity('1000');
+  await user.press(ui.screen.getByRole('button', { name: '교환', disabled: false }));
+  assert.ok(await ui.screen.findByText('교환 완료'));
+  assert.deepEqual(writes.filter((write) => write.path === `${path}/trade`), [
+    { method: 'POST', path: `${path}/trade`, body: { candidateId: '11', categoryCandidateId: 'type:armor', quantity: 1000 } },
+  ]);
 });
 
 function serveRequiredUpdate(t: TestContext, options: ScenarioBackendOptions = {}) {
