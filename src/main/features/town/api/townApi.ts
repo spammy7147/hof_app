@@ -191,10 +191,10 @@ export function createTownApi(backend: TownBackendTransport) {
       notifyRecovery();
     },
     load<TResponse>(path: TownApiPath): Promise<TResponse> { return read<TResponse>(path); },
-    loadPost<TRequest, TResponse>(path: TownApiPath, request: TRequest): Promise<TResponse> {
+    loadPost<TRequest, TResponse>(path: TownApiPath, request: TRequest, signal?: AbortSignal): Promise<TResponse> {
       if (!active) return Promise.reject(new Error('로그인 계정이 변경되었습니다.'));
       if (!backend.queryTownResource) return Promise.reject(new Error('마을 조회 POST API가 연결되지 않았습니다.'));
-      return backend.queryTownResource<TRequest, TResponse>(path, request);
+      return backend.queryTownResource<TRequest, TResponse>(path, request, signal);
     },
     submit<TRequest, TResponse>(path: TownApiPath, request: TRequest): Promise<TResponse> {
       return mutate(async () => {

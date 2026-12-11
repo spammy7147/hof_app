@@ -662,7 +662,7 @@ export function HomeTabScreen({
           pausePending={actionSaving === 'pause'}
           onRefresh={() => { void automationController.load(); }}
           onPause={() => { void automationController.changeState('pause'); }} onDeleted={() => setRoute('settings')}>
-          <View pointerEvents={presetState?.busy ? 'none' : 'auto'} accessibilityElementsHidden={presetState?.busy}
+          <View style={presetState?.busy ? styles.presetBusy : undefined} accessibilityElementsHidden={presetState?.busy}
               importantForAccessibility={presetState?.busy ? 'no-hide-descendants' : 'auto'}>
               {aggregate ? <UnifiedAutomationSettings
                 draftMode={presetEditor != null}
@@ -676,7 +676,7 @@ export function HomeTabScreen({
             </View>
         </AutomationPresetDetail>
       ) : route === 'settings' && !presetEditor ? (
-        <View pointerEvents={presetState?.busy ? 'none' : 'auto'} accessibilityElementsHidden={presetState?.busy}
+        <View style={presetState?.busy ? styles.presetBusy : undefined} accessibilityElementsHidden={presetState?.busy}
               importantForAccessibility={presetState?.busy ? 'no-hide-descendants' : 'auto'}>
               {aggregate ? <UnifiedAutomationSettings
                 draftMode={presetEditor != null}
@@ -697,6 +697,7 @@ export function HomeTabScreen({
 
 
 const styles = StyleSheet.create({
+  presetBusy: { pointerEvents: 'none' },
   scroller: { flex: 1 },
   draftBanner: {
     color: theme.colors.primary,

@@ -69,7 +69,7 @@ it('수동 전투가 CAPTCHA_REQUIRED를 받으면 차단형 캡차 모달이 �
   assert.equal(ui.screen.queryByText('보안문자를 입력해 주세요.'), null);
 });
 
-it('마을 요청(낚시터)이 CAPTCHA_REQUIRED를 받으면 차단형 캡차 모달이 열리고 인증 후 원래 요청이 재시도되어 완료된다', async (t) => {
+it('마을 낚시는 인증 후 재시도하고 만료된 캡차는 같은 요청을 재전송하지 않고 대기를 해제한다', async (t) => {
   const pendingCaptcha = captchaFixture({ id: 55, status: 'READY', preparationVersion: 1 });
   const initialFishing: FishingResponse = {
     notice: null,
@@ -96,6 +96,7 @@ it('마을 요청(낚시터)이 CAPTCHA_REQUIRED를 받으면 차단형 캡차 �
     result: { status: 'SUCCESS', messages: ['찌를 던졌습니다.'], items: [], refreshRequired: false },
   };
   let startCalls = 0;
+  let catchCalls = 0;
 
   serveBackend(t, (method, path) => {
     if (method === 'GET' && path === '/api/town/fishing') {
@@ -108,8 +109,12 @@ it('마을 요청(낚시터)이 CAPTCHA_REQUIRED를 받으면 차단형 캡차 �
       }
       return Response.json(startedFishing);
     }
+    if (method === 'POST' && path === '/api/town/fishing/actions/CATCH') {
+      catchCalls += 1;
+      return Response.json({ code: 'CAPTCHA_REQUIRED', message: '캡차 인증이 필요합니다.' }, { status: 409 });
+    }
     if (method === 'POST' && path === '/api/captcha/current/prepare') {
-      return Response.json(pendingCaptcha);
+      return Response.json(catchCalls ? { ...pendingCaptcha, status: 'EXPIRED' } : pendingCaptcha);
     }
     if (method === 'POST' && path === `/api/captcha/${pendingCaptcha.id}/answer`) {
       return Response.json({ ...pendingCaptcha, status: 'ANSWERED', answeredAt: '2026-12-11T00:01:00Z' });
@@ -132,9 +137,14 @@ it('마을 요청(낚시터)이 CAPTCHA_REQUIRED를 받으면 차단형 캡차 �
   assert.ok(await ui.screen.findByRole('button', { name: '낚는다' }));
   assert.ok(ui.screen.getByText('2회'));
   assert.equal(startCalls, 2);
+  await user.press(ui.screen.getByRole('button', { name: '낚는다', disabled: false }));
+  assert.ok(await ui.screen.findByText(/만료되었거나 확인할 수 없습니다/));
+  assert.ok(!ui.screen.queryByRole('button', { name: '마을 작업 취소' }));
+  assert.ok(ui.screen.getByRole('button', { name: '낚는다', disabled: false }));
+  assert.equal(catchCalls, 1);
 });
 
-it('차단형 캡차 준비 오류와 만료 응답은 취소할 수 있고, 요청 기한이 지나면 전투 대기를 해제한다', async (t) => {
+it('차단형 캡차 준비 오류는 취소할 수 있고, 만료 응답과 요청 기한 초과는 전투 대기를 해제한다', async (t) => {
   const { map, characters, presets } = battleFixtures();
   const pendingCaptcha = captchaFixture({ status: 'READY', preparationVersion: 2 });
   let battleCalls = 0;
@@ -187,9 +197,8 @@ it('차단형 캡차 준비 오류와 만료 응답은 취소할 수 있고, 요
 
   assert.ok(await ui.screen.findByText(/만료되었거나 확인할 수 없습니다/));
   assert.equal(battleCalls, 2);
-  // 만료 오류 상태에서도 취소로 탈출 가능해야 한다
-  await user.press(ui.screen.getByRole('button', { name: '전투 취소' }));
-  await ui.waitFor(() => assert.equal(ui.screen.queryByRole('button', { name: '전투 취소' }), null));
+  assert.ok(!ui.screen.queryByRole('button', { name: '전투 취소' }));
+  assert.ok(ui.screen.getByRole('button', { name: '1회 전투', disabled: false }));
 
   let expire: (() => void) | undefined;
   const setNativeTimeout = globalThis.setTimeout;
@@ -273,6 +282,34 @@ it('캡차 제출 중 중복 제출과 새로고침이 차단되고, 닫힘 후 
     submitDeferred.resolve(Response.json({ ...pendingCaptcha, status: 'ANSWERED', answeredAt: '2026-12-11T00:02:00Z' }));
   });
   await ui.waitFor(() => assert.equal(ui.screen.queryByText('보안문자를 입력해 주세요.'), null));
+});
+
+it('최초 통행증 조회 실패를 표시하고 앱이 보이는 동안 간격을 늘려 재시도한다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let reads = 0;
+  serveBackend(t, (method, path) => {
+    if (method !== 'GET' || path !== '/api/captcha/pass-maintenance') return;
+    reads += 1;
+    if (reads < 3) return Response.json({ message: '통행증 서버 오류' }, { status: 503 });
+    return Response.json({ enabled: false, passState: 'UNKNOWN', lifecycleState: 'DISABLED', userActionRequired: false });
+  });
+  await refreshTokenStorage.save('stored-pass-session');
+  await ui.render(React.createElement(App));
+  await flushTimers(t, 0);
+  assert.equal(reads, 1);
+  assert.ok(ui.screen.getByText(/통행증 상태 조회 실패/));
+
+  await flushTimers(t, 999);
+  assert.equal(reads, 1);
+  await flushTimers(t, 1);
+  assert.equal(reads, 2);
+  await flushTimers(t, 1_999);
+  assert.equal(reads, 2);
+  await flushTimers(t, 1);
+  assert.equal(reads, 3);
+  assert.ok(!ui.screen.queryByText(/통행증 상태 조회 실패/));
+  await flushTimers(t, 20_000);
+  assert.equal(reads, 3);
 });
 
 it('자동화 STOPPED와 통행증 비활성 상태에서는 주기 폴링이 멈추고, 백그라운드 및 RECOVERY_WAITING에서도 모든 폴링이 중단된다', async (t) => {

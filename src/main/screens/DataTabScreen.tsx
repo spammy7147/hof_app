@@ -247,8 +247,8 @@ function AdventureMapStatsScreen({
   active: boolean;
   authenticated: boolean;
   onBack: () => void;
-  onLoad: (period?: AdventureMapStatsPeriod, date?: string) => Promise<BattleStatsResponse>;
-  peek?: (period?: AdventureMapStatsPeriod, date?: string) => BattleStatsResponse | null;
+  onLoad: BattleResource['loadStats'];
+  peek?: BattleResource['peekStats'];
 }) {
   const { width, fontScale } = useWindowDimensions();
   const stacked = width / fontScale <= 320;
@@ -258,7 +258,7 @@ function AdventureMapStatsScreen({
   const [dateInput, setDateInput] = useState(date);
   const [dateError, setDateError] = useState<string | null>(null);
   const [maps, setMaps] = useState<AdventureMapOutcomeStatsResponse[]>(() =>
-    authenticated ? peek?.(period, date)?.adventureMapOutcomes ?? [] : [],
+    authenticated ? peek?.(period, date, false)?.adventureMapOutcomes ?? [] : [],
   );
   const [loading, setLoading] = useState(authenticated);
   const [error, setError] = useState<string | null>(null);
@@ -273,9 +273,9 @@ function AdventureMapStatsScreen({
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
-    setMaps(peek?.(period, date)?.adventureMapOutcomes ?? []);
+    setMaps(peek?.(period, date, false)?.adventureMapOutcomes ?? []);
     try {
-      const response = await onLoad(period, period === 'DAY' ? date : undefined);
+      const response = await onLoad(period, period === 'DAY' ? date : undefined, false);
       if (requestId === requestIdRef.current) setMaps(response.adventureMapOutcomes);
     } catch (reason) {
       if (requestId === requestIdRef.current) {
@@ -324,7 +324,7 @@ function AdventureMapStatsScreen({
     if (trimmed === date) {
       void load();
     } else {
-      setMaps(peek?.(period, trimmed)?.adventureMapOutcomes ?? []);
+      setMaps(peek?.(period, trimmed, false)?.adventureMapOutcomes ?? []);
       setDate(trimmed);
     }
     return true;
@@ -369,7 +369,7 @@ function AdventureMapStatsScreen({
         options={ADVENTURE_PERIOD_OPTIONS}
         value={period}
         onChange={(nextPeriod) => {
-          setMaps(peek?.(nextPeriod, date)?.adventureMapOutcomes ?? []);
+          setMaps(peek?.(nextPeriod, date, false)?.adventureMapOutcomes ?? []);
           setPeriod(nextPeriod);
         }}
       />

@@ -112,10 +112,15 @@ export function useCaptchaGate({ authenticated, api, describeError }: UseCaptcha
   }, [clearModal, describeError, finishWithoutChallenge, rejectPending]);
 
   const showInvalidCaptcha = useCallback(() => {
-    setCaptcha(null);
-    setErrorMessage(INVALID_CAPTCHA);
+    if (pendingResumeRef.current) {
+      rejectPending(new Error(INVALID_CAPTCHA));
+      clearModal();
+    } else {
+      setCaptcha(null);
+      setErrorMessage(INVALID_CAPTCHA);
+    }
     return false;
-  }, []);
+  }, [clearModal, rejectPending]);
 
   /** 인증 시작과 새로고침은 같은 준비 요청으로 직렬화한다. */
   const open = useCallback(async () => {

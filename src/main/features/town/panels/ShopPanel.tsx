@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { formatBattleLogTime } from '../../../domain/battleLogs';
 import { SearchInput, useDebouncedSearch } from '../../../components/SearchInput';
 import { AppModal } from '../../../components/AppModal';
+import { FormField, ThemedTextInput } from '../../../components/FormField';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { useRovingWebFocus } from '../../../platform/webAccessibility';
 import { theme } from '../../../styles/theme';
@@ -21,6 +22,7 @@ import type {
   TownActionResultResponse,
 } from '../../../types/api';
 import type { TownApi } from '../api/townApi';
+import { QuantityShortcuts } from '../components/QuantityShortcuts';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownItemList } from '../components/TownItemList';
 import { useTownConfirmation } from '../hooks/useTownFacility';
@@ -215,7 +217,7 @@ const EMPTY_COMBINE_SELECTIONS: Record<CombineSlotId, string | null> = { primary
 
 function CombineSelectField({ group, selectedId, onPress }: { group: CombineSlot; selectedId: string | null; onPress: () => void }) {
   const selected = group.items.find((item) => item.id === selectedId) ?? null;
-  return <Pressable accessibilityLabel={`${group.label} 선택`} accessibilityRole="button" accessibilityState={{ expanded: false }} onPress={onPress} style={({ pressed }) => [styles.combineField, pressed && styles.pressed]}>
+  return <Pressable accessibilityLabel={selected ? `${group.label} 선택, ${selected.label}` : `${group.label} 선택`} accessibilityRole="button" accessibilityState={{ expanded: false }} onPress={onPress} style={({ pressed }) => [styles.combineField, pressed && styles.pressed]}>
     <Text style={styles.inputLabel}>{group.label}</Text>
     <Text numberOfLines={1} style={selected ? styles.combineValue : styles.combinePlaceholder}>{selected ? `${selected.label}${selected.quantity == null ? '' : ` x ${selected.quantity.toLocaleString()}`}` : '소재를 선택하세요.'}</Text>
     <Text style={styles.dropdownMark}>⌄</Text>
@@ -271,25 +273,17 @@ function QuantityInput({ label, inputAccessibilityLabel = label, value, max, sho
   useEffect(() => setText(String(value)), [value]);
   const parsed = Number(text);
   const valid = /^[1-9]\d*$/.test(text) && Number.isSafeInteger(parsed) && parsed <= max;
-  const limit = Math.min(max, shortcutMax);
-  const shortcuts = [
-    { label: '-1', target: Math.max(1, value - 1) },
-    { label: '+1', target: Math.min(value + 1, max) },
-    { label: '+10', target: Math.min(value + 10, max) },
-    { label: '최대', target: limit },
-    { label: '전부-1', target: limit - 1 },
-  ];
-  return <View style={styles.quantityField}><Text style={styles.inputLabel}>{label}</Text><TextInput accessibilityLabel={inputAccessibilityLabel} keyboardType="number-pad" onChangeText={(next) => { setText(next); const number = Number(next); const nextValid = /^[1-9]\d*$/.test(next) && Number.isSafeInteger(number) && number <= max; onValidityChange(nextValid); if (nextValid) onChange(number); }} style={[styles.input, styles.quantityInput, !valid && styles.invalidInput]} value={text} />
-    <View style={styles.chips}>
-      {shortcuts.map(({ label, target }) => <PrimaryButton
-        key={label}
-        label={label}
-        size="compact"
-        variant="secondary"
-        disabled={!isValidQuantity(target, max) || (valid && target === value)}
-        onPress={() => { setText(String(target)); onChange(target); onValidityChange(true); }}
-      />)}
-    </View>{!valid ? <Text style={styles.error}>1~{max.toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>;
+  function changeText(next: string) {
+    setText(next);
+    const number = Number(next);
+    const nextValid = /^[1-9]\d*$/.test(next) && isValidQuantity(number, max);
+    onValidityChange(nextValid);
+    if (nextValid) onChange(number);
+  }
+  return <FormField label={label} error={valid ? null : `1~${max.toLocaleString()} 사이의 정수를 입력하세요.`} style={styles.quantityField}>
+    <ThemedTextInput accessibilityLabel={inputAccessibilityLabel} keyboardType="number-pad" onChangeText={changeText} value={text} />
+    <QuantityShortcuts value={value} max={max} shortcutMax={shortcutMax} valid={valid} onChange={(next) => changeText(String(next))} />
+  </FormField>;
 }
 function filterShopItems(items: ShopItemResponse[], filter: string, type: string | null) {
   const options = [...new Set(items.flatMap((item) => item.type ? [item.type] : []))];
@@ -343,9 +337,6 @@ const styles = StyleSheet.create({
   warning: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.warning, fontWeight: theme.fontWeight.medium },
   error: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.danger, fontWeight: theme.fontWeight.medium },
   total: { color: theme.colors.primary, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.bold, fontVariant: ['tabular-nums'] },
-  input: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, color: theme.colors.text, minHeight: theme.control.input, minWidth: theme.control.touch, paddingHorizontal: theme.spacing.lg },
-  quantityInput: { minHeight: theme.control.input, paddingVertical: theme.spacing.hairline },
-  invalidInput: { borderColor: theme.colors.danger },
   purchaseActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
   sellActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
   combineFields: { gap: theme.spacing.sm },

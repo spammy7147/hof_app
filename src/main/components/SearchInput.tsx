@@ -28,6 +28,7 @@ export function useDebouncedSearch() {
 
 type SearchInputProps = {
   accessibilityLabel: string;
+  autoFocus?: boolean;
   onChangeText: (value: string) => void;
   placeholder: string;
   ref?: RefObject<TextInput | null>;
@@ -35,7 +36,7 @@ type SearchInputProps = {
   value: string;
 };
 
-export function SearchInput({ accessibilityLabel, onChangeText, placeholder, ref, style, value }: SearchInputProps) {
+export function SearchInput({ accessibilityLabel, autoFocus, onChangeText, placeholder, ref, style, value }: SearchInputProps) {
   const [focused, setFocused] = useState(false);
   const localRef = useRef<TextInput>(null);
   const inputRef = ref ?? localRef;
@@ -46,6 +47,7 @@ export function SearchInput({ accessibilityLabel, onChangeText, placeholder, ref
         accessibilityLabel={accessibilityLabel}
         autoCapitalize="none"
         autoCorrect={false}
+        autoFocus={autoFocus}
         onBlur={() => setFocused(false)}
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}

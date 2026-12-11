@@ -12,6 +12,7 @@ import type {
   SoulEchoResponse, TownActionResultResponse, TownRowResponse,
 } from '../../../types/api';
 import { soulEchoPath, type TownApi } from '../api/townApi';
+import { QuantityShortcuts } from '../components/QuantityShortcuts';
 import { TownActionResult } from '../components/TownActionResult';
 import { TownCategoryDropdown } from '../components/TownCategoryDropdown';
 import { TownItemList } from '../components/TownItemList';
@@ -33,9 +34,9 @@ function IdentifyPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   const load = useCallback(() => api.load<CardIdentifyResponse>('/api/town/cards/identify'), [api]);
   const submitAction = useCallback(async (request: CardIdentifyRequest) => { const next = await api.submit<CardIdentifyRequest, CardIdentifyResponse>('/api/town/cards/identify', request); setResponse(next); if (next.result?.status === 'SUCCESS') setSelected([]); return next.result ?? info('카드 감정 결과를 갱신했습니다.'); }, [api]);
   const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'card-identify', onReloaded: () => setResponse(null) }); const data = response ?? town.data;
-  useEffect(() => { if (!data) return; const live = new Set(data.cards.filter((card) => card.selectable && cardSellMax(card) > 0).map((card) => card.id)); setSelected((current) => current.filter((id) => live.has(id))); }, [data]);
+  useEffect(() => { if (!data) return; const live = new Set(data.cards.filter((card) => card.selectable).map((card) => card.id)); setSelected((current) => current.filter((id) => live.has(id))); }, [data]);
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} retry={town.reload} />;
-  const card = data.cards.find((it) => it.id === selected[0]);
+  const card = data.cards.find((it) => it.id === selected[0] && it.selectable);
   return <PanelList rows={filterCards(data.cards, query)} emptyMessage={query.trim() ? '검색 결과가 없습니다.' : undefined} selectedIds={selected} selectionMode="single" onSelectionChange={setSelected} header={<View style={styles.section}><CardSearch label="감정 카드 검색" value={query} onChange={setQuery} /><Text style={styles.muted}>감정할 카드 1장을 선택하세요.</Text></View>}
     fixedAction={<ActionButton label="선택 카드 감정" disabled={!card || !town.canSubmit} onPress={() => card && void town.submit({ candidateId: card.id }).catch(() => undefined)} />}
     footer={<View style={styles.section}>{data.result ?? town.result ? <TownActionResult result={(data.result ?? town.result)!} onRefresh={() => void town.reload().catch(() => undefined)} /> : null}{town.error ? <Text accessibilityRole="alert" style={styles.error}>{town.error}</Text> : null}</View>} />;
@@ -43,12 +44,24 @@ function IdentifyPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
 
 function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'change' }) {
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<string[]>([]); const [quantityText, setQuantityText] = useState('1'); const [response, setResponse] = useState<CardPairResponse | null>(null); const [options, setOptions] = useState<CardPairResponse | null>(null); const [optionsLoading, setOptionsLoading] = useState(false); const [optionsError, setOptionsError] = useState<string | null>(null); const [materialPickerOpen, setMaterialPickerOpen] = useState(false); const optionsSequence = useRef(0); const mounted = useRef(true);
+  const [selected, setSelected] = useState<string[]>([]); const [quantityText, setQuantityText] = useState('1'); const [response, setResponse] = useState<CardPairResponse | null>(null); const [options, setOptions] = useState<CardPairResponse | null>(null); const [optionsLoading, setOptionsLoading] = useState(false); const [optionsError, setOptionsError] = useState<string | null>(null); const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
+  const optionsController = useRef<AbortController | null>(null);
   const path = `/api/town/cards/${mode}` as const; const title = mode === 'upgrade' ? '카드 강화' : '카드 변화';
-  const load = useCallback(() => api.load<CardPairResponse>(path), [api, path]);
+  const cancelOptions = useCallback(() => {
+    optionsController.current?.abort();
+    optionsController.current = null;
+  }, []);
+  const load = useCallback(() => {
+    cancelOptions();
+    setOptions(null);
+    setOptionsError(null);
+    setOptionsLoading(false);
+    setMaterialPickerOpen(false);
+    return api.load<CardPairResponse>(path);
+  }, [api, cancelOptions, path]);
   const submitAction = useCallback(async (request: CardUpgradeRequest | CardChangeRequest) => { const next = await api.submit<typeof request, CardPairResponse>(path, request); setResponse(next); if (next.result?.status === 'SUCCESS') { setSelected([]); setOptions(null); setMaterialPickerOpen(false); } return next.result ?? info(`${title} 결과를 갱신했습니다.`); }, [api, path, title]);
   const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: `card-${mode}`, onReloaded: () => { setResponse(null); setOptions(null); setSelected([]); } }); const data = response ?? town.data;
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; optionsSequence.current += 1; }; }, []);
+  useEffect(() => cancelOptions, [api, cancelOptions, mode]);
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} retry={town.reload} />;
   const materialLabel = mode === 'upgrade' ? '추가 카드' : '합성 재료';
   const baseCards = data.baseCards.length ? data.baseCards : town.data?.baseCards ?? [];
@@ -60,30 +73,40 @@ function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'c
   const quantity = Number(quantityText); const validQuantity = /^\d+$/.test(quantityText) && Number.isSafeInteger(quantity) && quantity >= data.minQuantity && quantity <= selectedMaxQuantity;
   const sameCard = baseCard != null && materialCard != null && baseCard.id === materialCard.id;
   const loadOptions = (candidateId: string) => {
-    const sequence = ++optionsSequence.current;
+    cancelOptions();
     setOptions(null); setOptionsError(null); setOptionsLoading(true);
     if (data.optionsRequired === false || (data.optionsRequired == null && data.materialCards.length > 0)) {
       setOptions({ ...data, selectedBaseCandidateId: candidateId });
       setOptionsLoading(false);
       return;
     }
-    void executeWithCaptchaRetry(() => api.loadPost<CardPairOptionsRequest, CardPairResponse>(`${path}/options`, { baseCandidateId: candidateId }), resolveCaptcha, { isCancelled: () => !mounted.current || sequence !== optionsSequence.current })
+    const controller = new AbortController();
+    optionsController.current = controller;
+    void executeWithCaptchaRetry(
+      () => api.loadPost<CardPairOptionsRequest, CardPairResponse>(`${path}/options`, { baseCandidateId: candidateId }, controller.signal),
+      resolveCaptcha,
+      { isCancelled: () => controller.signal.aborted },
+    )
       .then((next) => {
-        if (!mounted.current || sequence !== optionsSequence.current) return;
+        if (controller.signal.aborted) return;
         if (next.selectedBaseCandidateId !== candidateId) { setOptionsError(`선택한 베이스 카드의 ${materialLabel} 후보를 확인하지 못했습니다. 다시 시도해 주세요.`); return; }
         setOptions(next);
         setSelected((current) => current.filter((id) => !id.startsWith('material:') || next.materialCards.some((card) => `material:${card.id}` === id)));
       })
-      .catch((error: unknown) => { if (!mounted.current || sequence !== optionsSequence.current) return; setOptionsError(toUserFacingErrorMessage(error)); })
-      .finally(() => { if (mounted.current && sequence === optionsSequence.current) setOptionsLoading(false); });
+      .catch((error: unknown) => { if (!controller.signal.aborted) setOptionsError(toUserFacingErrorMessage(error)); })
+      .finally(() => {
+        if (optionsController.current !== controller) return;
+        optionsController.current = null;
+        setOptionsLoading(false);
+      });
   };
   const changeSelection = (ids: string[]) => {
     const nextBase = ids.find((id) => id.startsWith('base:'));
     if (nextBase === base) { setSelected([base, material].filter((id): id is string => id != null)); return; }
-    const candidateId = nextBase?.slice('base:'.length); optionsSequence.current += 1;
+    const candidateId = nextBase?.slice('base:'.length);
     setSelected(nextBase ? [nextBase] : []); setOptions(null); setOptionsError(null); setQuantityText('1');
     setMaterialPickerOpen(false);
-    if (!candidateId) { setOptionsLoading(false); return; }
+    if (!candidateId) { cancelOptions(); setOptionsLoading(false); return; }
     loadOptions(candidateId);
   };
   const action = <ActionButton label={title} disabled={!baseCard || !materialCard || sameCard || !validQuantity || optionsLoading || !town.canSubmit} onPress={() => baseCard && materialCard && validQuantity && void town.submit({ baseCandidateId: baseCard.id, materialCandidateId: materialCard.id, quantity }).catch(() => undefined)} />;
@@ -105,7 +128,7 @@ function PairPanel({ api, mode, resolveCaptcha }: Props & { mode: 'upgrade' | 'c
     {action}
     {feedback}
   </View>;
-  const list = <PanelList rows={baseRows} emptyMessage={query.trim() ? '검색 결과가 없습니다.' : undefined} selectedIds={selected.filter((id) => id.startsWith('base:'))} selectionMode="single" onSelectionChange={changeSelection}
+  const list = <PanelList rows={baseRows} emptyMessage={query.trim() ? '검색 결과가 없습니다.' : undefined} selectedIds={selected.filter((id) => id.startsWith('base:'))} selectionMode="single" onSelectionChange={changeSelection} selectionDisabled={!town.canSubmit}
     header={<View style={styles.section}><CardSearch label={mode === 'upgrade' ? '강화 카드 검색' : '변화 카드 검색'} value={query} onChange={setQuery} /><Text style={styles.muted}>베이스 카드 1장을 선택한 뒤 하단에서 {materialLabel}를 검색해 선택하세요.</Text>{data.history.length ? <History lines={data.history} /> : null}</View>}
     footer={null} />;
   return <>
@@ -124,14 +147,14 @@ function SellPanel({ api, resolveCaptcha }: Omit<Props, 'mode'>) {
   const submitAction = useCallback(async (request: CardSellRequest) => { const next = await api.submit<CardSellRequest, CardSellResponse>('/api/town/cards/sell', request); setResponse(next); if (next.result?.status === 'SUCCESS') { setSelected([]); setQuantities({}); } return next.result ?? info('카드 판매 결과를 갱신했습니다.'); }, [api]);
   const town = useTownFeature({ load, submitAction, resolveCaptcha, featureKey: 'card-sell', onReloaded: () => setResponse(null) }); const data = response ?? town.data;
   const visibleCards = useMemo(() => filterCards(data?.cards ?? [], query), [data, query]);
-  useEffect(() => { if (!data) return; const live = new Set(data.cards.map((it) => it.id)); setSelected((current) => current.filter((id) => live.has(id))); }, [data]);
+  useEffect(() => { if (!data) return; const live = new Set(data.cards.filter((card) => card.selectable && cardSellMax(card) > 0).map((card) => card.id)); setSelected((current) => current.filter((id) => live.has(id))); }, [data]);
   if (!data) return <LoadState loading={town.status === 'loading'} error={town.error} retry={town.reload} />;
-  const lines = selected.flatMap((id) => { const card = data.cards.find((it) => it.id === id); if (!card?.selectable) return []; const quantity = Number(quantities[id] ?? '1'); const valid = /^\d+$/.test(quantities[id] ?? '1') && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= cardSellMax(card); return [{ card, quantity, valid }]; });
+  const lines = selected.flatMap((id) => { const card = data.cards.find((it) => it.id === id); if (!card?.selectable || cardSellMax(card) <= 0) return []; const quantity = Number(quantities[id] ?? '1'); const valid = /^\d+$/.test(quantities[id] ?? '1') && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= cardSellMax(card); return [{ card, quantity, valid }]; });
   const expected = lines.reduce((sum, it) => sum + (it.valid ? (it.card.blankCardValue ?? 0) * it.quantity : 0), 0);
   return <View style={styles.container}>
     <View style={styles.listArea}><TownItemList rows={visibleCards.map((card) => row({ ...card, selectable: card.selectable && cardSellMax(card) > 0 }))} emptyMessage={query.trim() ? '검색 결과가 없습니다.' : undefined} selectedIds={selected} selectionMode="multiple" onSelectionChange={(ids) => { setSelected(ids); setQuantities((current) => ({ ...current, ...Object.fromEntries(ids.map((id) => [id, current[id] ?? '1'])) })); }}
       header={<View style={styles.section}><CardSearch label="판매 카드 검색" value={query} onChange={setQuery} /><Text style={styles.muted}>판매 대가는 Funds가 아니라 Blank Card입니다. 판매할 카드만 직접 선택하세요.</Text></View>}
-      renderSelectedFooter={(selectedRow) => { const line = lines.find(({ card }) => card.id === selectedRow.id); return line ? <QuantityInput inputAccessibilityLabel={`${line.card.label} 판매 수량`} label="판매 수량" value={quantities[line.card.id] ?? '1'} onChange={(value) => setQuantities((current) => ({ ...current, [line.card.id]: value }))} min={1} max={cardSellMax(line.card)} valid={line.valid} /> : null; }}
+      renderSelectedFooter={(selectedRow) => { const line = lines.find(({ card }) => card.id === selectedRow.id); return line ? <QuantityInput inputAccessibilityLabel={`${line.card.label} 판매 수량`} label="판매 수량" value={quantities[line.card.id] ?? '1'} onChange={(value) => setQuantities((current) => ({ ...current, [line.card.id]: value }))} min={1} max={cardSellMax(line.card)} valid={line.valid} shortcuts /> : null; }}
       footer={data.result ?? town.result ? <View style={styles.section}><TownActionResult result={(data.result ?? town.result)!} onRefresh={() => void town.reload().catch(() => undefined)} /></View> : null} /></View>
     <View style={styles.sellActionBar}><Text style={styles.total}>예상 Blank Card +{expected.toLocaleString()}장</Text>{lines.some(({ card }) => card.blankCardValue == null) ? <Text accessibilityRole="alert" style={styles.error}>일부 카드의 교환량을 확인하지 못해 예상 합계가 실제와 다를 수 있습니다.</Text> : null}{data.blankCardsOwned != null ? <Text style={styles.muted}>현재 보유 {data.blankCardsOwned.toLocaleString()}장</Text> : null}<ActionButton label="선택 카드 판매" disabled={!lines.length || lines.some((it) => !it.valid) || !town.canSubmit} onPress={() => confirm?.({
       label: '카드 판매',
@@ -252,8 +275,8 @@ function MaterialSelectField({ disabled, label, open, placeholder, selected, onO
   </View>;
 }
 function SearchableMaterialSelect({ cards, label, selectedId, onClose, onSelect }: { cards: CardItemResponse[]; label: string; selectedId: string | null; onClose: () => void; onSelect: (candidateId: string) => void }) {
-  const [query, setQuery] = useState('');
-  const visibleCards = useMemo(() => filterCards(cards, query).filter((card) => card.selectable), [cards, query]);
+  const search = useDebouncedSearch();
+  const visibleCards = filterCards(cards, search.filter).filter((card) => card.selectable);
   return (
     <AppModal
       visible
@@ -263,7 +286,7 @@ function SearchableMaterialSelect({ cards, label, selectedId, onClose, onSelect 
       cardStyle={styles.modalSheet}
       footer={<PrimaryButton label="닫기" accessibilityLabel={`${label} 선택 닫기`} variant="secondary" size="compact" onPress={onClose} />}
     >
-      <TextInput accessibilityLabel={`${label} 검색`} autoFocus value={query} onChangeText={setQuery} placeholder="카드명·등급 검색" placeholderTextColor={theme.colors.textMuted} style={styles.input} />
+      <SearchInput accessibilityLabel={`${label} 검색`} autoFocus value={search.query} onChangeText={search.changeQuery} placeholder="카드명·등급 검색" />
       <FlatList
         accessibilityRole="radiogroup"
         data={visibleCards}
@@ -294,7 +317,17 @@ function SearchableMaterialSelect({ cards, label, selectedId, onClose, onSelect 
     </AppModal>
   );
 }
-function QuantityInput({ label, inputAccessibilityLabel = label, value, onChange, min, max, valid }: { label: string; inputAccessibilityLabel?: string; value: string; onChange: (value: string) => void; min: number; max: number; valid: boolean }) { return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={inputAccessibilityLabel} keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid]} />{!valid ? <Text style={styles.error}>{min}~{max.toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}</View>; }
+function QuantityInput({ label, inputAccessibilityLabel = label, value, onChange, min, max, valid, shortcuts = false }: {
+  label: string; inputAccessibilityLabel?: string; value: string; onChange: (value: string) => void;
+  min: number; max: number; valid: boolean; shortcuts?: boolean;
+}) {
+  return <View style={styles.field}>
+    <Text style={styles.label}>{label}</Text>
+    <TextInput accessibilityLabel={inputAccessibilityLabel} keyboardType="number-pad" value={value} onChangeText={onChange} style={[styles.input, !valid && styles.invalid]} />
+    {shortcuts ? <QuantityShortcuts value={valid ? Number(value) : min} max={max} valid={valid} onChange={(quantity) => onChange(String(quantity))} /> : null}
+    {!valid ? <Text style={styles.error}>{min}~{max.toLocaleString()} 사이의 정수를 입력하세요.</Text> : null}
+  </View>;
+}
 function History({ lines }: { lines: string[] }) { const [open, setOpen] = useState(false); return <View><Pressable accessibilityLabel="최근 카드 결과 펼치기" accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)}><Text style={styles.historyTitle}>최근 결과 {open ? '접기' : '펼치기'}</Text></Pressable>{open ? lines.slice(-30).map((line, index) => <Text key={`${line}-${index}`} style={styles.muted}>{line}</Text>) : null}</View>; }
 function ActionButton({ label, disabled, onPress }: { label: string; disabled: boolean; onPress: () => void }) { return <PrimaryButton label={label} accessibilityLabel={label} disabled={disabled} onPress={onPress} />; }
 function LoadState({ loading, error, retry }: { loading: boolean; error: string | null; retry: () => Promise<unknown> }) { return <View style={styles.container}><Text accessibilityRole={error ? 'alert' : undefined} style={error ? styles.error : styles.muted}>{loading ? '카드 정보를 불러오는 중...' : error ?? '카드 정보가 없습니다.'}</Text>{!loading ? <ActionButton label="다시 시도" disabled={false} onPress={() => void retry().catch(() => undefined)} /> : null}</View>; }

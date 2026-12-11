@@ -832,11 +832,12 @@ it('신전 미확인 복구는 카탈로그가 아니라 실제 신전 상세를
   assert.ok(requestedPaths.includes('/api/town/pantheon/marduk'), `expected detail path in ${JSON.stringify(requestedPaths)}`);
 });
 
-it('카드 강화 옵션 조회는 읽기 전용 POST를 사용해 진행 중인 조회를 취소하거나 시설 잠금을 유발하지 않는다', async (t) => {
+it('카드 강화 옵션은 조회 기한과 화면 경계에서 취소되고 다른 시설 읽기와 독립적이다', async (t) => {
+  const base = { id: 'base-1', label: '불꽃 카드', selectable: true, owned: 2, rarity: '★', restrictions: [], detail: null, cost: 100 };
   const initial: CardPairResponse = {
     optionsRequired: true,
     selectionSlots: [{ id: 'base', label: '베이스 카드' }, { id: 'material', label: '추가 카드' }],
-    baseCards: [{ id: 'base-1', label: '불꽃 카드', selectable: true, owned: 2, rarity: '★', restrictions: [], detail: null, cost: 100 }],
+    baseCards: [base, { ...base, id: 'base-2', label: '얼음 카드' }],
     materialCards: [],
     minQuantity: 1,
     maxQuantity: 1,
@@ -847,13 +848,15 @@ it('카드 강화 옵션 조회는 읽기 전용 POST를 사용해 진행 중인
   const unrelatedRead = Promise.withResolvers<Response>();
   t.after(() => unrelatedRead.resolve(Response.json({ items: [], generatedAt: '2026-12-11T00:00:00Z' })));
   let unrelatedSignal: AbortSignal | null | undefined;
-  let optionCalls = 0;
+  const optionSignals: AbortSignal[] = [];
 
   serveBackend(t, (path, init) => {
     if (path === '/api/town/cards/upgrade') return Response.json(initial);
     if (path === '/api/town/cards/upgrade/options') {
-      optionCalls += 1;
-      return new Response(null, { status: 503 });
+      const signal = init?.signal;
+      assert.ok(signal);
+      optionSignals.push(signal);
+      return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     }
     if (path === '/api/town/auction-market') {
       unrelatedSignal = init?.signal;
@@ -871,11 +874,29 @@ it('카드 강화 옵션 조회는 읽기 전용 POST를 사용해 진행 중인
   const baseRadio = await ui.screen.findByRole('radio', { name: '베이스 카드 불꽃 카드 선택' });
 
   const inFlightRead = townApi.load('/api/town/auction-market');
+  let expire: (() => void) | undefined;
+  const setNativeTimeout = globalThis.setTimeout;
+  const clock = t.mock.method(globalThis, 'setTimeout', (callback: () => void, delay?: number) => {
+    if (delay !== 15_000) return setNativeTimeout(callback, delay);
+    expire = callback;
+    return setNativeTimeout(() => undefined, 0);
+  });
   await user.press(baseRadio);
-  assert.ok(await ui.screen.findByRole('button', { name: '추가 카드 다시 불러오기' }));
-  assert.equal(optionCalls, 1);
+  await ui.act(() => { assert.ok(expire); expire(); });
+  clock.mock.restore();
+  assert.equal(optionSignals[0]?.aborted, true);
+  assert.ok(ui.screen.getByText('조회 시간이 지났습니다. 다시 확인해 주세요.'));
+  await user.press(ui.screen.getByRole('button', { name: '추가 카드 다시 불러오기' }));
+  await user.press(ui.screen.getByRole('radio', { name: '베이스 카드 얼음 카드 선택' }));
+  assert.equal(optionSignals[1]?.aborted, true);
+  assert.equal(optionSignals[2]?.aborted, false);
+  await user.press(ui.screen.getByRole('button', { name: '새로고침' }));
+  assert.equal(optionSignals[2]?.aborted, true);
+  await user.press(await ui.screen.findByRole('radio', { name: '베이스 카드 불꽃 카드 선택' }));
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+  assert.equal(optionSignals[3]?.aborted, true);
   assert.equal(unrelatedSignal?.aborted, false);
-  assert.equal(ui.screen.queryByText(/결과 미확인/), null);
+  assert.ok(!ui.screen.queryByText(/결과 미확인/));
   unrelatedRead.resolve(Response.json({ items: [], generatedAt: '2026-12-11T00:00:00Z' }));
   await inFlightRead;
 });

@@ -1417,6 +1417,47 @@ it('옥션 검색은 목록을 다시 읽지 않고 낙찰 시세는 완성된 �
   await ui.waitFor(() => assert.deepEqual(marketQueries, [null, '철광석']));
 });
 
+it('카드 감정은 보유량이 없는 후보를 허용하고 카드 판매는 빠른 수량을 적용한 뒤 품절 선택을 해제한다', async (t) => {
+  const card = { id: 'card-1', label: '미확인 카드', selectable: true, owned: null, maxQuantity: null, rarity: null, restrictions: [], detail: null, cost: null };
+  const sale = { ...card, label: '판매 카드', owned: 15, maxQuantity: 15, blankCardValue: 2 };
+  const sellPage = { cards: [sale], multiSelect: true, rewardKind: 'BLANK_CARD', blankCardsOwned: 0, result: null };
+  const { writes } = serveScenarioBackend(t, {
+    reads: {
+      '/api/town/cards/identify': { selectionSlots: 1, cards: [card], result: null },
+      '/api/town/cards/sell': sellPage,
+    },
+    respond: ({ method, path }) => {
+      if (method === 'POST' && path === '/api/town/cards/sell') return Response.json({
+        ...sellPage, cards: [{ ...sale, owned: 0 }],
+        result: { status: 'SUCCESS', messages: ['카드 판매 완료'], items: [], refreshRequired: false },
+      });
+    },
+  });
+  await refreshTokenStorage.save('stored-session');
+  await ui.render(React.createElement(App));
+  const user = ui.userEvent.setup();
+  await user.press(await ui.screen.findByRole('tab', { name: '마을' }));
+  await user.press(ui.screen.getByRole('button', { name: '카드 감정 열기' }));
+  await user.press(await ui.screen.findByRole('radio', { name: '미확인 카드 선택' }));
+  assert.ok(ui.screen.getByRole('button', { name: '선택 카드 감정', disabled: false }));
+
+  await user.press(ui.screen.getByRole('button', { name: '마을 메뉴 목록으로' }));
+  await user.press(ui.screen.getByRole('button', { name: '카드 판매 열기' }));
+  await user.press(await ui.screen.findByRole('checkbox', { name: '판매 카드 선택' }));
+  for (const [label, expected] of [['+10', '11'], ['-1', '10'], ['+1', '11'], ['전부-1', '14'], ['최대', '15']]) {
+    await user.press(ui.screen.getByRole('button', { name: label }));
+    assert.equal(ui.screen.getByLabelText('판매 카드 판매 수량').props.value, expected);
+  }
+  await user.press(ui.screen.getByRole('button', { name: '선택 카드 판매' }));
+  await user.press(ui.screen.getByRole('button', { name: '카드 판매' }));
+  assert.ok(await ui.screen.findByText('카드 판매 완료'));
+  assert.ok(ui.screen.getByRole('checkbox', { name: '판매 카드 선택 불가', checked: false, disabled: true }));
+  assert.ok(!ui.screen.queryByLabelText('판매 카드 판매 수량'));
+  assert.deepEqual(writes.filter((write) => write.path === '/api/town/cards/sell'), [
+    { method: 'POST', path: '/api/town/cards/sell', body: { cards: [{ candidateId: 'card-1', quantity: 15 }] } },
+  ]);
+});
+
 it('소울 에코는 선택한 원본 분류로 조회하고 실패한 분류를 다시 확인한 뒤 해당 레시피만 융합한다', async (t) => {
   const path = '/api/town/cards/soul-echo';
   const categories = [

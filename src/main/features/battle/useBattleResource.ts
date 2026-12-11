@@ -225,13 +225,14 @@ export function useBattleResource({
   const loadBattleLogHtml = useCallback((logId: number) => api.fetchBattleLogHtml(logId), [api]);
 
   const loadBattleStats = useCallback(
-    (period?: AdventureMapStatsPeriod, date?: string): Promise<BattleStatsResponse> =>
-      readDisplay(statsDisplayKey(period, date), () => api.fetchBattleStats(period, date)),
+    (period?: AdventureMapStatsPeriod, date?: string, includeFundsSummary = true): Promise<BattleStatsResponse> =>
+      readDisplay(statsDisplayKey(period, date, includeFundsSummary), () => api.fetchBattleStats(period, date, includeFundsSummary)),
     [api, readDisplay],
   );
 
   const peekBattleStats = useCallback(
-    (period?: AdventureMapStatsPeriod, date?: string) => peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date)),
+    (period?: AdventureMapStatsPeriod, date?: string, includeFundsSummary = true) =>
+      peekDisplay<BattleStatsResponse>(statsDisplayKey(period, date, includeFundsSummary)),
     [peekDisplay],
   );
 
@@ -260,6 +261,6 @@ export function useBattleResource({
 function logDisplayKey(query?: BattleLogQuery): string {
   return `logs:${JSON.stringify([query?.outcome ?? null, query?.cursor ?? null, query?.limit ?? 20])}`;
 }
-function statsDisplayKey(period?: AdventureMapStatsPeriod, date?: string): string {
-  return `stats:${period ?? 'default'}:${period === 'DAY' ? date ?? '' : ''}`;
+function statsDisplayKey(period: AdventureMapStatsPeriod | undefined, date: string | undefined, includeFundsSummary: boolean): string {
+  return `stats:${period ?? 'default'}:${period === 'DAY' ? date ?? '' : ''}:${includeFundsSummary ? 'with-funds' : 'maps-only'}`;
 }

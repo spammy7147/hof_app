@@ -450,11 +450,11 @@ export class BackendApiClient {
     request: TRequest,
     signal?: AbortSignal,
   ): Promise<TResponse> {
-    return this.request(path, {
+    return this.withDisplayDeadline((ownedSignal) => this.request(path, {
       method: 'POST',
       body: JSON.stringify(request),
-      signal,
-    });
+      signal: ownedSignal,
+    }), signal);
   }
 
   /** 기능별 request DTO를 town namespace에 제출한다. 임의 HOF URL/form은 받지 않는다. */
@@ -519,8 +519,11 @@ export class BackendApiClient {
   /**
    * 데이터 탭의 누적 전투 통계를 조회한다.
    */
-  fetchBattleStats(adventurePeriod: AdventureMapStatsPeriod = 'DAY', date?: string): Promise<BattleStatsResponse> {
-    return this.request(`/api/battle/stats?adventurePeriod=${adventurePeriod}${date ? `&date=${encodeURIComponent(date)}` : ''}`);
+  fetchBattleStats(adventurePeriod: AdventureMapStatsPeriod = 'DAY', date?: string, includeFundsSummary = true): Promise<BattleStatsResponse> {
+    const params = new URLSearchParams({ adventurePeriod });
+    if (date) params.set('date', date);
+    if (!includeFundsSummary) params.set('includeFundsSummary', 'false');
+    return this.request(`/api/battle/stats?${params}`);
   }
 
   /**
@@ -565,8 +568,8 @@ export class BackendApiClient {
   }
 
   /** 서버가 소유한 계정 전역 통행증 자동 갱신 상태를 원격 호출 없이 조회한다. */
-  fetchCaptchaPassMaintenance(): Promise<CaptchaPassMaintenanceResponse> {
-    return this.request('/api/captcha/pass-maintenance');
+  fetchCaptchaPassMaintenance(signal?: AbortSignal): Promise<CaptchaPassMaintenanceResponse> {
+    return this.requestDisplay('/api/captcha/pass-maintenance', signal);
   }
 
   updateCaptchaPassMaintenance(enabled: boolean): Promise<CaptchaPassMaintenanceResponse> {

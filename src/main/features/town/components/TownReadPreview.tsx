@@ -48,7 +48,7 @@ export function TownReadPreview({ api, path, virtualized, children }: {
           {virtualized ? <TownItemList rows={visibleRows} selectionMode="none" emptyMessage="지난 조회에서 표시할 항목이 없었습니다." /> : <View>{visibleRows.map((row) => <Text key={row.id} style={styles.hint}>{row.label}</Text>)}</View>}
         </View>
       ) : null}
-      <View style={showingPreview ? styles.hidden : styles.container} pointerEvents={showingPreview ? 'none' : 'auto'} accessibilityElementsHidden={showingPreview} importantForAccessibility={showingPreview ? 'no-hide-descendants' : 'auto'}>
+      <View style={showingPreview ? styles.hidden : styles.container} accessibilityElementsHidden={showingPreview} importantForAccessibility={showingPreview ? 'no-hide-descendants' : 'auto'}>
         <Fragment key={attempt}>{children}</Fragment>
       </View>
     </View>
@@ -57,7 +57,7 @@ export function TownReadPreview({ api, path, virtualized, children }: {
 
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0, gap: theme.spacing.sm },
-  hidden: { display: 'none' },
+  hidden: { display: 'none', pointerEvents: 'none' },
   hint: {
     fontSize: theme.fontSize.body,
     color: theme.colors.textMuted,

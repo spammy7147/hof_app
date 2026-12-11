@@ -206,8 +206,10 @@ it('이전 통계를 보존한 갱신 실패와 날짜 빠른 조회를 구분�
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-11T15:00:00Z') });
   let refreshed = false;
   const dateRequests: string[] = [];
+  const fundsSummaryOptions: Array<string | null> = [];
   serveBattleLogs(t, () => page([], null), {
-    stats: (date) => {
+    stats: (date, includeFundsSummary) => {
+      fundsSummaryOptions.push(includeFundsSummary);
       if (date) dateRequests.push(date);
       if (!date && refreshed) return Response.json({ message: '통계 서버 오류' }, { status: 503 });
       refreshed = true;
@@ -233,6 +235,7 @@ it('이전 통계를 보존한 갱신 실패와 날짜 빠른 조회를 구분�
   const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
   assert.ok(await ui.screen.findByRole('button', { name: `조회 날짜 ${yesterday} 변경` }));
   assert.deepEqual([...new Set(dateRequests)], [today, yesterday]);
+  assert.deepEqual(fundsSummaryOptions, [null, null, 'false', 'false']);
 });
 
 async function openBattleLogs() {
@@ -249,7 +252,7 @@ function serveBattleLogs(
   respond: (cursor: string | null, outcome: string | null) => Response | Promise<Response>,
   overrides?: {
     detail?: () => Response | Promise<Response>;
-    stats?: (date: string | null) => Response;
+    stats?: (date: string | null, includeFundsSummary: string | null) => Response;
   },
 ) {
   const requests: [string | null, string | null][] = [];
@@ -265,7 +268,7 @@ function serveBattleLogs(
     },
     respond: ({ method, path, url }) => {
       if (method === 'GET' && path === '/api/battle/logs/3/html') return overrides?.detail?.();
-      if (method === 'GET' && path === '/api/battle/stats') return overrides?.stats?.(url.searchParams.get('date'));
+      if (method === 'GET' && path === '/api/battle/stats') return overrides?.stats?.(url.searchParams.get('date'), url.searchParams.get('includeFundsSummary'));
       if (method === 'GET' && path === '/api/battle/logs/page') {
         const request: (typeof requests)[number] = [url.searchParams.get('cursor'), url.searchParams.get('outcome')];
         requests.push(request);

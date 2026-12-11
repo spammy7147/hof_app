@@ -17,32 +17,35 @@ type Options = {
 export function useCaptchaPassMaintenance({ api, authenticated, paused = false, describeError }: Options) {
   const [state, setState] = useState<CaptchaPassMaintenanceResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<'refresh' | 'toggle' | null>(null);
   const generation = useRef(0);
   const requestSequence = useRef(0);
   const mutationInFlight = useRef(false);
+  const hasObservation = useRef(false);
 
   const applyState = useCallback((next: CaptchaPassMaintenanceResponse) => {
+    hasObservation.current = true;
+    setLoadError(null);
     setState((current) => (isSamePassMaintenanceState(current, next) ? current : next));
   }, []);
 
-  const load = useCallback(async (showError = false) => {
+  const load = useCallback(async (showError = false, signal?: AbortSignal) => {
     if (mutationInFlight.current) return null;
     const requestGeneration = generation.current;
     const requestId = ++requestSequence.current;
     try {
-      const next = await api.fetchCaptchaPassMaintenance();
-      if (generation.current === requestGeneration && requestSequence.current === requestId) {
+      const next = await api.fetchCaptchaPassMaintenance(signal);
+      if (!signal?.aborted && generation.current === requestGeneration && requestSequence.current === requestId) {
         applyState(next);
-        if (showError) setErrorMessage(null);
       }
       return next;
     } catch (error) {
       if (
-        showError &&
+        showError && !signal?.aborted &&
         generation.current === requestGeneration &&
         requestSequence.current === requestId
-      ) setErrorMessage(describeError(error));
+      ) setLoadError(describeError(error));
       throw error;
     }
   }, [api, applyState, describeError]);
@@ -52,8 +55,10 @@ export function useCaptchaPassMaintenance({ api, authenticated, paused = false, 
     requestSequence.current += 1;
     if (!authenticated) {
       mutationInFlight.current = false;
+      hasObservation.current = false;
       setState(null);
       setErrorMessage(null);
+      setLoadError(null);
       setPendingAction(null);
       return undefined;
     }
@@ -62,10 +67,24 @@ export function useCaptchaPassMaintenance({ api, authenticated, paused = false, 
     };
   }, [authenticated]);
 
-  // 인증 직후 및 앱 복귀·세션 복구 시 1회 최신 상태를 읽는다.
+  // 최신 상태가 처음 확인될 때까지 간격을 늘려 다시 확인한다.
   useEffect(() => {
-    if (!authenticated || paused) return;
-    void load(false).catch(() => undefined);
+    if (!authenticated || paused) return undefined;
+    const controller = new AbortController();
+    let retry = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observe = () => {
+      void load(true, controller.signal).catch(() => undefined).then(() => {
+        if (controller.signal.aborted || hasObservation.current || retry >= INITIAL_RETRY_LIMIT) return;
+        timer = setTimeout(observe, 1_000 * 2 ** retry);
+        retry += 1;
+      });
+    };
+    observe();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [authenticated, load, paused]);
 
   const shouldPoll = authenticated
@@ -75,14 +94,14 @@ export function useCaptchaPassMaintenance({ api, authenticated, paused = false, 
 
   useEffect(() => {
     if (!shouldPoll) return undefined;
-    let cancelled = false;
+    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNext = () => {
-      if (cancelled) return;
+      if (controller.signal.aborted) return;
       timer = setTimeout(() => {
         void (async () => {
           try {
-            await load(false);
+            await load(false, controller.signal);
           } catch {
             // 백그라운드 표시 동기화 실패는 다음 poll에서 다시 확인한다.
           } finally {
@@ -93,7 +112,7 @@ export function useCaptchaPassMaintenance({ api, authenticated, paused = false, 
     };
     scheduleNext();
     return () => {
-      cancelled = true;
+      controller.abort();
       if (timer != null) clearTimeout(timer);
     };
   }, [load, shouldPoll]);
@@ -128,10 +147,10 @@ export function useCaptchaPassMaintenance({ api, authenticated, paused = false, 
     runAction('refresh', () => api.refreshCaptchaPassMaintenance()), [api, runAction]);
 
   return useMemo(() => ({
-    state, errorMessage, pendingAction, load, refresh, updateEnabled,
-    warning: captchaPassWarning(state),
+    state, errorMessage: errorMessage ?? loadError, pendingAction, load, refresh, updateEnabled,
+    warning: state == null && loadError ? `통행증 상태 조회 실패 · ${loadError}` : captchaPassWarning(state),
     manualAvailable: canOpenManualPassChallenge(state),
-  }), [errorMessage, load, pendingAction, refresh, state, updateEnabled]);
+  }), [errorMessage, load, loadError, pendingAction, refresh, state, updateEnabled]);
 }
 
 function isSamePassMaintenanceState(
@@ -159,3 +178,4 @@ function isSamePassMaintenanceState(
 }
 
 const POLL_INTERVAL_MS = 10_000;
+const INITIAL_RETRY_LIMIT = 5;
