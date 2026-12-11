@@ -211,6 +211,43 @@ it('명단 반영이 끝나면 상세가 없는 캐릭터를 확인하고 진행
   assert.deepEqual(writes.map(([path]) => path), ['/api/auth/refresh']);
 });
 
+for (const needsDetail of [false, true]) {
+  it(needsDetail
+    ? '완료된 작업을 조회해도 최신 명단에 상세가 남아 있으면 동기화를 시작한다'
+    : '저장 명단을 읽은 뒤 마지막 상세가 끝나면 완료 작업의 최신 명단으로 중복 제출을 막는다', async (t) => {
+    const { status, headers } = rosterStatusFixture();
+    const character: HofCharacter = {
+      id: 17, hofCharacterId: '101', name: '저장된 캐릭터', job: '전사', level: 10,
+      patternSlotCount: 1, lifecycle: 'ACTIVE', revision: 'saved', detailSyncedAt: null,
+    };
+    const current = Promise.withResolvers<Response>();
+    let jobChecks = 0;
+    const { writes } = serveBackend(t, 46, (method, path) => {
+      if (method !== 'GET') return;
+      if (path === '/api/status') return Response.json({ ...status, characterRosterObservationPending: false }, { headers });
+      if (path === '/api/characters') return Response.json([character]);
+      if (path === '/api/characters/sync-jobs/current') {
+        jobChecks += 1;
+        return current.promise;
+      }
+    });
+    await refreshTokenStorage.save('stored-session');
+    await ui.render(React.createElement(App));
+    await ui.waitFor(() => assert.equal(jobChecks, 1));
+    assert.deepEqual(writes.map(([path]) => path), ['/api/auth/refresh']);
+
+    const latestCharacter = needsDetail ? character : { ...character, detailSyncedAt: status.observedAt };
+    await ui.act(() => current.resolve(Response.json({
+      jobId: 3, accountId: 1, status: 'completed', rosterCount: 1, syncedCount: 1,
+      failedCharacterIds: [], characters: [latestCharacter], message: null, startedAt: status.observedAt,
+      finishedAt: status.observedAt, stopRequested: false, lastCompletedRosterIndex: 0, currentHofCharacterId: null,
+    })));
+    assert.deepEqual(writes.map(([path]) => path), needsDetail
+      ? ['/api/auth/refresh', '/api/characters/sync-jobs']
+      : ['/api/auth/refresh']);
+  });
+}
+
 it('명단 반영 뒤 저장 목록 읽기가 실패하면 홈을 다시 요청하지 않고 저장 목록을 재시도한다', async (t) => {
   const { status, headers } = rosterStatusFixture();
   const character: HofCharacter = {

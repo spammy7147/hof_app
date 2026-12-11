@@ -386,15 +386,15 @@ export function useCharacterSync({
         : observation && await readObservedRoster(observation);
       if (!characters || generation !== syncGenerationRef.current) return;
       setCharacterRosterError(null);
-      const required = characters.some((character) => character.lifecycle === 'ACTIVE' && character.detailSyncedAt == null);
-      if (!shouldStartAutomaticCharacterSync(required, automaticSyncEvaluatedRef.current) || fullSyncStartPromiseRef.current) return;
+      if (!shouldStartAutomaticCharacterSync(needsCharacterDetails(characters), automaticSyncEvaluatedRef.current)
+        || fullSyncStartPromiseRef.current) return;
 
       // 홈 조회 중 화면이나 다른 클라이언트가 시작한 상세 동기화를 다시 제출하지 않는다.
       const subscriptionGeneration = subscriptionGenerationRef.current;
       const current = await api.fetchLatestCharacterSyncJob();
       if (generation !== syncGenerationRef.current || subscriptionGeneration !== subscriptionGenerationRef.current) return;
       if (current?.status === 'running' || current?.status === 'pending' || current?.status === 'stopped') return;
-      await startAutomaticSyncIfRequired(required);
+      await startAutomaticSyncIfRequired(needsCharacterDetails(current?.characters ?? characters));
     } catch (error) {
       if (generation === syncGenerationRef.current) setCharacterRosterError(describeError(error));
     }
@@ -487,6 +487,10 @@ export function useCharacterSync({
 }
 
 const RECONNECT_DELAY_MS = 1200;
+
+function needsCharacterDetails(characters: readonly HofCharacter[]): boolean {
+  return characters.some((character) => character.lifecycle === 'ACTIVE' && character.detailSyncedAt == null);
+}
 
 function verifyHomeRosterCommit(status: HofStatusResponse, observation: RosterObservation | null): void {
   const requestedAt = status.characterRosterObservationRequestedAt;
