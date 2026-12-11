@@ -151,8 +151,6 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
             accessibilityLabel={`${typeLabel} 자동화 사용`}
             disabled={controlsDisabled}
             onValueChange={setEnabled}
-            thumbColor={enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-            trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
             value={enabled}
           />
         )}
@@ -271,8 +269,6 @@ export function NewAutomationEditor({ entry, saving, mutationMessage, onBack, on
       <Switch
         accessibilityLabel="자동화 사용"
         onValueChange={setEnabled}
-        thumbColor={enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-        trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
         value={enabled}
       />
     </View>

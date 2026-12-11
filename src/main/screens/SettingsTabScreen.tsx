@@ -52,9 +52,9 @@ export function SettingsTabScreen({
   return (
     <View style={styles.container}>
       <ScreenHeader
+        chrome
         backAccessibilityLabel="홈으로 돌아가기"
         onBack={onBack}
-        style={styles.header}
         title="설정"
       />
 
@@ -166,13 +166,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: theme.colors.background,
-  },
-  header: {
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingVertical: theme.spacing.xs,
-    backgroundColor: theme.colors.header,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
   },
   scroller: {
     flex: 1,

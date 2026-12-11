@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.xs,
   },
   typeStateAvailable: {
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryFill,
     color: theme.colors.primaryInk,
     fontWeight: theme.fontWeight.semibold,
   },

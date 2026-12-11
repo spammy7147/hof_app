@@ -46,6 +46,10 @@ describe('check-ui-design.mjs 정적 디자인 가드레일', () => {
       }
 
       const styles = StyleSheet.create({
+        dot: { backgroundColor: theme.colors.primary, height: 6, width: 6 },
+        insertionLine: { backgroundColor: theme.colors.primary, height: 3 },
+        button: { backgroundColor: theme.colors.primaryFill, color: theme.colors.primaryInk },
+        deleteAction: { backgroundColor: theme.colors.dangerFill },
         container: {
           backgroundColor: theme.colors.surface,
           borderColor: theme.colors.borderSubtle,
@@ -66,6 +70,29 @@ describe('check-ui-design.mjs 정적 디자인 가드레일', () => {
     );
 
     assert.equal(result.status, 0, `종료 코드 0을 기대했지만 stderr 발생:\n${result.stderr}`);
+  });
+
+  it('텍스트용 색상을 솔리드 버튼·배지 배경에 쓰거나 공용 스위치 트랙을 덮어쓰면 차단한다', async () => {
+    const result = await runCheckOnFixture(
+      'Contrast.tsx',
+      `
+      import { CompactSwitch as Toggle } from '../components/CompactSwitch';
+
+      const button = { backgroundColor: theme.colors.primary };
+      const label = { color: theme.colors.primaryInk };
+      const badge = { backgroundColor: failed ? theme.colors.danger : theme.colors.primaryFill, color: theme.colors.primaryInk };
+      const inline = <Pressable style={{ backgroundColor: theme.colors.danger }} />;
+      const toggle = <Toggle value={true} trackColor={{
+        false: theme.colors.borderDefault, 'true': theme.colors.primary,
+      }} />;
+      `,
+    );
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Contrast\.tsx:4 .*primaryFill/);
+    assert.match(result.stderr, /Contrast\.tsx:6 .*dangerFill/);
+    assert.match(result.stderr, /Contrast\.tsx:7 .*dangerFill/);
+    assert.match(result.stderr, /Contrast\.tsx:8 .*CompactSwitch.*trackColor/);
   });
 
   it('스타일·JSX·CSS 템플릿·일반 상수 및 객체의 원시 #hex 색상을 차단한다', async () => {

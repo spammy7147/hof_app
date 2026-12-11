@@ -103,8 +103,6 @@ export function HomeQuestAutomationEditor({ entry, saving, mutationMessage, load
         <Switch
           disabled={saving}
           onValueChange={setEnabled}
-          thumbColor={enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-          trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
           value={enabled}
         />
       </View>

@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { useRovingWebFocus } from '../platform/webAccessibility';
 import { theme } from '../styles/theme';
 
 export type SegmentedControlOption<T extends string> = {
@@ -32,16 +33,29 @@ export function SegmentedControl<T extends string>({
   disabled = false,
   style,
 }: SegmentedControlProps<T>) {
+  const keyboard = useRovingWebFocus(
+    Math.max(0, options.findIndex(option => option.value === value)),
+    index => onChange(options[index].value),
+  );
+  const isWeb = Platform.OS === 'web';
+  const usePressedState = isWeb && itemRole === 'button';
   return (
-    <View accessibilityRole={containerRole} style={[styles.track, style]}>
-      {options.map((option) => {
+    <View
+      {...keyboard.groupProps}
+      accessibilityRole={containerRole ?? (isWeb && itemRole === 'tab' ? 'tablist' : undefined)}
+      style={[styles.track, style]}
+    >
+      {options.map((option, index) => {
         const active = option.value === value;
 
         return (
           <Pressable
+            {...keyboard.itemProps(index, itemRole, disabled)}
             accessibilityLabel={option.accessibilityLabel}
             accessibilityRole={itemRole}
-            accessibilityState={{ selected: active, ...(disabled ? { disabled: true } : {}) }}
+            accessibilityState={{ selected: usePressedState ? undefined : active, disabled }}
+            aria-pressed={usePressedState ? active : undefined}
+            aria-selected={isWeb && itemRole === 'tab' ? active : undefined}
             disabled={disabled}
             key={option.value}
             onPress={() => {
@@ -65,6 +79,8 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
+
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
@@ -77,8 +93,8 @@ const styles = StyleSheet.create({
   },
   item: {
     flex: 1,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: touch,
+    minWidth: touch,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: theme.radius.sm,

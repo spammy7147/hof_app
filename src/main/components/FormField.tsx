@@ -1,5 +1,6 @@
-import { useState, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useId, useState, type AriaAttributes, type ReactNode, type Ref } from 'react';
 import {
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -19,22 +20,36 @@ export type FormFieldProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-export type ThemedTextInputProps = TextInputProps & {
+export type ThemedTextInputProps = TextInputProps & Pick<AriaAttributes, 'aria-describedby' | 'aria-invalid'> & {
   error?: boolean;
   ref?: Ref<TextInput>;
 };
+
+const FieldAccessibility = createContext<{
+  label: string;
+  labelId: string;
+  describedBy?: string;
+  invalid: boolean;
+} | null>(null);
 
 /**
  * 상시 보이는 상단 라벨·힌트·인라인 오류 메시지를 묶는 공용 폼 필드 래퍼다.
  */
 export function FormField({ label, hint, error, children, style }: FormFieldProps) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(' ') || undefined;
   return (
     <View style={[styles.field, style]}>
-      <Text style={styles.label}>{label}</Text>
-      {children}
-      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+      <Text nativeID={labelId} style={styles.label}>{label}</Text>
+      <FieldAccessibility value={{ label, labelId, describedBy, invalid: Boolean(error) }}>
+        {children}
+      </FieldAccessibility>
+      {hint ? <Text nativeID={hintId} style={styles.hint}>{hint}</Text> : null}
       {error ? (
-        <Text accessibilityRole="alert" style={styles.error}>
+        <Text nativeID={errorId} accessibilityRole="alert" style={styles.error}>
           {error}
         </Text>
       ) : null}
@@ -51,15 +66,28 @@ export function ThemedTextInput({
   onFocus,
   onBlur,
   placeholderTextColor,
+  accessibilityLabel,
+  'aria-describedby': inputDescription,
+  'aria-invalid': inputInvalid,
   style,
   ref,
   ...rest
 }: ThemedTextInputProps) {
   const [focused, setFocused] = useState(false);
+  const field = useContext(FieldAccessibility);
+  const invalid = error || field?.invalid;
+  const webAccessibility = Platform.OS === 'web' ? {
+    'aria-labelledby': field?.labelId,
+    'aria-describedby': [field?.describedBy, inputDescription].filter(Boolean).join(' ') || undefined,
+    'aria-invalid': invalid || inputInvalid,
+  } : {};
 
   return (
     <TextInput
+      {...webAccessibility}
       {...rest}
+      accessibilityLabel={accessibilityLabel ?? field?.label}
+      accessibilityLabelledBy={rest.accessibilityLabelledBy ?? (Platform.OS === 'android' ? field?.labelId : undefined)}
       editable={editable}
       onBlur={(event) => {
         setFocused(false);
@@ -74,7 +102,7 @@ export function ThemedTextInput({
       style={[
         styles.input,
         focused && styles.inputFocused,
-        error && styles.inputError,
+        invalid && styles.inputError,
         !editable && styles.inputDisabled,
         style,
       ]}

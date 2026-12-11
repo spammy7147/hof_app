@@ -621,7 +621,7 @@ const styles = StyleSheet.create({
   dangerPill: { backgroundColor: theme.colors.dangerSoft },
   statusDot: { backgroundColor: theme.colors.success, borderRadius: theme.radius.pill, height: 7, width: 7 },
   idleDot: { backgroundColor: theme.colors.textMuted },
-  dangerDot: { backgroundColor: theme.colors.danger },
+  dangerDot: { backgroundColor: theme.colors.danger, height: 7, width: 7 },
   warningDot: { backgroundColor: theme.colors.warning },
   statusLabel: {
     color: theme.colors.success,

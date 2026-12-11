@@ -24,6 +24,35 @@ const spacingConflicts = [
   ['marginHorizontal', ['marginLeft', 'marginRight', 'marginStart', 'marginEnd']],
 ];
 
+function colorToken(node, names) {
+  if (!node) return undefined;
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
+    return colorToken(node.expression, names);
+  }
+  if (ts.isConditionalExpression(node)) {
+    return colorToken(node.whenTrue, names) ?? colorToken(node.whenFalse, names);
+  }
+  if (ts.isBinaryExpression(node)) {
+    return colorToken(node.left, names) ?? colorToken(node.right, names);
+  }
+  if (!ts.isPropertyAccessExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return undefined;
+  const { expression: owner, name: palette } = node.expression;
+  return ts.isIdentifier(owner) && owner.text === 'theme' && palette.text === 'colors' && names.includes(node.name.text)
+    ? node.name.text
+    : undefined;
+}
+
+function isThinDecoration(properties) {
+  const size = (name) => {
+    const value = properties.get(name)?.initializer;
+    return value && ts.isNumericLiteral(value) ? Number(value.text) : Infinity;
+  };
+  const height = size('height');
+  const width = size('width');
+  // Insertion lines, progress bars and status dots carry no foreground.
+  return !properties.has('color') && (height <= 5 || width <= 5 || (height <= 8 && width <= 8));
+}
+
 function hasGeneralRawColor(text) {
   return standaloneRawColor.test(text) || rgbCallColor.test(text) || cssRawColor.test(text) || cssColonHexColor.test(text);
 }
@@ -98,6 +127,15 @@ const violations = [];
 for (const file of files) {
   if (file === themeFile) continue;
   const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const compactSwitchNames = new Set(['CompactSwitch']);
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const binding of bindings.elements) {
+      if (binding.propertyName?.text === 'CompactSwitch') compactSwitchNames.add(binding.name.text);
+    }
+  }
   const checkedColorSubtrees = new Set();
   const report = (node, message) => {
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -111,6 +149,11 @@ for (const file of files) {
           const propName = prop.name.getText(source).replace(/['"]/g, '');
           propNodes.set(propName, prop);
         }
+      }
+      const fill = propNodes.get('backgroundColor');
+      const token = colorToken(fill?.initializer, ['primary', 'danger']);
+      if (token && !isThinDecoration(propNodes)) {
+        report(fill, `backgroundColor: 솔리드 채움에는 theme.colors.${token}Fill을 사용하세요.`);
       }
       for (const [shortName, longNames] of spacingConflicts) {
         if (!propNodes.has(shortName)) continue;
@@ -158,6 +201,14 @@ for (const file of files) {
           }
         } else if (ts.isJsxExpression(node.initializer)) {
           const value = node.initializer.expression;
+          if (name === 'trackColor' && value && ts.isObjectLiteralExpression(value)
+            && compactSwitchNames.has(node.parent.parent.tagName.getText(source))) {
+            const onTrack = value.properties.find(prop => ts.isPropertyAssignment(prop)
+              && prop.name.getText(source).replace(/['"]/g, '') === 'true');
+            if (colorToken(onTrack?.initializer, ['primary'])) {
+              report(node, 'CompactSwitch trackColor: 기본 theme.colors.primaryFill을 사용하세요.');
+            }
+          }
           if (name === 'allowFontScaling' && value?.kind === ts.SyntaxKind.FalseKeyword) report(node, '기기 글자 확대를 유지하세요.');
           if (name === 'maxFontSizeMultiplier' && value && ts.isNumericLiteral(value) && Number(value.text) === 1) report(node, '글자 확대를 1배로 제한하지 마세요.');
           if (name === 'fontWeight' && hasHeavyFontWeight(value)) report(node, heavyFontWeightMessage);

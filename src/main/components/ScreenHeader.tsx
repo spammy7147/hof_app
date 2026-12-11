@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react-native';
 import type { ReactNode, Ref } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { theme } from '../styles/theme';
 
@@ -12,6 +12,7 @@ export type ScreenHeaderProps = {
   backDisabled?: boolean;
   titleRef?: Ref<Text>;
   right?: ReactNode;
+  chrome?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -26,10 +27,11 @@ export function ScreenHeader({
   backDisabled = false,
   titleRef,
   right,
+  chrome = false,
   style,
 }: ScreenHeaderProps) {
   return (
-    <View style={[styles.container, style]}>
+    <View style={[styles.container, chrome && styles.chrome, style]}>
       {onBack ? (
         <Pressable
           accessibilityLabel={backAccessibilityLabel ?? '뒤로 가기'}
@@ -63,16 +65,25 @@ export function ScreenHeader({
   );
 }
 
+const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
+
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.md,
-    minHeight: theme.control.touch,
+    minHeight: touch,
+  },
+  chrome: {
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingVertical: theme.spacing.xs,
+    backgroundColor: theme.colors.header,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.borderSubtle,
   },
   backButton: {
-    minWidth: theme.control.touch,
-    minHeight: theme.control.touch,
+    minWidth: touch,
+    minHeight: touch,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: theme.radius.sm,

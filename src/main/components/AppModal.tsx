@@ -48,6 +48,7 @@ export function AppModal({
 }: AppModalProps) {
   const isFullscreen = presentation === 'fullscreen';
   const isSheet = presentation === 'sheet';
+  const isWeb = Platform.OS === 'web';
   const resolvedAnimationType = animationType ?? (isSheet ? 'slide' : 'fade');
   const hasHeader = title != null || subtitle != null;
 
@@ -70,8 +71,10 @@ export function AppModal({
 
   return (
     <Modal
+      {...(isWeb ? { 'aria-label': accessibilityLabel ?? title } : {})}
       animationType={resolvedAnimationType}
-      onRequestClose={onClose}
+      // React Native Web routes Escape to the active modal's onRequestClose.
+      onRequestClose={isWeb && (!visible || !backdropDismissible) ? undefined : onClose}
       transparent={!isFullscreen}
       visible={visible}
     >
@@ -92,14 +95,22 @@ export function AppModal({
         </SafeAreaView>
       ) : (
         <View style={[styles.overlay, isSheet ? styles.overlaySheet : styles.overlayDialog]}>
-          <Pressable
-            accessibilityLabel="모달 배경 닫기"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !backdropDismissible }}
-            disabled={!backdropDismissible}
-            onPress={backdropDismissible ? onClose : undefined}
-            style={styles.backdrop}
-          />
+          {isWeb ? (
+            <div
+              aria-hidden="true"
+              onClick={backdropDismissible ? onClose : undefined}
+              style={{ position: 'absolute', inset: 0 }}
+            />
+          ) : (
+            <Pressable
+              accessibilityLabel="모달 배경 닫기"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !backdropDismissible }}
+              disabled={!backdropDismissible}
+              onPress={backdropDismissible ? onClose : undefined}
+              style={styles.backdrop}
+            />
+          )}
           {isSheet ? (
             <KeyboardAvoidingView
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}

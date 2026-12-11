@@ -611,13 +611,12 @@ function BattleCategoryCard({ expanded, category, mapCount, onPress }: BattleCat
       style={({ pressed }) => [
         styles.card,
         expanded && styles.activeCard,
-        !category.enabled && styles.disabledCard,
         pressed && styles.pressedCard,
       ]}
     >
       <View style={[styles.iconBox, expanded && styles.activeIconBox]}>
         <Icon
-          color={category.enabled ? (expanded ? theme.colors.primary : theme.colors.textSecondary) : theme.colors.textDisabled}
+          color={expanded ? theme.colors.primary : category.enabled ? theme.colors.textSecondary : theme.colors.textMuted}
           size={20}
           strokeWidth={expanded ? 2 : 1.75}
         />
@@ -630,7 +629,7 @@ function BattleCategoryCard({ expanded, category, mapCount, onPress }: BattleCat
           {category.description}
         </Text>
       </View>
-      <View style={[styles.badge, expanded && styles.activeBadge, !category.enabled && styles.disabledBadge]}>
+      <View style={[styles.badge, expanded && styles.activeBadge]}>
         <Text style={[styles.badgeText, expanded && styles.activeBadgeText, !category.enabled && styles.disabledBadgeText]}>
           {category.enabled ? (mapCount == null ? '열기' : `${mapCount}개`) : '비활성'}
         </Text>
@@ -664,8 +663,8 @@ function BattleCategoryStatePanel({
     return (
       <View style={[styles.treeStatePanel, styles.warningStatePanel]}>
         <Text accessibilityRole="alert" style={styles.warningText}>결과 미확인. 전투 가능 상태를 확인한 뒤 새로 선택해 주세요.</Text>
-        <Text style={styles.stateText}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
-        {errorMessage ? <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text> : null}
+        <Text style={[styles.stateText, styles.tintedStateText]}>데이터 탭에서 전투 로그를 확인할 수 있습니다.</Text>
+        {errorMessage ? <Text accessibilityRole="alert" style={[styles.errorText, styles.tintedStateText]}>{errorMessage}</Text> : null}
         <PrimaryButton label="전투 가능 상태 다시 확인" variant="secondary" size="compact" loading={recovering} onPress={onRetry} />
       </View>
     );
@@ -861,7 +860,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.layout.cardPadding,
   },
@@ -879,6 +878,9 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.regular,
     textAlign: 'center',
+  },
+  tintedStateText: {
+    color: theme.colors.text,
   },
   warningText: {
     color: theme.colors.warning,
@@ -905,7 +907,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.layout.cardPadding,
   },
@@ -931,7 +933,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.layout.cardPadding,
   },
@@ -988,9 +990,6 @@ const styles = StyleSheet.create({
   activeBadge: {
     backgroundColor: theme.colors.primarySoft,
   },
-  disabledBadge: {
-    backgroundColor: theme.colors.surfaceAlt,
-  },
   badgeText: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.caption,
@@ -1004,7 +1003,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.semibold,
   },
   disabledBadgeText: {
-    color: theme.colors.textDisabled,
+    color: theme.colors.textMuted,
   },
   groupRow: {
     minHeight: theme.control.touch,
@@ -1014,7 +1013,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.layout.cardPadding,
     paddingVertical: theme.spacing.sm,
@@ -1057,7 +1056,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.layout.cardPadding,
     paddingVertical: theme.spacing.sm,

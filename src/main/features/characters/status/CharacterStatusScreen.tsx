@@ -437,13 +437,12 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   progressTrack: {
-    height: 5,
     marginTop: theme.spacing.hairline,
     borderRadius: theme.radius.pill,
     overflow: "hidden",
     backgroundColor: theme.colors.surfaceAlt,
   },
-  progressFill: { height: "100%", backgroundColor: theme.colors.primary },
+  progressFill: { height: 5, backgroundColor: theme.colors.primary },
   freshness: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.micro,

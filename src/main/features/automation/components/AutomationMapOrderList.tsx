@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing.xs,
   },
   compactContent: { paddingBottom: theme.spacing.hairline, paddingTop: theme.spacing.hairline },
-  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.danger, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch },
+  deleteAction: { alignItems: 'center', backgroundColor: theme.colors.dangerFill, justifyContent: 'center', width: 72, minHeight: theme.control.touch, minWidth: theme.control.touch },
   deleteText: {
     color: theme.colors.primaryInk,
     fontSize: theme.fontSize.caption,

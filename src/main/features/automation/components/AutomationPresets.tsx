@@ -365,7 +365,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
     minWidth: theme.control.touch,
     paddingHorizontal: theme.spacing.xxl,
-    backgroundColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerFill,
   },
   deleteActionText: {
     color: theme.colors.primaryInk,

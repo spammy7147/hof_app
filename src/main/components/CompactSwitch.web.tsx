@@ -5,7 +5,6 @@ import type { CompactSwitchProps } from './CompactSwitch';
 
 /** HTML button이 Space·Enter와 비활성화를 처리하고, 트랙은 장식으로 표시한다. */
 export function CompactSwitch({ value = false, disabled, onValueChange, style, ...props }: CompactSwitchProps) {
-  const track = props.trackColor?.[value ? 'true' : 'false'];
   return (
     <View style={[styles.target, style]}>
       <button
@@ -24,9 +23,9 @@ export function CompactSwitch({ value = false, disabled, onValueChange, style, .
         }}
       >
         <span aria-hidden style={{ position: 'relative', width: 36, height: 20, borderRadius: 10,
-          background: typeof track === 'string' ? track : value ? theme.colors.primaryFill : theme.colors.borderDefault }}>
+          background: value ? theme.colors.primaryFill : theme.colors.borderDefault }}>
           <span style={{ position: 'absolute', top: 0, left: value ? 16 : 0, width: 20, height: 20, borderRadius: '50%',
-            background: typeof props.thumbColor === 'string' ? props.thumbColor : (value ? theme.colors.primaryInk : theme.colors.textMuted) }} />
+            background: value ? theme.colors.primaryInk : theme.colors.textMuted }} />
         </span>
       </button>
     </View>

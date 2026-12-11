@@ -447,7 +447,6 @@ function AdventureMapStatsScreen({
         visible={dateEditorOpen}
         onClose={() => setDateEditorOpen(false)}
         title="날짜 선택"
-        subtitle="오늘 또는 이전 날짜를 YYYY-MM-DD 형식으로 입력하세요."
         footer={(
           <>
             <PrimaryButton
@@ -472,7 +471,11 @@ function AdventureMapStatsScreen({
           </>
         )}
       >
-        <FormField label="조회 날짜" error={dateError}>
+        <FormField
+          label="조회 날짜"
+          hint="오늘 또는 이전 날짜를 YYYY-MM-DD 형식으로 입력하세요."
+          error={dateError}
+        >
           <ThemedTextInput
             accessibilityLabel="조회 날짜"
             autoCorrect={false}
@@ -867,7 +870,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.layout.cardPadding,
   },
@@ -1112,7 +1115,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.layout.cardPadding,
   },

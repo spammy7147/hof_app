@@ -456,8 +456,6 @@ export function BattleMapAutomationEditor({
             accessibilityLabel="전투 맵 자동화 사용"
             disabled={controlsDisabled}
             onValueChange={(enabled) => updateEditableDraft((current) => ({ ...current, enabled }))}
-            thumbColor={draft.enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-            trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
             value={draft.enabled}
           />
         )}

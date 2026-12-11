@@ -201,7 +201,8 @@ export function MainScreen({
   const insets = useSafeAreaInsets();
   const topChromeMatchesHeader =
     (activeTabId === "home" && !automationEditorOpen) ||
-    activeTabId === "settings";
+    activeTabId === "settings" ||
+    isCharacterDetailOpen;
 
   return (
     <View style={[styles.safeArea, !showBottomTabs && { paddingBottom: insets.bottom }]}>

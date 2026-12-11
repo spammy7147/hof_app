@@ -88,8 +88,13 @@ it('홈 명단 반영을 기다리는 동안 Funds와 Time, 저장 목록을 보
   await ui.render(React.createElement(App));
   assert.ok(await ui.screen.findByText('$4,200'));
   assert.ok(ui.screen.getByText('62/100'));
-  await ui.userEvent.setup().press(ui.screen.getByRole('tab', { name: '캐릭' }));
+  const user = ui.userEvent.setup();
+  await user.press(ui.screen.getByRole('tab', { name: '캐릭' }));
   assert.ok(await ui.screen.findByText('저장된 캐릭터'));
+  await user.type(ui.screen.getByLabelText('캐릭터 검색'), '없는 캐릭터');
+  assert.equal(ui.screen.queryByText('저장된 캐릭터'), null);
+  await user.press(ui.screen.getByRole('button', { name: '검색어 지우기' }));
+  assert.ok(ui.screen.getByText('저장된 캐릭터'));
   await ui.waitFor(() => assert.equal(observationReads, 2), { timeout: 2_000 });
 
   committed = true;
@@ -424,6 +429,9 @@ it('파티 프리셋에 쓰인 새 ID는 안내를 표시하고 같은 입력으
   const user = ui.userEvent.setup();
   await user.press(await ui.screen.findByRole('tab', { name: '캐릭' }));
   await user.press(await ui.screen.findByRole('button', { name: '사라짐' }));
+  await user.press(await ui.screen.findByRole('button', { name: '새 ID 연결' }));
+  await user.press(ui.screen.getByRole('button', { name: '모달 배경 닫기' }));
+  assert.equal(ui.screen.queryByText('새 HOF ID 연결'), null);
   await user.press(await ui.screen.findByRole('button', { name: '새 ID 연결' }));
   await user.type(ui.screen.getByLabelText('새 HOF 캐릭터 ID'), '202');
   await user.press(ui.screen.getByRole('button', { name: '연결' }));

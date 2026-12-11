@@ -80,6 +80,7 @@ export const theme = {
   },
   control: {
     touch: 44,
+    touchAndroid: 48,
     denseRow: 46,
     input: 48,
     primary: 48,

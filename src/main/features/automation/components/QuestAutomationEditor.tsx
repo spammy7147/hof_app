@@ -508,8 +508,6 @@ export function QuestAutomationEditor({
             accessibilityLabel="퀘스트 자동화 사용"
             disabled={busy}
             onValueChange={(enabled) => updateDraft((current) => ({ ...current, enabled }))}
-            thumbColor={draft.enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-            trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
             value={draft.enabled}
           />
         ) : undefined}

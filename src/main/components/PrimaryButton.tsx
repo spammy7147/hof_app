@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -86,12 +87,14 @@ export function PrimaryButton({
   );
 }
 
+const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
+
 const styles = StyleSheet.create({
   button: {
     borderRadius: theme.radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: theme.control.touch,
+    minWidth: touch,
   },
   sizeDefault: {
     minHeight: theme.control.primary,
@@ -99,7 +102,7 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.md,
   },
   sizeCompact: {
-    minHeight: theme.control.touch,
+    minHeight: touch,
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: theme.spacing.sm,
   },

@@ -160,7 +160,7 @@ const styles = StyleSheet.create({
   stashActionGrid: { flexWrap: 'nowrap', gap: theme.spacing.xs },
   orbActionBar: { backgroundColor: theme.colors.background, borderTopColor: theme.colors.borderSubtle, borderTopWidth: StyleSheet.hairlineWidth, gap: theme.spacing.xs, paddingTop: theme.spacing.sm },
   orbActionGrid: { flexWrap: 'nowrap', gap: theme.spacing.xs },
-  button: { alignItems: 'center', backgroundColor: theme.colors.primary, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: 112, paddingHorizontal: theme.spacing.md },
+  button: { alignItems: 'center', backgroundColor: theme.colors.primaryFill, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: 112, paddingHorizontal: theme.spacing.md },
   compactButton: { flex: 1, minHeight: theme.control.touch, minWidth: 0, paddingHorizontal: theme.spacing.xs },
   buttonText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.primaryInk, fontWeight: theme.fontWeight.semibold },
   compactButtonText: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, textAlign: 'center' },

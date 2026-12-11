@@ -639,7 +639,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.primary,
+    backgroundColor: theme.colors.primaryFill,
     minWidth: theme.control.touch,
   },
   fixedActions: { flexDirection: "row", gap: theme.spacing.xs },

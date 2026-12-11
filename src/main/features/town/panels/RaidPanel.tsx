@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
   error: { fontSize: theme.fontSize.body, color: theme.colors.danger, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.medium },
   selectedTitle: { color: theme.colors.text, fontSize: theme.fontSize.section, lineHeight: theme.lineHeight.section, fontWeight: theme.fontWeight.semibold },
   actions: { flexDirection: 'row', flexWrap: 'nowrap', gap: theme.spacing.sm, width: '100%' },
-  button: { alignItems: 'center', backgroundColor: theme.colors.primary, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: 110, paddingHorizontal: theme.spacing.md },
+  button: { alignItems: 'center', backgroundColor: theme.colors.primaryFill, borderRadius: theme.radius.md, justifyContent: 'center', minHeight: theme.control.primary, minWidth: 110, paddingHorizontal: theme.spacing.md },
   groupedButton: { flex: 1, minWidth: 0, minHeight: theme.control.touch, paddingHorizontal: theme.spacing.xs },
   buttonText: { fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, color: theme.colors.primaryInk, fontWeight: theme.fontWeight.semibold },
   groupedButtonText: { fontSize: theme.fontSize.caption, lineHeight: theme.lineHeight.caption, textAlign: 'center' },

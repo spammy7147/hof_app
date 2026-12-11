@@ -173,13 +173,15 @@ export function AutomationHistoryScreen({
           >
             {convergenceError ? <Text accessibilityRole="alert" style={styles.error}>{convergenceError}</Text> : null}
             {convergence?.battleGate ? (
-              <View style={styles.gateBlock}>
-                <Text style={styles.gateTitle}>전투 캡차 대기</Text>
-                <Text style={styles.convergenceMessage}>{convergence.battleGate.reason}</Text>
-                <MetaRow label="영향" value={convergence.battleGate.impactScope} valueStyle={styles.metaStrong} />
-                <Text style={styles.releaseCondition}>{convergence.battleGate.releaseCondition}</Text>
+              <>
+                <View style={styles.gateBlock}>
+                  <Text style={styles.gateTitle}>전투 캡차 대기</Text>
+                  <Text style={[styles.convergenceMessage, styles.gateDetail]}>{convergence.battleGate.reason}</Text>
+                  <MetaRow label="영향" labelStyle={styles.gateDetail} value={convergence.battleGate.impactScope} valueStyle={styles.metaStrong} />
+                  <Text style={[styles.releaseCondition, styles.gateDetail]}>{convergence.battleGate.releaseCondition}</Text>
+                </View>
                 <Text style={styles.nonBattleNotice}>다른 비전투 자동화는 계속 진행됩니다.</Text>
-              </View>
+              </>
             ) : null}
             {convergence?.items.map((item) => (
               <View key={item.attemptId} style={styles.convergenceBlock}>
@@ -340,16 +342,18 @@ export function AutomationHistoryScreen({
 
 function MetaRow({
   label,
+  labelStyle,
   value,
   valueStyle,
 }: {
   label: string;
+  labelStyle?: StyleProp<TextStyle>;
   value: string;
   valueStyle?: StyleProp<TextStyle>;
 }) {
   return (
     <View style={styles.metaRow}>
-      <Text style={styles.metaLabel}>{label}</Text>
+      <Text style={[styles.metaLabel, labelStyle]}>{label}</Text>
       <Text style={[styles.metaValue, valueStyle]}>{value}</Text>
     </View>
   );
@@ -580,6 +584,9 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.semibold,
+  },
+  gateDetail: {
+    color: theme.colors.text,
   },
   convergenceBlock: {
     backgroundColor: theme.colors.surfaceAlt,

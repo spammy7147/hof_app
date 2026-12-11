@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Info, Settings } from 'lucide-react-native';
 
 import { describeCaptchaPassMaintenance } from '../domain/captchaPassMaintenance';
@@ -179,6 +179,8 @@ export function HomeStatusSummary({
   );
 }
 
+const iconTarget = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
+
 const styles = StyleSheet.create({
   container: {
     backgroundColor: theme.colors.header,
@@ -215,11 +217,9 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.borderSubtle,
     borderRadius: theme.radius.md,
     borderWidth: 1,
-    height: theme.control.touch,
     justifyContent: 'center',
-    width: theme.control.touch,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: iconTarget,
+    minWidth: iconTarget,
   },
   iconButtonActive: {
     backgroundColor: theme.colors.primarySoft,

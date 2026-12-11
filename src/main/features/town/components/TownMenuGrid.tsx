@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { FlatList, Pressable, StyleSheet, Text, View, type View as NativeView } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View, type View as NativeView } from 'react-native';
 
 import type { TownMenu, TownMenuId } from '../../../domain/townMenus';
 import { TOWN_ICON_SOURCES } from '../../../screens/townAssets';
@@ -73,10 +73,13 @@ function EmptyMenuList() {
   );
 }
 
+const townTouch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
+const tileGap = Platform.OS === 'android' ? theme.spacing.lg : theme.layout.rowGap;
+
 const styles = StyleSheet.create({
   row: {
-    gap: theme.layout.rowGap,
-    marginBottom: theme.layout.rowGap,
+    gap: tileGap,
+    marginBottom: tileGap,
   },
   cell: {
     flex: 1,
@@ -84,15 +87,15 @@ const styles = StyleSheet.create({
   },
   card: {
     flex: 1,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: townTouch,
+    minWidth: townTouch,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: theme.spacing.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.sm,
@@ -124,7 +127,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.surface,
     padding: theme.layout.cardPadding,
   },

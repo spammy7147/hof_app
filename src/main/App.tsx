@@ -6,6 +6,7 @@ import { LoginScreen } from "./screens/LoginScreen";
 import { MainScreen } from "./screens/MainScreen";
 import { AppProviders } from "./components/AppProviders";
 import { CaptchaChallengeModal } from "./components/CaptchaChallengeModal";
+import { PrimaryButton } from "./components/PrimaryButton";
 import { BackendApiClient } from "./services/backendApi";
 import { getAppBackendApiClient } from "./services/appRuntime";
 import { useCharacterSync } from "./features/characters/useCharacterSync";
@@ -134,13 +135,12 @@ function SessionRecoveryOverlay({
           {errorMessage}{"\n"}
           {retryDelaySeconds}초 뒤 다시 확인합니다.
         </Text>
-        <Pressable
-          accessibilityRole="button"
+        <PrimaryButton
+          label="지금 다시 시도"
           onPress={() => { void onRetry(); }}
+          size="compact"
           style={styles.sessionRecoveryButton}
-        >
-          <Text style={styles.sessionRecoveryButtonText}>지금 다시 시도</Text>
-        </Pressable>
+        />
       </View>
     </View>
   );
@@ -556,22 +556,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   sessionRecoveryButton: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.primarySoft,
-    borderColor: theme.colors.primaryBorder,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
     marginTop: theme.spacing.sm,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.sm,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
-  },
-  sessionRecoveryButtonText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    fontWeight: theme.fontWeight.semibold,
   },
 });

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { RefreshCw } from "lucide-react-native";
 
 import { ScreenHeader } from "./ScreenHeader";
@@ -35,6 +35,7 @@ export function CharacterDetail({ characterHub, active = true }: CharacterDetail
   return (
     <View style={styles.screen}>
       <ScreenHeader
+        chrome
         backAccessibilityLabel="캐릭터 목록으로"
         onBack={close}
         right={
@@ -52,7 +53,6 @@ export function CharacterDetail({ characterHub, active = true }: CharacterDetail
             <RefreshCw color={theme.colors.text} size={18} />
           </Pressable>
         }
-        style={styles.top}
         title="캐릭터 설정"
       />
       {(isLoading || errorMessage) && characterHub.readPreview ? (
@@ -123,6 +123,8 @@ export function extractPrimaryStatValues(
   return values;
 }
 
+const touch = Platform.OS === 'android' ? theme.control.touchAndroid : theme.control.touch;
+
 const styles = StyleSheet.create({
   preview: {
     maxHeight: "65%",
@@ -139,21 +141,12 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
   },
-  top: {
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingVertical: theme.spacing.xs,
-    backgroundColor: theme.colors.header,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
-  },
   iconButton: {
-    width: theme.control.touch,
-    height: theme.control.touch,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: theme.radius.sm,
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
+    minHeight: touch,
+    minWidth: touch,
   },
   iconButtonPressed: {
     backgroundColor: theme.colors.surfacePressed,

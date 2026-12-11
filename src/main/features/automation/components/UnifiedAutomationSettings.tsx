@@ -377,8 +377,6 @@ function AutomationEntryRow({
           accessibilityLabel={`${displayName} ${item.enabled ? '끄기' : '켜기'}`}
           disabled={saving}
           onValueChange={() => onToggle(item)}
-          thumbColor={item.enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-          trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
           value={item.enabled}
         />
       </View>
@@ -528,7 +526,7 @@ const styles = StyleSheet.create({
   },
   deleteAction: {
     alignItems: 'center',
-    backgroundColor: theme.colors.danger,
+    backgroundColor: theme.colors.dangerFill,
     gap: theme.spacing.hairline,
     justifyContent: 'center',
     width: 82,

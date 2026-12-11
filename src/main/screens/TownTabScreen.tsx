@@ -1,17 +1,15 @@
-import { Search, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
 import {
   BackHandler,
-  Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
   type View as NativeView,
 } from 'react-native';
 
 import { PrimaryButton } from '../components/PrimaryButton';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { SearchInput } from '../components/SearchInput';
 import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogModule';
 import {
   DEFAULT_TOWN_CATEGORY_ID,
@@ -220,30 +218,12 @@ export function TownTabScreen({ onCaptureListScroll, onRestoreListScroll, townAp
         subtitle="생활, 거래, 제작과 특수 시설을 한곳에서 이용하세요."
       />
 
-      <View style={styles.searchField}>
-        <Search color={theme.colors.textMuted} size={16} strokeWidth={1.75} />
-        <TextInput
-          accessibilityLabel="마을 메뉴 검색"
-          autoCapitalize="none"
-          autoCorrect={false}
-          onChangeText={setQuery}
-          placeholder="메뉴명 검색"
-          placeholderTextColor={theme.colors.textMuted}
-          returnKeyType="search"
-          style={styles.searchInput}
-          value={query}
-        />
-        {query.length > 0 ? (
-          <Pressable
-            accessibilityLabel="검색어 지우기"
-            accessibilityRole="button"
-            onPress={() => setQuery('')}
-            style={({ pressed }) => [styles.clearButton, pressed && styles.pressed]}
-          >
-            <X color={theme.colors.textMuted} size={16} strokeWidth={2} />
-          </Pressable>
-        ) : null}
-      </View>
+      <SearchInput
+        accessibilityLabel="마을 메뉴 검색"
+        onChangeText={setQuery}
+        placeholder="메뉴명 검색"
+        value={query}
+      />
 
       <TownCategoryChips
         onSelectCategory={(nextCategoryId) => {
@@ -289,7 +269,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.semibold,
   },
   recoveryError: {
-    color: theme.colors.danger,
+    color: theme.colors.text,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.medium,
@@ -304,39 +284,10 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
   },
   hint: {
-    color: theme.colors.textMuted,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    fontWeight: theme.fontWeight.regular,
-  },
-  searchField: {
-    minHeight: theme.control.input,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.borderDefault,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.surfaceAlt,
-    paddingHorizontal: theme.spacing.lg,
-  },
-  searchInput: {
-    flex: 1,
     color: theme.colors.text,
     fontSize: theme.fontSize.body,
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.regular,
-    paddingVertical: theme.spacing.sm,
-    minHeight: theme.control.input,
-    minWidth: theme.control.touch,
-  },
-  clearButton: {
-    width: theme.control.touch,
-    height: theme.control.touch,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: theme.control.touch,
-    minWidth: theme.control.touch,
   },
   resultHeader: {
     flexDirection: 'row',
@@ -355,9 +306,6 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.caption,
     fontWeight: theme.fontWeight.medium,
     fontVariant: ['tabular-nums'],
-  },
-  pressed: {
-    opacity: 0.75,
   },
   detailTitle: {
     color: theme.colors.danger,

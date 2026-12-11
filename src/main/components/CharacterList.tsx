@@ -16,6 +16,7 @@ import { focusAccessibilityTarget, getAccessibilityFocusTarget } from "../platfo
 import { AppModal } from "./AppModal";
 import { ThemedTextInput } from "./FormField";
 import { PrimaryButton } from "./PrimaryButton";
+import { SearchInput } from "./SearchInput";
 import { SegmentedControl } from "./SegmentedControl";
 import {
   displayCharacterName,
@@ -279,15 +280,14 @@ export function CharacterList({
           value={lifecycle}
         />
       ) : null}
-      <View style={styles.searchWrap}>
-        <ThemedTextInput
-          accessibilityLabel="캐릭터 검색"
-          onChangeText={setQuery}
-          placeholder="이름·직업 검색"
-          ref={searchInputRef}
-          value={query}
-        />
-      </View>
+      <SearchInput
+        accessibilityLabel="캐릭터 검색"
+        onChangeText={setQuery}
+        placeholder="이름·직업 검색"
+        ref={searchInputRef}
+        style={styles.search}
+        value={query}
+      />
       <FlatList
         accessibilityLabel="캐릭터 목록"
         ref={listRef}
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
   lifecycleTabs: {
     marginBottom: theme.spacing.sm,
   },
-  searchWrap: {
+  search: {
     marginBottom: theme.spacing.sm,
   },
   itemSeparator: {

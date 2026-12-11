@@ -46,8 +46,6 @@ export function ColosseumAutomationEditor({ entry, saving, mutationMessage, load
             accessibilityLabel="콜로세움 자동화 사용"
             disabled={saving}
             onValueChange={setEnabled}
-            thumbColor={enabled ? theme.colors.primaryInk : theme.colors.textMuted}
-            trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
             value={enabled}
           />
         )}

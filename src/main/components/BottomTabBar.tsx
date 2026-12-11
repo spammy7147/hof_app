@@ -1,8 +1,9 @@
 import { BarChart3, Home, LucideIcon, Store, Swords, UsersRound } from 'lucide-react-native';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MAIN_TABS, MainTabId } from '../domain/mainTabs';
+import { useRovingWebFocus } from '../platform/webAccessibility';
 import { theme } from '../styles/theme';
 
 type BottomTabBarProps = {
@@ -23,17 +24,23 @@ const tabIcons: Record<MainTabId, LucideIcon> = {
  */
 export function BottomTabBar({ activeTabId, onChangeTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const keyboard = useRovingWebFocus(
+    MAIN_TABS.findIndex(tab => tab.id === activeTabId),
+    index => onChangeTab(MAIN_TABS[index].id),
+  );
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom }]}>
-      <View accessibilityRole="tablist" style={styles.tabRow}>
-        {MAIN_TABS.map((tab) => {
+      <View {...keyboard.groupProps} accessibilityRole="tablist" style={styles.tabRow}>
+        {MAIN_TABS.map((tab, index) => {
           const Icon = tabIcons[tab.id];
           const active = tab.id === activeTabId;
 
           return (
             <Pressable
+              {...keyboard.itemProps(index, 'tab')}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
+              aria-selected={Platform.OS === 'web' ? active : undefined}
               key={tab.id}
               onPress={() => onChangeTab(tab.id)}
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}

@@ -4,6 +4,7 @@ import { CircleAlert, Pause, RefreshCw } from 'lucide-react-native';
 
 import { AppModal } from '../../components/AppModal';
 import { ScreenHeader } from '../../components/ScreenHeader';
+import { PrimaryButton } from '../../components/PrimaryButton';
 import { SectionCard } from '../../components/SectionCard';
 import type { CharacterManagementHubResource } from '../../domain/characterManagementHubModule';
 import { operationNeedsAttention } from '../../domain/characterManagementHubModule';
@@ -97,9 +98,9 @@ export function CharacterSyncControl({ characterHub, renderTrigger, ...sync }: C
         visible={open}
       >
         <ScreenHeader
+          chrome
           backAccessibilityLabel="동기화 화면 닫기"
           onBack={close}
-          style={styles.header}
           title="동기화"
         />
         <ScrollView contentContainerStyle={styles.content}>
@@ -165,26 +166,19 @@ function SyncAction({ label, action, disabled = false }: {
   if (!action) return null;
   return (
     <>
-      <Pressable
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ disabled: disabled || submitting }}
-        disabled={disabled || submitting}
+      <PrimaryButton
+        disabled={disabled}
+        label={label}
+        loading={submitting}
         onPress={() => {
           if (disabled || submitting) return;
           setSubmitting(true);
           setError(null);
           void action().catch((cause: unknown) => setError(toUserFacingErrorMessage(cause))).finally(() => setSubmitting(false));
         }}
-        style={({ pressed }) => [
-          styles.action,
-          (disabled || submitting) && styles.disabled,
-          pressed && !(disabled || submitting) && styles.pressed,
-        ]}
-      >
-        <Text style={styles.actionText}>{label}</Text>
-      </Pressable>
+        size="compact"
+        variant="secondary"
+      />
       {error ? <Text accessibilityRole="alert" style={styles.warning}>{error}</Text> : null}
     </>
   );
@@ -226,13 +220,6 @@ const styles = StyleSheet.create({
     padding: 0,
     gap: 0,
   },
-  header: {
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingVertical: theme.spacing.xs,
-    backgroundColor: theme.colors.header,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.borderSubtle,
-  },
   content: {
     paddingTop: theme.layout.screenPadding,
     paddingHorizontal: theme.layout.screenPadding,
@@ -259,23 +246,4 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.regular,
     fontVariant: ['tabular-nums'],
   },
-  action: {
-    minHeight: theme.control.touch,
-    padding: theme.spacing.md,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderDefault,
-    backgroundColor: theme.colors.surfaceAlt,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: theme.control.touch,
-  },
-  actionText: {
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semibold,
-    textAlign: 'center',
-  },
-  disabled: { opacity: 0.48 },
 });
