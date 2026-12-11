@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import Module from 'node:module';
-import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import React from 'react';
 
+import type { TownMenu } from '../../main/domain/townMenus';
 import type { BattleResource } from '../../main/features/battle/useBattleResource';
 import type {
   AdventureMapStatsPeriod,
@@ -14,113 +12,25 @@ import type {
   BattleSideResponse,
   BattleStatsResponse,
 } from '../../main/types/api';
+import {
+  clipboardCopies,
+  focusedAccessibilityNodes,
+  loadWithRnStubs,
+  resetRnTestHarness,
+} from './rnTestHarness';
 
-type PressableProps = Record<string, unknown> & {
-  children?: React.ReactNode;
-  disabled?: boolean;
-  accessibilityState?: Record<string, unknown>;
-};
-
-const clipboardCopies: string[] = [];
-
-const pressable = (props: PressableProps) =>
-  React.createElement(
-    'Pressable',
-    {
-      ...props,
-      accessible: props.accessible ?? true,
-      accessibilityState: { disabled: props.disabled, ...props.accessibilityState },
-    },
-    props.children,
-  );
-
-function flatList<T>({
-  data,
-  keyExtractor,
-  renderItem,
-  ListHeaderComponent,
-  ListFooterComponent,
-  ListEmptyComponent,
-}: {
-  data: T[];
-  keyExtractor: (item: T, index: number) => string;
-  renderItem: (info: { item: T; index: number }) => React.ReactNode;
-  ListHeaderComponent?: React.ReactNode;
-  ListFooterComponent?: React.ReactNode;
-  ListEmptyComponent?: React.ReactNode;
-}) {
-  return React.createElement(
-    'ScrollView',
-    null,
-    ListHeaderComponent,
-    data.length === 0
-      ? ListEmptyComponent
-      : data.map((item, index) =>
-        React.createElement(React.Fragment, { key: keyExtractor(item, index) }, renderItem({ item, index })),
-      ),
-    ListFooterComponent,
-  );
-}
-
-const stubModules: Record<string, unknown> = {
-  'react-native': {
-    View: 'View',
-    Text: 'Text',
-    TextInput: 'TextInput',
-    ScrollView: 'ScrollView',
-    FlatList: flatList,
-    Pressable: pressable,
-    ActivityIndicator: 'ActivityIndicator',
-    KeyboardAvoidingView: 'KeyboardAvoidingView',
-    Linking: { openURL: async () => undefined },
-    Modal: (props: { visible?: boolean; children?: React.ReactNode }) =>
-      props.visible === false ? null : React.createElement('Modal', props, props.children),
-    Platform: {
-      OS: 'web',
-      select: (values: { web?: unknown; default?: unknown }) => values.web ?? values.default,
-    },
-    StyleSheet: {
-      hairlineWidth: 1,
-      create: <T,>(styles: T) => styles,
-      flatten: (style: unknown) =>
-        Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style,
-    },
-  },
-  'react-native-safe-area-context': {
-    SafeAreaProvider: 'View',
-    SafeAreaView: 'View',
-    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-  },
-  'lucide-react-native': new Proxy({}, { get: () => 'Icon' }),
-  'expo-clipboard': {
-    setStringAsync: async (value: string) => {
-      clipboardCopies.push(value);
-      return true;
-    },
-  },
-};
-
-function loadModules() {
-  type Loader = (request: string, parent: NodeModule | undefined, isMain: boolean) => unknown;
-  const modules = Module as unknown as { _load: Loader };
-  const originalLoad = modules._load;
-  modules._load = (request, parent, isMain) => {
-    if (Object.hasOwn(stubModules, request)) return stubModules[request];
-    return originalLoad(request, parent, isMain);
-  };
-  try {
-    const ui = require('@testing-library/react-native/pure') as typeof import('@testing-library/react-native/pure');
-    const { DataTabScreen } = require('../../main/screens/DataTabScreen') as typeof import('../../main/screens/DataTabScreen');
-    return { ui, DataTabScreen };
-  } finally {
-    modules._load = originalLoad;
-  }
-}
-
-const { ui, DataTabScreen } = loadModules();
+const { ui, DataTabScreen, TownDetailShell } = loadWithRnStubs(
+  () => ({
+    DataTabScreen: (require('../../main/screens/DataTabScreen') as typeof import('../../main/screens/DataTabScreen')).DataTabScreen,
+    TownDetailShell: (
+      require('../../main/features/town/components/TownDetailShell') as typeof import('../../main/features/town/components/TownDetailShell')
+    ).TownDetailShell,
+  }),
+  { platform: 'web' },
+);
 
 afterEach(async () => {
-  clipboardCopies.length = 0;
+  resetRnTestHarness();
   await ui.cleanup();
 });
 
@@ -193,14 +103,8 @@ function createSampleLog(overrides: Partial<BattleLogResponse> = {}): BattleLogR
   };
 }
 
-function flattenStyle(style: unknown): Record<string, unknown> {
-  if (!style) return {};
-  if (Array.isArray(style)) return Object.assign({}, ...style.flat(Infinity).filter(Boolean));
-  return style as Record<string, unknown>;
-}
-
-describe('DataTabScreen Obsidian Guild Ledger & UX', () => {
-  it('3열 펀드 요약이 일일·주간·월간 수치와 전투 수를 tabular-nums로 렌더링한다', async () => {
+describe('데이터 탭 화면 동작', () => {
+  it('일일·주간·월간 펀드 요약과 총 전투 수를 표시한다', async () => {
     const battle = createBattleResource();
 
     await ui.render(React.createElement(DataTabScreen, { authenticated: true, battle }));
@@ -208,26 +112,15 @@ describe('DataTabScreen Obsidian Guild Ledger & UX', () => {
     assert.ok(await ui.screen.findByText('일일 펀드'));
     assert.ok(ui.screen.getByText('주간 펀드'));
     assert.ok(ui.screen.getByText('월간 펀드'));
-
-    const dailyValue = ui.screen.getByText('$ 1,234');
-    const weeklyValue = ui.screen.getByText('$ 56,789');
-    const monthlyValue = ui.screen.getByText('$ 234,567');
-    const dailyBattles = ui.screen.getByText('총 12전');
-
-    assert.deepEqual(flattenStyle(dailyValue.props.style).fontVariant, ['tabular-nums']);
-    assert.deepEqual(flattenStyle(weeklyValue.props.style).fontVariant, ['tabular-nums']);
-    assert.deepEqual(flattenStyle(monthlyValue.props.style).fontVariant, ['tabular-nums']);
-    assert.deepEqual(flattenStyle(dailyBattles.props.style).fontVariant, ['tabular-nums']);
-
-    // 3열 수평 flex-wrap 스트립 확인
-    const statCard = dailyValue.parent;
-    const fundsGrid = statCard?.parent;
-    const gridStyle = flattenStyle(fundsGrid?.props.style);
-    assert.equal(gridStyle.flexDirection, 'row');
-    assert.equal(gridStyle.flexWrap, 'wrap');
+    assert.ok(ui.screen.getByText('$ 1,234'));
+    assert.ok(ui.screen.getByText('$ 56,789'));
+    assert.ok(ui.screen.getByText('$ 234,567'));
+    assert.ok(ui.screen.getByText('총 12전'));
+    assert.ok(ui.screen.getByText('총 84전'));
+    assert.ok(ui.screen.getByText('총 310전'));
   });
 
-  it('맵 전투 통계에서 단일 행 날짜 전환(< 이전 · 날짜 · 다음 >)과 날짜 선택 모달이 동작한다', async () => {
+  it('맵 전투 통계에서 단일 행 날짜 전환과 날짜 선택 모달이 동작한다', async () => {
     const loadedQueries: Array<[AdventureMapStatsPeriod | undefined, string | undefined]> = [];
     const battle = createBattleResource({
       loadStats: async (period, date) => {
@@ -253,18 +146,15 @@ describe('DataTabScreen Obsidian Guild Ledger & UX', () => {
     await user.press(await ui.screen.findByRole('button', { name: '통계 보기' }));
     assert.ok(await ui.screen.findByRole('header', { name: '맵 전투 통계' }));
 
-    // 오늘 날짜에서는 '오늘' 배지가 보이고 '다음 날' 버튼이 비활성화된다.
     assert.ok(ui.screen.getByText('오늘'));
     const nextButton = ui.screen.getByRole('button', { name: '다음 날' });
     assert.equal(nextButton.props.accessibilityState?.disabled, true);
 
-    // 이전 날 이동 시 새 날짜를 조회하고 '다음 날'이 활성화된다.
     const prevButton = ui.screen.getByRole('button', { name: '이전 날' });
     await user.press(prevButton);
     assert.equal(ui.screen.queryByText('오늘'), null);
     assert.equal(ui.screen.getByRole('button', { name: '다음 날' }).props.accessibilityState?.disabled, false);
 
-    // 중앙 날짜 필 탭 시 날짜 선택 모달이 열리고, 유효한 날짜 입력 후 조회된다.
     const datePill = ui.screen.getByRole('button', { name: /조회 날짜 .* 변경/ });
     await user.press(datePill);
     assert.ok(await ui.screen.findByRole('header', { name: '날짜 선택' }));
@@ -282,7 +172,6 @@ describe('DataTabScreen Obsidian Guild Ledger & UX', () => {
     assert.equal(ui.screen.queryByRole('header', { name: '날짜 선택' }), null);
     assert.ok(loadedQueries.some(([period, date]) => period === 'DAY' && date === '2026-12-01'));
 
-    // ScreenHeader 뒤로가기 버튼으로 데이터 탭 복귀
     await user.press(ui.screen.getByRole('button', { name: '돌아가기' }));
     assert.ok(await ui.screen.findByRole('header', { name: '데이터' }));
   });
@@ -302,76 +191,44 @@ describe('DataTabScreen Obsidian Guild Ledger & UX', () => {
     await user.press(await ui.screen.findByRole('button', { name: '로그 보기' }));
     assert.ok(await ui.screen.findByRole('header', { name: '전투 로그' }));
     assert.ok(await ui.screen.findByText('용의 둥지'));
-
-    // 카드 안에 기존 대형 '세부 로그 보기' CTA가 제거되었는지 확인
     assert.equal(ui.screen.queryByRole('button', { name: '세부 로그 보기' }), null);
 
-    // 우측 콤팩트 복사 버튼으로 링크 복사
     const copyButton = ui.screen.getByRole('button', { name: '링크 복사' });
     await user.press(copyButton);
     assert.deepEqual(clipboardCopies, ['https://example.hof.test/log/101']);
     assert.ok(ui.screen.getByRole('button', { name: '복사됨' }));
 
-    // 카드 본문 탭으로 상세 로그 화면 진입
     const cardButton = ui.screen.getByRole('button', { name: /용의 둥지.*승리.*상세 보기/ });
     await user.press(cardButton);
     assert.ok(await ui.screen.findByRole('header', { name: '용의 둥지' }));
 
-    // ScreenHeader 돌아가기로 목록 복귀
     await user.press(ui.screen.getByRole('button', { name: '돌아가기' }));
     assert.ok(await ui.screen.findByRole('header', { name: '전투 로그' }));
   });
 });
 
-describe('전투·마을·데이터 소유 파일 정적 디자인 계약', () => {
-  function collectFiles(directory: string): string[] {
-    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-      const fullPath = path.join(directory, entry.name);
-      return entry.isDirectory() ? collectFiles(fullPath) : /\.[jt]sx?$/.test(fullPath) ? [fullPath] : [];
-    });
-  }
+describe('마을 상세 헤더 접근성 포커스', () => {
+  it('상세 화면이 열리면 ScreenHeader의 접근 가능한 제목 헤더로 포커스를 이동한다', async () => {
+    const menu: TownMenu = {
+      id: 'generalShop',
+      categoryId: 'market',
+      label: '잡화 상점',
+      featureKind: 'shop',
+      apkMenu: null,
+      iconId: 'coin',
+    };
 
-  const appRoot = path.resolve(__dirname, '../..');
-  const ownedFiles = [
-    path.join(appRoot, 'main/screens/BattleTabScreen.tsx'),
-    path.join(appRoot, 'main/screens/TownTabScreen.tsx'),
-    path.join(appRoot, 'main/screens/TownTabScrollContainer.tsx'),
-    path.join(appRoot, 'main/screens/DataTabScreen.tsx'),
-    path.join(appRoot, 'main/screens/BattleLogDetailScreen.tsx'),
-    path.join(appRoot, 'main/screens/BattleLogDetailScreen.native.tsx'),
-    path.join(appRoot, 'main/components/BattlePartySelector.tsx'),
-    ...collectFiles(path.join(appRoot, 'main/features/battle')),
-    ...collectFiles(path.join(appRoot, 'main/features/town')),
-  ];
+    await ui.render(
+      React.createElement(TownDetailShell, {
+        menu,
+        onBack: () => undefined,
+        children: React.createElement('Text', null, '상점 본문'),
+      }),
+    );
 
-  it('원시 hex/rgba, 레거시 색상 별칭, 800/900 굵기, borderLeftWidth, 비표준 <Modal>이 0건이다', () => {
-    const violations: string[] = [];
-
-    for (const filePath of ownedFiles) {
-      const relative = path.relative(appRoot, filePath).replaceAll('\\', '/');
-      const content = readFileSync(filePath, 'utf8');
-      const lines = content.split(/\r?\n/);
-
-      lines.forEach((line, index) => {
-        const lineNo = index + 1;
-        if (/#[0-9a-fA-F]{3,8}\b/.test(line) || /\brgba?\s*\(/.test(line)) {
-          violations.push(`${relative}:${lineNo} raw color literal`);
-        }
-        if (/theme\.colors\.(?:accentGreen|accentBlue|accentAmber|accentAmberDark|statusGreen|buttonText)\b/.test(line)) {
-          violations.push(`${relative}:${lineNo} legacy color alias`);
-        }
-        if (/fontWeight\s*:\s*['"]?(?:800|900)['"]?/.test(line)) {
-          violations.push(`${relative}:${lineNo} forbidden fontWeight 800/900`);
-        }
-        if (/\bborderLeftWidth\b/.test(line)) {
-          violations.push(`${relative}:${lineNo} forbidden borderLeftWidth`);
-        }
-        if (/<Modal\b/.test(line)) {
-          violations.push(`${relative}:${lineNo} ad-hoc <Modal> (use AppModal)`);
-        }
-      });
-    }
-
-    assert.deepEqual(violations, []);
+    const header = ui.screen.getByRole('header', { name: '잡화 상점' });
+    assert.equal(focusedAccessibilityNodes.at(-1), header);
+    assert.equal(header.props.accessible, true);
+    assert.equal(header.props.accessibilityRole, 'header');
   });
 });

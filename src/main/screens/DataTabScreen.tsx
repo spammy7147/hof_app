@@ -192,7 +192,7 @@ function StatCard({ label, value, hint, battles }: { label: string; value: strin
         <Text numberOfLines={1} style={styles.statLabel}>{label}</Text>
         {hint ? <Text numberOfLines={1} style={styles.statHint}>{hint}</Text> : null}
       </View>
-      <Text numberOfLines={1} style={styles.statValue}>{value}</Text>
+      <Text style={styles.statValue}>{value}</Text>
       {battles !== undefined ? (
         <Text numberOfLines={1} style={styles.statBattles}>총 {battles.toLocaleString('en-US')}전</Text>
       ) : null}
@@ -825,7 +825,8 @@ const styles = StyleSheet.create({
   },
   container: {
     gap: theme.layout.sectionGap,
-    padding: theme.layout.screenPadding,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
     paddingBottom: theme.spacing.xxl,
   },
   inlineNotice: {

@@ -16,6 +16,7 @@ export type SegmentedControlProps<T extends string> = {
   onChange: (value: T) => void;
   containerRole?: 'tablist';
   itemRole?: 'tab' | 'button';
+  disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -28,6 +29,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   containerRole,
   itemRole = 'button',
+  disabled = false,
   style,
 }: SegmentedControlProps<T>) {
   return (
@@ -39,14 +41,18 @@ export function SegmentedControl<T extends string>({
           <Pressable
             accessibilityLabel={option.accessibilityLabel}
             accessibilityRole={itemRole}
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active, ...(disabled ? { disabled: true } : {}) }}
+            disabled={disabled}
             key={option.value}
-            onPress={() => onChange(option.value)}
+            onPress={() => {
+              if (!disabled) onChange(option.value);
+            }}
             ref={option.ref}
             style={({ pressed }) => [
               styles.item,
               active && styles.activeItem,
-              pressed && (active ? styles.activeItemPressed : styles.inactiveItemPressed),
+              disabled && styles.disabledItem,
+              pressed && !disabled && (active ? styles.activeItemPressed : styles.inactiveItemPressed),
             ]}
           >
             <Text numberOfLines={1} style={[styles.label, active && styles.activeLabel]}>
@@ -89,6 +95,9 @@ const styles = StyleSheet.create({
   },
   activeItemPressed: {
     opacity: 0.85,
+  },
+  disabledItem: {
+    opacity: 0.48,
   },
   label: {
     color: theme.colors.textMuted,

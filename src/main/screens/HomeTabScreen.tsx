@@ -586,7 +586,12 @@ const styles = StyleSheet.create({
     lineHeight: theme.lineHeight.body,
     fontWeight: theme.fontWeight.medium,
   },
-  container: { gap: theme.layout.sectionGap, padding: theme.layout.screenPadding, paddingBottom: theme.spacing.xl },
+  container: {
+    gap: theme.layout.sectionGap,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
+    paddingBottom: theme.spacing.xl,
+  },
   fixedHeader: { paddingHorizontal: theme.layout.screenPadding, paddingTop: theme.spacing.sm },
   iconButton: {
     alignItems: 'center',

@@ -5,6 +5,7 @@ import { ChevronRight, History, Pause, Play, Settings, Square } from 'lucide-rea
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { CardDivider, SectionCard } from '../../../components/SectionCard';
 import { formatAdventureDailyRefresh } from '../../../domain/adventureMapAutomation';
+import { formatCompactTimestamp } from '../../../domain/compactTime';
 import { AUTOMATION_TYPE_METADATA, automationEntryDisplayName } from '../../../domain/typedAutomation';
 import { theme } from '../../../styles/theme';
 import type {
@@ -45,18 +46,6 @@ function retryDelay(nextAttemptAt: string | null, nowMs = Date.now()): string {
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '곧';
   const remainingSeconds = Math.ceil(remainingMs / 1_000);
   return remainingSeconds < 60 ? `${remainingSeconds}초 후` : `${Math.ceil(remainingSeconds / 60)}분 후`;
-}
-
-function formatCompactRetryTime(iso: string, nowMs: number): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const now = new Date(nowMs);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-  const sameDay = date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-  return sameDay ? time : `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${time}`;
 }
 
 /** Typed automation aggregate만 사용해 실행/중지/설정 상태를 한 화면에 분리해 표시한다. */
@@ -170,7 +159,7 @@ export function UnifiedAutomationDashboard({
                     <Text style={styles.stopReason}>{failure.message}</Text>
                     <Text style={styles.metaText}>
                       {new Date(failure.retryAt).getTime() > effectiveNow
-                        ? `재판단 예정 ${formatCompactRetryTime(failure.retryAt, effectiveNow)}`
+                        ? `재판단 예정 ${formatCompactTimestamp(failure.retryAt, effectiveNow)}`
                         : '예정 시각이 되어 최신 상태를 다시 확인합니다.'}
                     </Text>
                   </View>
@@ -625,8 +614,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.regular,
   },
   captchaButton: { marginTop: theme.spacing.xs },
-  actionRow: { flexDirection: 'row', flexWrap: 'nowrap', gap: theme.spacing.sm, width: '100%' },
-  actionButton: { flex: 1, paddingHorizontal: theme.spacing.sm },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm, width: '100%' },
+  actionButton: { flexGrow: 1, minWidth: 80, paddingHorizontal: theme.spacing.sm },
   controlHint: {
     color: theme.colors.textMuted,
     fontSize: theme.fontSize.caption,

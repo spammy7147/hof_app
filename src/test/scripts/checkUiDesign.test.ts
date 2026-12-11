@@ -18,8 +18,8 @@ async function runCheckOnFixture(filename: string, content: string) {
   }
 }
 
-describe('check-ui-design.mjs static guardrail', () => {
-  it('exits 0 for clean tokenized code including non-color URLs, IDs, and CSS selectors', async () => {
+describe('check-ui-design.mjs 정적 디자인 가드레일', () => {
+  it('토큰을 준수한 코드와 비색상 URL·문구·CSS 선택자는 통과한다', async () => {
     const result = await runCheckOnFixture(
       'CleanComponent.tsx',
       `
@@ -27,19 +27,19 @@ describe('check-ui-design.mjs static guardrail', () => {
       import { theme } from '../styles/theme';
 
       const DOC_URL = 'https://example.com/guide#deadbe';
-      const ISSUE_LABEL = '티켓 #1234 참고 (rgb 설명 아님)';
+      const ISSUE_LABEL = '항목 #1234 참고 (rgb 설명 아님)';
 
       export function CleanComponent({ id, value }: { id: string; value: boolean }) {
         const styleEl = { textContent: '' };
         styleEl.textContent = \`#\${id}::backdrop { background: \${theme.colors.overlay}; }\`;
         return (
           <View style={styles.container}>
-            <Text style={styles.title}>{DOC_URL} {ISSUE_LABEL}</Text>
+            <Text adjustsFontSizeToFit={false} style={styles.title}>{DOC_URL} {ISSUE_LABEL}</Text>
             <TextInput placeholderTextColor={theme.colors.textMuted} />
             <Switch
               value={value}
               thumbColor={theme.colors.primaryInk}
-              trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+              trackColor={{ false: theme.colors.borderDefault, true: theme.colors.primary }}
             />
           </View>
         );
@@ -49,7 +49,10 @@ describe('check-ui-design.mjs static guardrail', () => {
         container: {
           backgroundColor: theme.colors.surface,
           borderColor: theme.colors.borderSubtle,
-          padding: 0,
+          borderLeftWidth: 0,
+          paddingTop: theme.layout.screenPadding,
+          paddingHorizontal: theme.layout.screenPadding,
+          paddingBottom: theme.spacing.xxl,
           transform: [{ scale: 1 }],
         },
         title: {
@@ -62,14 +65,17 @@ describe('check-ui-design.mjs static guardrail', () => {
       `,
     );
 
-    assert.equal(result.status, 0, `expected exit 0, got stderr:\n${result.stderr}`);
+    assert.equal(result.status, 0, `종료 코드 0을 기대했지만 stderr 발생:\n${result.stderr}`);
   });
 
-  it('fails on raw #hex color literals in style properties, JSX props, and CSS templates', async () => {
+  it('스타일·JSX·CSS 템플릿·일반 상수 및 객체의 원시 #hex 색상을 차단한다', async () => {
     const result = await runCheckOnFixture(
       'RawHexColors.tsx',
       `
       import { StyleSheet, Switch, TextInput, View } from 'react-native';
+
+      const C = '#fff';
+      const PALETTE = { warn: '#fff' };
 
       export function RawHexColors({ id }: { id: string }) {
         const style = { textContent: '' };
@@ -78,6 +84,7 @@ describe('check-ui-design.mjs static guardrail', () => {
           <View style={{ backgroundColor: '#161A22', boxShadow: '0 16px 48px #0008' }}>
             <TextInput placeholderTextColor="#8E97A6" />
             <Switch trackColor={{ false: '#333', true: '#E5B55C' }} thumbColor="#12100B80" />
+            {C}{PALETTE.warn}
           </View>
         );
       }
@@ -88,8 +95,9 @@ describe('check-ui-design.mjs static guardrail', () => {
       `,
     );
 
-    assert.notEqual(result.status, 0, 'expected non-zero exit for raw hex colors');
-    assert.match(result.stderr, /theme\.colors/);
+    assert.notEqual(result.status, 0, '원시 hex 색상에 대해 실패해야 합니다.');
+    assert.match(result.stderr, /RawHexColors\.tsx:4 .*theme\.colors/);
+    assert.match(result.stderr, /RawHexColors\.tsx:5 .*theme\.colors/);
     assert.match(result.stderr, /backgroundColor/);
     assert.match(result.stderr, /boxShadow/);
     assert.match(result.stderr, /placeholderTextColor/);
@@ -99,14 +107,17 @@ describe('check-ui-design.mjs static guardrail', () => {
     assert.match(result.stderr, /textContent/);
   });
 
-  it('fails on raw rgb() and rgba() color literals including template expressions', async () => {
+  it('스타일과 일반 문자열·템플릿의 rgb() 및 rgba() 원시 색상을 차단한다', async () => {
     const result = await runCheckOnFixture(
       'RawRgbColors.tsx',
       `
       import { StyleSheet, View } from 'react-native';
 
+      const OVERLAY = 'rgba(0, 0, 0, 0.5)';
+      const DYNAMIC_OVERLAY = (alpha: number) => \`rgba(229, 181, 92, \${alpha})\`;
+
       export function RawRgbColors({ alpha }: { alpha: number }) {
-        return <View style={{ backgroundColor: \`rgba(229, 181, 92, \${alpha})\` }} />;
+        return <View style={{ backgroundColor: \`rgba(229, 181, 92, \${alpha})\` }}>{OVERLAY}{DYNAMIC_OVERLAY(alpha)}</View>;
       }
 
       export const styles = StyleSheet.create({
@@ -118,13 +129,15 @@ describe('check-ui-design.mjs static guardrail', () => {
       `,
     );
 
-    assert.notEqual(result.status, 0, 'expected non-zero exit for raw rgb/rgba colors');
+    assert.notEqual(result.status, 0, '원시 rgb/rgba 색상에 대해 실패해야 합니다.');
+    assert.match(result.stderr, /RawRgbColors\.tsx:4 .*theme\.colors/);
+    assert.match(result.stderr, /RawRgbColors\.tsx:5 .*theme\.colors/);
     assert.match(result.stderr, /backgroundColor/);
     assert.match(result.stderr, /color/);
     assert.match(result.stderr, /borderColor/);
   });
 
-  it('fails on fontWeight 800 and 900 in string and numeric forms', async () => {
+  it('문자열·숫자 형태의 fontWeight 800 및 900을 차단한다', async () => {
     const result = await runCheckOnFixture(
       'HeavyWeights.tsx',
       `
@@ -139,12 +152,74 @@ describe('check-ui-design.mjs static guardrail', () => {
       `,
     );
 
-    assert.notEqual(result.status, 0, 'expected non-zero exit for 800/900 fontWeight');
+    assert.notEqual(result.status, 0, '800/900 fontWeight에 대해 실패해야 합니다.');
     const matches = result.stderr.match(/fontWeight: theme\.fontWeight 토큰\(400~700\)을 사용하세요\. 800\/900은 금지입니다\./g) ?? [];
-    assert.equal(matches.length, 4, `expected 4 heavy fontWeight violations, got stderr:\n${result.stderr}`);
+    assert.equal(matches.length, 4, `4건의 굵기 위반을 기대했지만 stderr:\n${result.stderr}`);
   });
 
-  it('continues to fail on existing spacing, fontSize, lineHeight, scale, and font scaling violations', async () => {
+  it('0보다 큰 borderLeftWidth와 adjustsFontSizeToFit 사용을 차단한다', async () => {
+    const result = await runCheckOnFixture(
+      'ForbiddenLayoutProps.tsx',
+      `
+      import { StyleSheet, Text, View } from 'react-native';
+
+      export function ForbiddenLayoutProps() {
+        return (
+          <View style={styles.accent}>
+            <Text adjustsFontSizeToFit>자동 축소 1</Text>
+            <Text adjustsFontSizeToFit={true}>자동 축소 2</Text>
+          </View>
+        );
+      }
+
+      const styles = StyleSheet.create({
+        accent: {
+          borderLeftWidth: 3,
+        },
+        textProp: {
+          adjustsFontSizeToFit: true,
+        },
+      });
+      `,
+    );
+
+    assert.notEqual(result.status, 0, 'borderLeftWidth 및 adjustsFontSizeToFit에 대해 실패해야 합니다.');
+    assert.match(result.stderr, /borderLeftWidth: 왼쪽 강조 테두리는 금지입니다\./);
+    const fitMatches = result.stderr.match(/adjustsFontSizeToFit: 글자 자동 축소는 금지입니다\./g) ?? [];
+    assert.equal(fitMatches.length, 3, `3건의 adjustsFontSizeToFit 위반을 기대했지만 stderr:\n${result.stderr}`);
+  });
+
+  it('같은 스타일 객체에 간격 shorthand와 longhand를 함께 지정하면 차단한다', async () => {
+    const result = await runCheckOnFixture(
+      'ShorthandSpacing.tsx',
+      `
+      import { StyleSheet } from 'react-native';
+      import { theme } from '../styles/theme';
+
+      export const styles = StyleSheet.create({
+        padConflict: {
+          padding: theme.layout.screenPadding,
+          paddingBottom: theme.spacing.xxl,
+        },
+        marginConflict: {
+          margin: theme.spacing.sm,
+          marginTop: theme.spacing.lg,
+        },
+        axisConflict: {
+          paddingHorizontal: theme.spacing.md,
+          paddingRight: theme.spacing.xl,
+        },
+      });
+      `,
+    );
+
+    assert.notEqual(result.status, 0, '간격 shorthand+longhand 혼용에 대해 실패해야 합니다.');
+    assert.match(result.stderr, /padding \+ paddingBottom: 간격의 shorthand와 longhand를 함께 지정하지 마세요\./);
+    assert.match(result.stderr, /margin \+ marginTop: 간격의 shorthand와 longhand를 함께 지정하지 마세요\./);
+    assert.match(result.stderr, /paddingHorizontal \+ paddingRight: 간격의 shorthand와 longhand를 함께 지정하지 마세요\./);
+  });
+
+  it('기존 여백·글자 크기·행간·scale·글자 확대 비활성화 위반을 계속 차단한다', async () => {
     const result = await runCheckOnFixture(
       'ExistingGuardrails.tsx',
       `
@@ -169,7 +244,7 @@ describe('check-ui-design.mjs static guardrail', () => {
       `,
     );
 
-    assert.notEqual(result.status, 0, 'expected non-zero exit for existing guardrail violations');
+    assert.notEqual(result.status, 0, '기존 최대 밀도 가드레일 위반에 대해 실패해야 합니다.');
     assert.match(result.stderr, /padding: 공통 theme 토큰을 사용하세요\./);
     assert.match(result.stderr, /fontSize: 공통 theme 토큰을 사용하세요\./);
     assert.match(result.stderr, /lineHeight: 공통 theme 토큰을 사용하세요\./);

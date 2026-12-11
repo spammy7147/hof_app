@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import Module from 'node:module';
-import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import React from 'react';
 
@@ -10,92 +7,23 @@ import type {
   AutomationHistoryPage,
   TypedAutomationAggregateResponse,
 } from '../../main/types/api';
-
-type PressableProps = Record<string, unknown> & {
-  children?: React.ReactNode;
-  disabled?: boolean;
-  accessibilityState?: Record<string, unknown>;
-};
-
-const pressable = (props: PressableProps) =>
-  React.createElement(
-    'Pressable',
-    {
-      ...props,
-      accessible: props.accessible ?? true,
-      accessibilityState: { disabled: props.disabled, ...props.accessibilityState },
-    },
-    props.children,
-  );
-
-const stubModules: Record<string, unknown> = {
-  'react-native': {
-    View: 'View',
-    Text: 'Text',
-    TextInput: 'TextInput',
-    ScrollView: 'ScrollView',
-    Pressable: pressable,
-    ActivityIndicator: 'ActivityIndicator',
-    KeyboardAvoidingView: 'KeyboardAvoidingView',
-    Modal: (props: { visible?: boolean; children?: React.ReactNode }) =>
-      props.visible === false ? null : React.createElement('Modal', props, props.children),
-    Alert: { alert: () => undefined },
-    Platform: {
-      OS: 'android',
-      select: (values: { android?: unknown; default?: unknown }) => values.android ?? values.default,
-    },
-    StyleSheet: {
-      hairlineWidth: 1,
-      create: <T,>(styles: T) => styles,
-      flatten: (style: unknown) =>
-        Array.isArray(style) ? Object.assign({}, ...style.flat(Infinity).filter(Boolean)) : style,
-    },
-  },
-  'react-native-safe-area-context': {
-    SafeAreaProvider: 'View',
-    SafeAreaView: 'View',
-    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
-  },
-  'react-native-draggable-flatlist': {
-    NestableScrollContainer: 'ScrollView',
-  },
-  'lucide-react-native': new Proxy({}, { get: () => 'Icon' }),
-};
-
-function loadComponents() {
-  type Loader = (request: string, parent: NodeModule | undefined, isMain: boolean) => unknown;
-  const modules = Module as unknown as { _load: Loader };
-  const originalLoad = modules._load;
-  modules._load = (request, parent, isMain) => {
-    if (Object.hasOwn(stubModules, request)) return stubModules[request];
-    return originalLoad(request, parent, isMain);
-  };
-  try {
-    const ui = require('@testing-library/react-native/pure') as typeof import('@testing-library/react-native/pure');
-    const { UnifiedAutomationDashboard } = require('../../main/features/automation/components/UnifiedAutomationDashboard') as typeof import('../../main/features/automation/components/UnifiedAutomationDashboard');
-    const {
-      AutomationHistoryScreen,
-      formatCompactHistoryTime,
-    } = require('../../main/features/automation/components/AutomationHistoryScreen') as typeof import('../../main/features/automation/components/AutomationHistoryScreen');
-    return {
-      ui,
-      UnifiedAutomationDashboard,
-      AutomationHistoryScreen,
-      formatCompactHistoryTime,
-    };
-  } finally {
-    modules._load = originalLoad;
-  }
-}
+import { loadWithRnStubs, resetRnTestHarness } from './rnTestHarness';
 
 const {
   ui,
   UnifiedAutomationDashboard,
   AutomationHistoryScreen,
-  formatCompactHistoryTime,
-} = loadComponents();
+} = loadWithRnStubs(() => ({
+  UnifiedAutomationDashboard: (
+    require('../../main/features/automation/components/UnifiedAutomationDashboard') as typeof import('../../main/features/automation/components/UnifiedAutomationDashboard')
+  ).UnifiedAutomationDashboard,
+  AutomationHistoryScreen: (
+    require('../../main/features/automation/components/AutomationHistoryScreen') as typeof import('../../main/features/automation/components/AutomationHistoryScreen')
+  ).AutomationHistoryScreen,
+}));
 
 afterEach(async () => {
+  resetRnTestHarness();
   await ui.cleanup();
 });
 
@@ -141,8 +69,8 @@ function createAggregate(
   };
 }
 
-describe('UnifiedAutomationDashboard design & warning visibility', () => {
-  it('hides 설정 경고 0개 when there are no warnings', async () => {
+describe('통합 자동화 대시보드 동작', () => {
+  it('설정에 경고가 없으면 설정 경고 0개 문구를 숨기고 주요 제어 버튼을 표시한다', async () => {
     await ui.render(
       React.createElement(UnifiedAutomationDashboard, {
         aggregate: createAggregate({ warnings: [] }),
@@ -161,7 +89,7 @@ describe('UnifiedAutomationDashboard design & warning visibility', () => {
     assert.ok(ui.screen.getByRole('button', { name: '기록' }));
   });
 
-  it('renders warning toggle when warnings exist and expands warning rows on press', async () => {
+  it('경고가 있으면 토글 버튼을 표시하고 펼친 뒤 해당 자동화 설정으로 이동한다', async () => {
     const openedModules: number[] = [];
     const warning = '대표 파티 프리셋을 설정해 주세요.';
     await ui.render(
@@ -188,7 +116,7 @@ describe('UnifiedAutomationDashboard design & warning visibility', () => {
     assert.deepEqual(openedModules, [1]);
   });
 
-  it('shows concise 대기 중 label with 일시정지 대기 accessibility label while draining', async () => {
+  it('일시정지 대기(DRAINING) 상태에서는 간결한 대기 중 라벨과 비활성 접근성 상태를 노출한다', async () => {
     await ui.render(
       React.createElement(UnifiedAutomationDashboard, {
         aggregate: createAggregate({ lifecycle: 'DRAINING' }),
@@ -206,8 +134,8 @@ describe('UnifiedAutomationDashboard design & warning visibility', () => {
   });
 });
 
-describe('AutomationHistoryScreen design & progressive disclosure', () => {
-  it('hides empty convergence card when there are zero pending/held items', async () => {
+describe('자동화 기록 화면 동작', () => {
+  it('보류·재확인 항목이 모두 비어 있으면 중복 실행 방지 카드를 숨긴다', async () => {
     const emptyPage: AutomationHistoryPage = {
       cycles: [
         {
@@ -258,7 +186,7 @@ describe('AutomationHistoryScreen design & progressive disclosure', () => {
     assert.equal(ui.screen.queryByText('현재 결과를 재확인 중인 행동이 없습니다.'), null);
   });
 
-  it('collapses internal diagnostic codes by default and toggles them open/closed', async () => {
+  it('내부 진단 코드는 기본으로 접어 두고 진단 정보 토글로 열고 닫는다', async () => {
     const convergence: AutomationConvergenceStatus = {
       battleGate: null,
       items: [
@@ -307,64 +235,5 @@ describe('AutomationHistoryScreen design & progressive disclosure', () => {
     await user.press(closeButton);
     assert.equal(ui.screen.queryByText('BATTLE_RESULT_UNCONFIRMED'), null);
     assert.equal(ui.screen.queryByText('case-7001'), null);
-  });
-
-  it('formats same-day timestamps as HH:mm:ss and earlier-day timestamps as MM/DD HH:mm:ss', () => {
-    const now = new Date(2026, 11, 11, 15, 0, 0);
-    const sameDay = new Date(2026, 11, 11, 9, 5, 7).toISOString();
-    const earlierDay = new Date(2026, 11, 10, 23, 4, 9).toISOString();
-
-    assert.equal(formatCompactHistoryTime(sameDay, now), '09:05:07');
-    assert.equal(formatCompactHistoryTime(earlierDay, now), '12/10 23:04:09');
-  });
-});
-
-describe('Home & automation static Obsidian Guild Ledger contract', () => {
-  function collectFiles(directory: string): string[] {
-    return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-      const fullPath = path.join(directory, entry.name);
-      return entry.isDirectory()
-        ? collectFiles(fullPath)
-        : /\.[jt]sx?$/.test(entry.name)
-          ? [fullPath]
-          : [];
-    });
-  }
-
-  const appRoot = path.resolve(__dirname, '../..');
-  const ownedFiles = [
-    path.join(appRoot, 'main/screens/HomeTabScreen.tsx'),
-    path.join(appRoot, 'main/components/HomeStatusSummary.tsx'),
-    ...collectFiles(path.join(appRoot, 'main/features/automation')),
-  ];
-
-  it('has 0 raw hex/rgb/rgba colors, 0 legacy color aliases, 0 800/900 fontWeights, 0 borderLeftWidth, 0 adjustsFontSizeToFit, and 0 ad-hoc Modal usages', () => {
-    const violations: string[] = [];
-
-    for (const file of ownedFiles) {
-      const relative = path.relative(appRoot, file);
-      const content = readFileSync(file, 'utf8');
-
-      if (/(#[0-9a-fA-F]{3,8}\b|rgba?\()/g.test(content)) {
-        violations.push(`${relative}: raw color literal found`);
-      }
-      if (/theme\.colors\.(accentGreen|accentBlue|accentAmber|accentAmberDark|statusGreen|buttonText)\b/.test(content)) {
-        violations.push(`${relative}: legacy color alias found`);
-      }
-      if (/fontWeight:\s*['"](?:800|900)['"]/.test(content)) {
-        violations.push(`${relative}: forbidden 800/900 fontWeight found`);
-      }
-      if (/borderLeftWidth/.test(content)) {
-        violations.push(`${relative}: forbidden borderLeftWidth found`);
-      }
-      if (/adjustsFontSizeToFit/.test(content)) {
-        violations.push(`${relative}: forbidden adjustsFontSizeToFit found`);
-      }
-      if (/<Modal\b/.test(content)) {
-        violations.push(`${relative}: ad-hoc <Modal> found`);
-      }
-    }
-
-    assert.deepEqual(violations, []);
   });
 });

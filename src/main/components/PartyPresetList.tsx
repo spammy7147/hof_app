@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Download, FolderCog, GripVertical, Plus, Save, Star, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Download, FolderCog, GripVertical, Plus, Save, Star, Trash2 } from 'lucide-react-native';
 import type { ElementRef, ReactNode, Ref } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -27,6 +27,8 @@ import type { PartyPresetCatalogResource } from '../domain/partyPresetCatalogMod
 import { getPartyPresetFolderPath, indexPartyPresetCatalog, searchPartyPresetCatalog } from '../domain/partyPresetCatalog';
 import { theme } from '../styles/theme';
 import { FixedBottomAction } from './FixedBottomAction';
+import { PrimaryButton } from './PrimaryButton';
+import { ScreenHeader } from './ScreenHeader';
 import type {
   CreatePartyPresetFolderRequest,
   HofCharacter,
@@ -591,35 +593,29 @@ export function PartyPresetList({
 
   return (
     <View style={styles.root}>
-      <View style={styles.toolbar}>
-        {folderEditMode ? (
-          <Pressable
-            accessibilityLabel="폴더 편집 종료"
-            accessibilityRole="button"
-            disabled={isSaving}
-            onPress={() => setFolderEditMode(false)}
-            style={styles.folderModeButton}
-          >
-            <ArrowLeft color={theme.colors.text} size={18} />
-            <Text style={styles.folderModeText}>프리셋으로</Text>
-          </Pressable>
-        ) : null}
-        <Text accessibilityRole="header" style={styles.toolbarTitle}>{folderEditMode ? '폴더 관리' : '프리셋'}</Text>
-        {!folderEditMode ? <Pressable
-          accessibilityLabel="프리셋 추가"
-          accessibilityRole="button"
-          disabled={!authenticated || isSaving}
-          onPress={openNewPreset}
-          style={({ pressed }) => [
-            styles.addButton,
-            (!authenticated || isSaving) && styles.disabledButton,
-            pressed && authenticated && !isSaving && styles.pressed,
-          ]}
-        >
-          <Plus color={theme.colors.primaryInk} size={16} strokeWidth={2.5} />
-          <Text style={styles.addButtonText}>프리셋 추가</Text>
-        </Pressable> : null}
-      </View>
+      {folderEditMode ? (
+        <ScreenHeader
+          backAccessibilityLabel="폴더 편집 종료"
+          backDisabled={isSaving}
+          onBack={() => setFolderEditMode(false)}
+          title="폴더 관리"
+        />
+      ) : (
+        <ScreenHeader
+          right={(
+            <PrimaryButton
+              accessibilityLabel="프리셋 추가"
+              disabled={!authenticated || isSaving}
+              icon={<Plus color={theme.colors.primaryInk} size={16} strokeWidth={2.5} />}
+              label="프리셋 추가"
+              onPress={openNewPreset}
+              size="compact"
+              variant="primary"
+            />
+          )}
+          title="프리셋"
+        />
+      )}
 
       {errorMessage ?? partyPresetCatalog.mutationError ?? partyPresetCatalog.error ? (
         <>
@@ -1026,15 +1022,6 @@ function formatDraftPartySummary(party: BattlePartyMember[]): string {
 
 const styles = StyleSheet.create({
   root: { flex: 1, gap: theme.spacing.sm },
-  toolbar: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: theme.spacing.md },
-  toolbarTitle: {
-    minWidth: 0,
-    flex: 1,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.section,
-    lineHeight: theme.lineHeight.section,
-    fontWeight: theme.fontWeight.semibold,
-  },
   folderModeButton: {
     minHeight: theme.control.touch,
     flexDirection: 'row',
@@ -1053,22 +1040,6 @@ const styles = StyleSheet.create({
   browserToolbar: { flexDirection: 'row', alignItems: 'stretch', gap: theme.spacing.lg },
   searchInput: { flex: 1, minWidth: 0 },
   folderManageButton: { borderWidth: 1, borderColor: theme.colors.borderDefault, backgroundColor: theme.colors.surfaceAlt, paddingHorizontal: theme.spacing.lg },
-  addButton: {
-    minHeight: theme.control.touch,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.md,
-    minWidth: theme.control.touch,
-  },
-  addButtonText: {
-    color: theme.colors.primaryInk,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    fontWeight: theme.fontWeight.semibold,
-  },
   list: { flex: 1 },
   listContent: { paddingBottom: theme.spacing.xl },
   listHeader: { gap: theme.spacing.xs, paddingBottom: theme.spacing.xs },

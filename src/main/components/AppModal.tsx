@@ -100,12 +100,12 @@ export function AppModal({
             onPress={backdropDismissible ? onClose : undefined}
             style={styles.backdrop}
           />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            pointerEvents="box-none"
-            style={[styles.keyboardContainer, isSheet ? styles.keyboardSheet : styles.keyboardDialog]}
-          >
-            {isSheet ? (
+          {isSheet ? (
+            <KeyboardAvoidingView
+              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+              pointerEvents="box-none"
+              style={[styles.keyboardContainer, styles.keyboardSheet]}
+            >
               <SafeAreaView edges={['bottom']} style={[styles.sheetCard, cardStyle]}>
                 <View
                   accessibilityLabel={accessibilityLabel ?? title}
@@ -115,16 +115,24 @@ export function AppModal({
                   {modalContent}
                 </View>
               </SafeAreaView>
-            ) : (
-              <View
-                accessibilityLabel={accessibilityLabel ?? title}
-                accessibilityViewIsModal
-                style={[styles.dialogCard, cardStyle]}
+            </KeyboardAvoidingView>
+          ) : (
+            <SafeAreaView edges={['top', 'bottom']} pointerEvents="box-none" style={styles.dialogSafeArea}>
+              <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                pointerEvents="box-none"
+                style={[styles.keyboardContainer, styles.keyboardDialog]}
               >
-                {modalContent}
-              </View>
-            )}
-          </KeyboardAvoidingView>
+                <View
+                  accessibilityLabel={accessibilityLabel ?? title}
+                  accessibilityViewIsModal
+                  style={[styles.dialogCard, cardStyle]}
+                >
+                  {modalContent}
+                </View>
+              </KeyboardAvoidingView>
+            </SafeAreaView>
+          )}
         </View>
       )}
     </Modal>
@@ -164,8 +172,16 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
   },
-  keyboardContainer: {
+  dialogSafeArea: {
+    flex: 1,
     width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  keyboardContainer: {
+    flex: 1,
+    width: '100%',
+    maxHeight: '100%',
   },
   keyboardDialog: {
     alignItems: 'center',
@@ -177,6 +193,7 @@ const styles = StyleSheet.create({
   dialogCard: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '100%',
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.lg,
     borderWidth: 1,
@@ -186,6 +203,7 @@ const styles = StyleSheet.create({
   },
   sheetCard: {
     width: '100%',
+    maxHeight: '100%',
     backgroundColor: theme.colors.surface,
     borderTopLeftRadius: theme.radius.lg,
     borderTopRightRadius: theme.radius.lg,
@@ -193,10 +211,13 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.borderDefault,
   },
   sheetInner: {
+    flexShrink: 1,
+    minHeight: 0,
     padding: theme.spacing.xl,
     gap: theme.layout.sectionGap,
   },
   header: {
+    flexShrink: 0,
     gap: theme.spacing.xs,
   },
   title: {
@@ -212,6 +233,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.fontWeight.regular,
   },
   body: {
+    flexShrink: 1,
+    minHeight: 0,
     gap: theme.spacing.md,
   },
   fullscreenBody: {
@@ -220,6 +243,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.md,
   },
   footer: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',

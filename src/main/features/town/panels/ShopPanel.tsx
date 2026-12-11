@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
   purchaseActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
   sellActionBar: { backgroundColor: theme.colors.surface, borderColor: theme.colors.borderSubtle, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, padding: theme.layout.cardPadding },
   combineFields: { gap: theme.spacing.sm },
-  combineField: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch, padding: theme.layout.cardPadding, paddingRight: theme.spacing.xxl },
+  combineField: { backgroundColor: theme.colors.surfaceAlt, borderColor: theme.colors.borderDefault, borderRadius: theme.radius.md, borderWidth: 1, gap: theme.spacing.xs, minHeight: theme.control.touch, minWidth: theme.control.touch, paddingVertical: theme.layout.cardPadding, paddingLeft: theme.layout.cardPadding, paddingRight: theme.spacing.xxl },
   combineValue: { color: theme.colors.text, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body, fontWeight: theme.fontWeight.semibold },
   combineValueSelected: { color: theme.colors.primary },
   combinePlaceholder: { color: theme.colors.textMuted, fontSize: theme.fontSize.body, lineHeight: theme.lineHeight.body },

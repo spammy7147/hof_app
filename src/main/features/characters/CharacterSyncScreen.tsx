@@ -234,7 +234,8 @@ const styles = StyleSheet.create({
     borderBottomColor: theme.colors.borderSubtle,
   },
   content: {
-    padding: theme.layout.screenPadding,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
     gap: theme.layout.sectionGap,
     paddingBottom: theme.spacing.xxl,
   },

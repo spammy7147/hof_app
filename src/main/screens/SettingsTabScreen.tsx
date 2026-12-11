@@ -178,7 +178,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   body: {
-    padding: theme.layout.screenPadding,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
     paddingBottom: theme.spacing.xxl,
   },
   contentColumn: {

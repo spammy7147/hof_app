@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { theme } from '../styles/theme';
@@ -9,6 +9,8 @@ export type ScreenHeaderProps = {
   subtitle?: string;
   onBack?: () => void;
   backAccessibilityLabel?: string;
+  backDisabled?: boolean;
+  titleRef?: Ref<Text>;
   right?: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
@@ -21,6 +23,8 @@ export function ScreenHeader({
   subtitle,
   onBack,
   backAccessibilityLabel,
+  backDisabled = false,
+  titleRef,
   right,
   style,
 }: ScreenHeaderProps) {
@@ -30,15 +34,21 @@ export function ScreenHeader({
         <Pressable
           accessibilityLabel={backAccessibilityLabel ?? '뒤로 가기'}
           accessibilityRole="button"
-          onPress={onBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
+          accessibilityState={{ disabled: backDisabled }}
+          disabled={backDisabled}
+          onPress={backDisabled ? undefined : onBack}
+          style={({ pressed }) => [
+            styles.backButton,
+            backDisabled && styles.backButtonDisabled,
+            pressed && !backDisabled && styles.backButtonPressed,
+          ]}
         >
           <ArrowLeft color={theme.colors.text} size={20} strokeWidth={2} />
         </Pressable>
       ) : null}
 
       <View style={styles.titleGroup}>
-        <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>
+        <Text accessible accessibilityRole="header" numberOfLines={1} ref={titleRef} style={styles.title}>
           {title}
         </Text>
         {subtitle ? (
@@ -69,6 +79,9 @@ const styles = StyleSheet.create({
   },
   backButtonPressed: {
     backgroundColor: theme.colors.surfacePressed,
+  },
+  backButtonDisabled: {
+    opacity: 0.48,
   },
   titleGroup: {
     flex: 1,

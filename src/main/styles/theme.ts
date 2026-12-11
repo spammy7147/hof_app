@@ -39,6 +39,9 @@ export const theme = {
 
     // Single modal/sheet overlay scrim
     overlay: 'rgba(5, 7, 10, 0.72)',
+
+    // Raw HOF HTML document surface
+    webDocumentBg: '#FFFFFF',
   },
   spacing: {
     hairline: 1,

@@ -43,7 +43,7 @@ export function BattleLogDetailScreen({ title, url, html, notice, archiveOnly, o
           title="보관된 전투 HTML"
           sandbox=""
           srcDoc={html}
-          style={{ flex: 1, width: '100%', border: 0, backgroundColor: theme.colors.text }}
+          style={{ flex: 1, width: '100%', border: 0, backgroundColor: theme.colors.webDocumentBg }}
         />
       ) : archiveOnly ? (
         <SectionCard style={styles.panel}>

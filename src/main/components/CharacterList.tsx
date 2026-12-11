@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { AppAlert as Alert } from "../platform/AppAlert";
@@ -46,11 +47,12 @@ export function CharacterList({
   const [query, setQuery] = useState("");
   const listRef = useRef<FlatList<HofCharacter>>(null);
   const lifecycleRef = useRef<View>(null);
+  const searchInputRef = useRef<TextInput>(null);
   const rowRefs = useRef(new Map<number, View>());
   const currentOffset = useRef(0);
   const returnTo = useRef<{ characterId: number; offset: number; index: number } | null>(null);
   const restoringFocus = useRef(false);
-  const finishFocusRestore = useCallback((node: View | null) => {
+  const finishFocusRestore = useCallback((node: View | TextInput | null) => {
     focusAccessibilityTarget(getAccessibilityFocusTarget(node));
     returnTo.current = null;
     restoringFocus.current = false;
@@ -131,7 +133,7 @@ export function CharacterList({
       listRef.current?.scrollToIndex({ index, animated: false });
       if (row) finishFocusRestore(row);
     } else {
-      finishFocusRestore(row ?? lifecycleRef.current);
+      finishFocusRestore(row ?? lifecycleRef.current ?? searchInputRef.current);
     }
   }, [active, finishFocusRestore, orderedCharacters]);
   /**
@@ -277,11 +279,12 @@ export function CharacterList({
           value={lifecycle}
         />
       ) : null}
-      <View ref={!hasSecondaryLifecycles ? lifecycleRef : undefined} style={styles.searchWrap}>
+      <View style={styles.searchWrap}>
         <ThemedTextInput
           accessibilityLabel="캐릭터 검색"
           onChangeText={setQuery}
           placeholder="이름·직업 검색"
+          ref={searchInputRef}
           value={query}
         />
       </View>
@@ -505,19 +508,53 @@ const CharacterRow = memo(function CharacterRow({
         <View style={styles.rowActions}>
           {lifecycle === "MISSING" ? (
             <>
-              <Action label="새 ID 연결" onPress={onLink} />
-              <Action label="설정 복사" onPress={onCopy} />
-              <Action label="보관" onPress={onArchive} />
+              <PrimaryButton
+                label="새 ID 연결"
+                onPress={onLink}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
+              <PrimaryButton
+                label="설정 복사"
+                onPress={onCopy}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
+              <PrimaryButton
+                label="보관"
+                onPress={onArchive}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
             </>
           ) : (
             <>
-              <Action label="설정 복사" onPress={onCopy} />
-              <Action
-                label={restoring ? "복원 중…" : "복원"}
-                disabled={restoreDisabled}
-                onPress={onRestore}
+              <PrimaryButton
+                label="설정 복사"
+                onPress={onCopy}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
               />
-              <Action label="영구 삭제" danger onPress={onDelete} />
+              <PrimaryButton
+                disabled={restoreDisabled}
+                label={restoring ? "복원 중…" : "복원"}
+                loading={restoring}
+                onPress={onRestore}
+                size="compact"
+                style={styles.rowAction}
+                variant="secondary"
+              />
+              <PrimaryButton
+                label="영구 삭제"
+                onPress={onDelete}
+                size="compact"
+                style={styles.rowAction}
+                variant="danger"
+              />
             </>
           )}
         </View>
@@ -525,36 +562,6 @@ const CharacterRow = memo(function CharacterRow({
     </View>
   );
 });
-
-function Action({
-  label,
-  onPress,
-  danger = false,
-  disabled = false,
-}: {
-  label: string;
-  onPress: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.rowAction,
-        danger && styles.dangerAction,
-        disabled && styles.rowActionDisabled,
-        pressed && !disabled && styles.rowPressed,
-      ]}
-    >
-      <Text style={[styles.rowActionText, danger && styles.dangerText]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 /**
  * 캐릭터 목록의 행 사이 간격을 책임지는 작은 컴포넌트다.
@@ -601,27 +608,6 @@ const styles = StyleSheet.create({
   },
   rowAction: {
     flex: 1,
-    minHeight: theme.control.touch,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.surfaceAlt,
-    minWidth: theme.control.touch,
-  },
-  rowActionDisabled: {
-    opacity: 0.48,
-  },
-  rowActionText: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semibold,
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-  },
-  dangerAction: {
-    backgroundColor: theme.colors.dangerSoft,
-    borderColor: theme.colors.borderSubtle,
   },
   dangerText: {
     color: theme.colors.danger,

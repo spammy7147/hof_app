@@ -17,6 +17,8 @@ import type {
 } from "../../../types/api";
 import { theme } from "../../../styles/theme";
 import { FixedBottomAction } from "../../../components/FixedBottomAction";
+import { ScreenHeader } from "../../../components/ScreenHeader";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import type { CharacterManagementHubResource } from "../../../domain/characterManagementHubModule";
 
 type Props = {
@@ -170,18 +172,12 @@ export function CharacterSettingsTransferScreen({
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={backLabel === "관리" ? "관리로 돌아가기" : "패턴으로 돌아가기"}
-          onPress={onBack}
-          style={styles.touch}
-        >
-          <Text style={styles.muted}>‹ {backLabel}</Text>
-        </Pressable>
-        <Text style={styles.title}>설정 가져오기</Text>
-        <View style={styles.touch} />
-      </View>
+      <ScreenHeader
+        backAccessibilityLabel={backLabel === "관리" ? "관리로 돌아가기" : "패턴으로 돌아가기"}
+        onBack={onBack}
+        style={styles.header}
+        title="설정 가져오기"
+      />
       <FlatList
         data={source ? [source] : sources}
         keyExtractor={(item) => String(item.id)}
@@ -195,38 +191,25 @@ export function CharacterSettingsTransferScreen({
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View style={styles.filters}>
-            <View style={styles.tabs} accessibilityRole="tablist">
-              {(["ACTIVE", "MISSING", "ARCHIVED"] as const).map((value) => (
-                <Pressable
-                  key={value}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: sourceTab === value, disabled: busy }}
-                  disabled={busy}
-                  onPress={() => {
-                    if (busy) return;
-                    setSourceTab(value);
-                    setSourceId(null);
-                    setSourceQuery("");
-                    setSelectedSlots([]);
-                    clearTransfer();
-                  }}
-                  style={[styles.tab, sourceTab === value && styles.tabActive]}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                      sourceTab === value && styles.tabTextActive,
-                    ]}
-                  >
-                    {value === "ACTIVE"
-                      ? "캐릭터"
-                      : value === "MISSING"
-                        ? "사라짐"
-                        : "보관함"}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <SegmentedControl
+              containerRole="tablist"
+              disabled={busy}
+              itemRole="tab"
+              onChange={(value) => {
+                if (busy) return;
+                setSourceTab(value);
+                setSourceId(null);
+                setSourceQuery("");
+                setSelectedSlots([]);
+                clearTransfer();
+              }}
+              options={[
+                { value: "ACTIVE", label: "캐릭터" },
+                { value: "MISSING", label: "사라짐" },
+                { value: "ARCHIVED", label: "보관함" },
+              ]}
+              value={sourceTab}
+            />
             <TextInput
               accessibilityLabel="원본 캐릭터 검색"
               value={sourceQuery}
@@ -516,58 +499,15 @@ function Toggle({
 const styles = StyleSheet.create({
   screen: { flex: 1, minHeight: 0 },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
     paddingHorizontal: theme.layout.screenPadding,
-    paddingVertical: theme.spacing.hairline,
+    paddingVertical: theme.spacing.xs,
     backgroundColor: theme.colors.header,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.borderSubtle,
   },
-  touch: { minWidth: 72, minHeight: theme.control.touch, justifyContent: "center" },
-  title: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.section,
-    lineHeight: theme.lineHeight.section,
-    fontWeight: theme.fontWeight.semibold,
-  },
   list: { flex: 1, minHeight: 0 },
   content: { paddingHorizontal: theme.layout.screenPadding, paddingBottom: theme.spacing.xl },
   filters: { gap: theme.spacing.md, paddingTop: theme.spacing.sm, paddingBottom: theme.spacing.md },
-  tabs: {
-    flexDirection: "row",
-    gap: theme.spacing.xs,
-    padding: theme.spacing.xs,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.header,
-  },
-  tab: {
-    flex: 1,
-    minHeight: theme.control.touch,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radius.sm,
-    borderWidth: 1,
-    borderColor: "transparent",
-    minWidth: theme.control.touch,
-  },
-  tabActive: {
-    backgroundColor: theme.colors.primarySoft,
-    borderColor: theme.colors.primaryBorder,
-  },
-  tabText: {
-    fontSize: theme.fontSize.body,
-    lineHeight: theme.lineHeight.body,
-    color: theme.colors.textMuted,
-    fontWeight: theme.fontWeight.medium,
-  },
-  tabTextActive: {
-    color: theme.colors.primary,
-    fontWeight: theme.fontWeight.semibold,
-  },
   sourceHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing.xs },
   reselect: { minHeight: theme.control.touch, justifyContent: "center", paddingHorizontal: theme.spacing.xs, minWidth: theme.control.touch },
   reselectText: {

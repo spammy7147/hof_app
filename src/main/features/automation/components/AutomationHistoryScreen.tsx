@@ -13,6 +13,7 @@ import { NestableScrollContainer } from 'react-native-draggable-flatlist';
 import { PrimaryButton } from '../../../components/PrimaryButton';
 import { ScreenHeader } from '../../../components/ScreenHeader';
 import { CardDivider, SectionCard } from '../../../components/SectionCard';
+import { formatCompactTimestamp } from '../../../domain/compactTime';
 import { AUTOMATION_TYPE_METADATA } from '../../../domain/typedAutomation';
 import { AppAlert } from '../../../platform/AppAlert';
 import { theme } from '../../../styles/theme';
@@ -32,17 +33,6 @@ type AutomationHistoryScreenProps = {
   allowFreshDecision?: (attemptId: number) => Promise<AutomationConvergenceStatus>;
   allowLocalFreshDecision?: (actionId: number) => Promise<AutomationConvergenceStatus>;
 };
-
-export function formatCompactHistoryTime(iso: string, now: Date = new Date()): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-  const sameDay = date.getFullYear() === now.getFullYear()
-    && date.getMonth() === now.getMonth()
-    && date.getDate() === now.getDate();
-  return sameDay ? time : `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${time}`;
-}
 
 export function AutomationHistoryScreen({
   onBack,
@@ -204,7 +194,7 @@ export function AutomationHistoryScreen({
                 <Text style={styles.convergenceMessage}>{item.reasonMessage}</Text>
                 <Text style={styles.releaseCondition}>{item.releaseCondition}</Text>
                 {item.nextProbeAt ? (
-                  <MetaRow label="다음 확인" value={formatCompactHistoryTime(item.nextProbeAt)} valueStyle={styles.nextValue} />
+                  <MetaRow label="다음 확인" value={formatCompactTimestamp(item.nextProbeAt)} valueStyle={styles.nextValue} />
                 ) : null}
                 <DiagnosticDisclosure evidenceCaseId={item.evidenceCaseId} reasonCode={item.reasonCode} />
                 {item.canAllowFreshDecision && allowFreshDecision ? (
@@ -232,7 +222,7 @@ export function AutomationHistoryScreen({
                 <Text style={styles.convergenceMessage}>{item.reasonMessage}</Text>
                 <Text style={styles.releaseCondition}>{item.releaseCondition}</Text>
                 {item.nextAttemptAt ? (
-                  <MetaRow label="다음 후처리" value={formatCompactHistoryTime(item.nextAttemptAt)} valueStyle={styles.nextValue} />
+                  <MetaRow label="다음 후처리" value={formatCompactTimestamp(item.nextAttemptAt)} valueStyle={styles.nextValue} />
                 ) : null}
                 <DiagnosticDisclosure evidenceCaseId={item.evidenceCaseId} reasonCode={item.reasonCode} />
                 {item.canAllowFreshDecision && allowLocalFreshDecision ? (
@@ -282,7 +272,7 @@ export function AutomationHistoryScreen({
             <MetaRow label="현재 판단" value={diagnosticSummary(latestEvent)} valueStyle={styles.statusDiagnosticValue} />
             <TypedWaitDiagnostic event={latestEvent} />
             {latestEvent.nextRunAt ? (
-              <MetaRow label={nextRunLabel(latestEvent)} value={formatCompactHistoryTime(latestEvent.nextRunAt)} valueStyle={styles.nextValue} />
+              <MetaRow label={nextRunLabel(latestEvent)} value={formatCompactTimestamp(latestEvent.nextRunAt)} valueStyle={styles.nextValue} />
             ) : null}
           </SectionCard>
         ) : null}
@@ -293,7 +283,7 @@ export function AutomationHistoryScreen({
             <SectionCard key={cycle.id} style={styles.cycle}>
               <View style={styles.cycleHeader}>
                 <View style={styles.cycleHeaderCopy}>
-                  <Text style={styles.time}>{formatCompactHistoryTime(cycle.startedAt)}</Text>
+                  <Text style={styles.time}>{formatCompactTimestamp(cycle.startedAt)}</Text>
                   <Text style={styles.cycleMeta}>판단 과정 {cycle.topLevelStepCount ?? steps.length}단계</Text>
                 </View>
                 <Text style={[styles.resultBadge, cycle.result === 'FATAL' && styles.resultBadgeDanger]}>
@@ -406,7 +396,7 @@ function HistoryEventContent({ event }: { event: AutomationHistoryEvent }) {
         <Text style={styles.eventTitle}>
           {event.entryDisplayName ?? (event.type ? AUTOMATION_TYPE_METADATA[event.type].label : '시스템')} · {event.reasonCode === 'ACTION_PREPARATION_FAILED' && event.kind === 'ACTION_FAILED' ? '준비 실패' : kindLabel(event.kind)}
         </Text>
-        <Text style={styles.eventTime}>{formatCompactHistoryTime(event.occurredAt)}</Text>
+        <Text style={styles.eventTime}>{formatCompactTimestamp(event.occurredAt)}</Text>
       </View>
       {event.targetName || event.targetKey ? (
         <MetaRow label="대상" value={event.targetName ?? event.targetKey ?? ''} valueStyle={styles.metaStrong} />
@@ -421,7 +411,7 @@ function HistoryEventContent({ event }: { event: AutomationHistoryEvent }) {
       <MetaRow label="판단 내용" value={diagnosticSummary(event)} />
       <TypedWaitDiagnostic event={event} />
       {event.nextRunAt ? (
-        <MetaRow label={nextRunLabel(event)} value={formatCompactHistoryTime(event.nextRunAt)} valueStyle={styles.nextValue} />
+        <MetaRow label={nextRunLabel(event)} value={formatCompactTimestamp(event.nextRunAt)} valueStyle={styles.nextValue} />
       ) : null}
       <DiagnosticDisclosure reasonCode={event.reasonCode} />
     </View>
@@ -569,7 +559,8 @@ const styles = StyleSheet.create({
   },
   container: {
     gap: theme.layout.sectionGap,
-    padding: theme.layout.screenPadding,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
     paddingBottom: theme.spacing.xl,
   },
   guideText: {

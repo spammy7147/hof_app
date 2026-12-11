@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { ScreenHeader } from '../../../components/ScreenHeader';
 import type { TownMenu } from '../../../domain/townMenus';
@@ -14,18 +14,19 @@ type TownDetailShellProps = {
 
 /** 하단 마을 탭을 유지하면서 기능별 panel을 담는 공통 상세 화면이다. */
 export function TownDetailShell({ menu, onBack, children }: TownDetailShellProps) {
-  const headerRef = useRef<View>(null);
+  const titleRef = useRef<Text>(null);
 
   useEffect(() => {
-    const headerHandle = getAccessibilityFocusTarget(headerRef.current);
+    const headerHandle = getAccessibilityFocusTarget(titleRef.current);
     if (headerHandle != null) focusAccessibilityTarget(headerHandle);
   }, [menu.id]);
 
   return (
     <View style={styles.container}>
-      <View ref={headerRef} style={styles.headerContainer}>
+      <View style={styles.headerContainer}>
         <ScreenHeader
           title={menu.label}
+          titleRef={titleRef}
           subtitle={`마을 · ${categoryLabel(menu.categoryId)}`}
           onBack={onBack}
           backAccessibilityLabel="마을 메뉴 목록으로"

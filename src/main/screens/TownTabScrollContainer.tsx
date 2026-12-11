@@ -83,7 +83,8 @@ export function TownTabScrollContainer({ townApi, resolveCaptcha, onOpenFishingB
 
 const styles = {
   container: {
-    padding: theme.layout.screenPadding,
+    paddingTop: theme.layout.screenPadding,
+    paddingHorizontal: theme.layout.screenPadding,
     paddingBottom: theme.spacing.xxl,
     gap: theme.layout.sectionGap,
   },

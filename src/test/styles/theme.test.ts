@@ -5,8 +5,8 @@ import { describe, it } from 'node:test';
 
 import { theme } from '../../main/styles/theme';
 
-describe('Obsidian Guild Ledger theme tokens', () => {
-  it('exposes the Obsidian 4-tier surface ladder, low-contrast hairline borders, 4-tier text, and single overlay', () => {
+describe('옵시디언 길드 레저 디자인 토큰', () => {
+  it('4단계 표면·저대비 헤어라인 경계·4단계 텍스트·단일 오버레이·HTML 문서 배경 토큰을 제공한다', () => {
     assert.equal(theme.colors.background, '#0B0D11');
     assert.equal(theme.colors.header, '#11141A');
     assert.equal(theme.colors.surface, '#161A22');
@@ -24,9 +24,10 @@ describe('Obsidian Guild Ledger theme tokens', () => {
     assert.equal(theme.colors.textDisabled, '#5D6573');
 
     assert.equal(theme.colors.overlay, 'rgba(5, 7, 10, 0.72)');
+    assert.equal(theme.colors.webDocumentBg, '#FFFFFF');
   });
 
-  it('exposes Guild Gold primary accent and semantic status tints without legacy aliases or acid neon', () => {
+  it('길드 골드 단일 액센트와 시맨틱 상태 토큰을 제공하며 레거시 별칭과 네온 색상을 제거한다', () => {
     assert.equal(theme.colors.primary, '#E5B55C');
     assert.equal(theme.colors.primaryPressed, '#CFA047');
     assert.equal(theme.colors.primaryInk, '#12100B');
@@ -42,17 +43,16 @@ describe('Obsidian Guild Ledger theme tokens', () => {
     assert.equal(theme.colors.info, '#7BA4F0');
     assert.equal(theme.colors.infoSoft, 'rgba(123, 164, 240, 0.13)');
 
-    // Contract phase: expand-phase compatibility aliases are removed
     const colorKeys = Object.keys(theme.colors);
     for (const legacyKey of ['accentGreen', 'statusGreen', 'accentAmber', 'accentAmberDark', 'accentBlue', 'buttonText']) {
-      assert.equal(colorKeys.includes(legacyKey), false, `legacy alias ${legacyKey} should be removed`);
+      assert.equal(colorKeys.includes(legacyKey), false, `레거시 색상 별칭 ${legacyKey}가 남아 있습니다.`);
     }
 
     const colorValues = Object.values(theme.colors).map((value) => value.toLowerCase());
     assert.equal(colorValues.includes('#7dff7b'), false);
   });
 
-  it('enforces the 4-step fontWeight discipline with no 800 or 900 weights', () => {
+  it('4단계 글자 굵기(400~700)만 허용하고 800·900을 제외한다', () => {
     assert.deepEqual(theme.fontWeight, {
       regular: '400',
       medium: '500',
@@ -65,7 +65,7 @@ describe('Obsidian Guild Ledger theme tokens', () => {
     assert.equal(weights.includes('900'), false);
   });
 
-  it('preserves maximum-density floors while fixing Gestalt spacing and radius hierarchy', () => {
+  it('최대 밀도 하한선과 게슈탈트 여백·반경 계층을 유지한다', () => {
     assert.deepEqual(theme.spacing, {
       hairline: 1,
       xs: 2,
@@ -120,8 +120,8 @@ describe('Obsidian Guild Ledger theme tokens', () => {
   });
 });
 
-describe('Dark OS appearance alignment', () => {
-  it('sets expo.userInterfaceStyle to dark in app.json', () => {
+describe('다크 OS 외관 설정', () => {
+  it('app.json의 expo.userInterfaceStyle을 dark로 지정한다', () => {
     const appJsonPath = path.resolve(__dirname, '../../../app.json');
     const manifest = JSON.parse(readFileSync(appJsonPath, 'utf8')) as {
       expo?: { userInterfaceStyle?: string };
